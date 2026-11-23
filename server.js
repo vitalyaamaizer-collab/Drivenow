@@ -1,0 +1,273 @@
+import "dotenv/config";
+import express from "express";
+import cors from "cors";
+import helmet from "helmet";
+import rateLimit from "express-rate-limit";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import { z } from "zod";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import fs from "node:fs";
+import crypto from "node:crypto";
+import multer from "multer";
+import Stripe from "stripe";
+import { db } from "./db.js";
+
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
+const app=express(), PORT=Number(process.env.PORT||3000), here=path.dirname(fileURLToPath(import.meta.url));
+app.use(helmet({contentSecurityPolicy:false}));
+app.use(cors({origin:process.env.CORS_ORIGIN?.split(",")||true}));
+app.use(express.json({limit:"30kb",verify:(req,res,buf)=>{req.rawBody=Buffer.from(buf);}}));
+app.use("/api",rateLimit({windowMs:15*60*1000,limit:300,standardHeaders:"draft-7"}));
+app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:"draft-7"}));
+app.use(express.static(path.resolve(here,"../public")));
+
+const sign=user=>jwt.sign({sub:user.id,role:user.role,email:user.email},process.env.JWT_SECRET,{expiresIn:"7d",issuer:"drivenow-api"});
+function auth(req,res,next){
+ const token=(req.headers.authorization||"").startsWith("Bearer ")?req.headers.authorization.slice(7):"";
+ if(!token)return res.status(401).json({error:"Войдите в аккаунт, чтобы продолжить"});
+ try{
+  const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
+  const u=db.prepare("SELECT id,name,email,phone,role FROM users WHERE id=?").get(p.sub);
+  if(!u)return res.status(401).json({error:"Пользователь не найден"});
+  req.user=u;next();
+ }catch{return res.status(401).json({error:"Сессия истекла. Войдите снова"});}
+}
+const admin=(req,res,next)=>req.user.role==="admin"?next():res.status(403).json({error:"Недостаточно прав"});
+const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
+const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100)});
+const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30)});
+const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
+const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
+const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
+
+app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
+app.post("/api/auth/register",(req,res)=>{
+ const p=register.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте введённые данные"});
+ const {name,email,password,phone}=p.data;
+ if(db.prepare("SELECT id FROM users WHERE email=?").get(email))return res.status(409).json({error:"Этот email уже зарегистрирован"});
+ const id=Number(db.prepare("INSERT INTO users(name,email,phone,password_hash) VALUES(?,?,?,?)").run(name,email,phone,bcrypt.hashSync(password,12)).lastInsertRowid);
+ const user={id,name,email,phone,role:"customer"};res.status(201).json({token:sign(user),user});
+});
+app.post("/api/auth/login",(req,res)=>{
+ const p=login.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
+ const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);
+ if(!row||!bcrypt.compareSync(p.data.password,row.password_hash))return res.status(401).json({error:"Неверный email или пароль"});
+ const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role};res.json({token:sign(user),user});
+});
+app.get("/api/auth/me",auth,(req,res)=>res.json({user:req.user}));
+app.get("/api/cars",(req,res)=>{
+ let sql="SELECT * FROM cars WHERE active=1",args=[];
+ if(req.query.class){sql+=" AND class=?";args.push(String(req.query.class));}
+ if(req.query.search){sql+=" AND name LIKE ?";args.push("%"+String(req.query.search).slice(0,80)+"%");}
+ res.json({cars:db.prepare(sql+" ORDER BY price_per_day").all(...args).map(carOut)});
+});
+app.post("/api/bookings",auth,(req,res)=>{
+ const p=booking.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте данные бронирования"});
+ const {carId,startDate,endDate,customerName,customerPhone}=p.data,days=diff(startDate,endDate),today=new Date().toISOString().slice(0,10);
+ if(days<1)return res.status(400).json({error:"Дата окончания должна быть позже даты начала"});
+ if(startDate<today)return res.status(400).json({error:"Нельзя выбрать прошедшую дату"});
+ const car=db.prepare("SELECT * FROM cars WHERE id=? AND active=1").get(carId);
+ if(!car)return res.status(404).json({error:"Автомобиль не найден"});
+ const tx=db.transaction(()=>{
+  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(carId,endDate,startDate);
+  if(overlap)throw new Error("CAR_DATE_CONFLICT");
+  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,customer_name,customer_phone)
+  VALUES(?,?,?,?,?,?,?,?,?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,days*car.price_per_day,customerName,customerPhone).lastInsertRowid);
+  return db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=?").get(id);
+ });
+ try{res.status(201).json({booking:bookingOut(tx())});}
+ catch(e){if(e.message==="CAR_DATE_CONFLICT")return res.status(409).json({error:"Автомобиль уже занят на выбранные даты"});throw e;}
+});
+app.get("/api/bookings",auth,(req,res)=>{
+ const rows=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.user_id=? ORDER BY b.created_at DESC").all(req.user.id);
+ res.json({bookings:rows.map(bookingOut)});
+});
+app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
+ const b=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
+ if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
+ db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);res.json({ok:true,status:"cancelled"});
+});
+app.get("/api/admin/bookings",auth,admin,(req,res)=>{
+ const rows=db.prepare("SELECT b.*,c.name car_name,u.email user_email FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC").all();
+ res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email}))});
+});
+app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
+ const p=z.object({status:z.enum(["confirmed","cancelled","completed"])}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Недопустимый статус"});
+ const id=Number(req.params.id),current=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
+ if(!current)return res.status(404).json({error:"Заявка не найдена"});
+ if(p.data.status==="confirmed"){
+  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(current.car_id,id,current.end_date,current.start_date);
+  if(overlap)return res.status(409).json({error:"Нельзя подтвердить: автомобиль занят на эти даты"});
+ }
+ db.prepare("UPDATE bookings SET status=? WHERE id=?").run(p.data.status,id);
+ res.json({ok:true,status:p.data.status});
+});
+// Stage 4: administration API
+const carSchema=z.object({
+ name:z.string().trim().min(2).max(100), year:z.number().int().min(1990).max(2100),
+ class:z.string().trim().min(2).max(40), pricePerDay:z.number().int().positive().max(100000),
+ transmission:z.string().trim().min(2).max(40), fuel:z.string().trim().min(2).max(60),
+ seats:z.number().int().min(1).max(12), imageUrl:z.string().url().max(1000), active:z.boolean().optional().default(true)
+});
+app.get("/api/admin/overview",auth,admin,(req,res)=>{
+ const totals=db.prepare(`SELECT COUNT(*) total, SUM(status='confirmed') active, SUM(status='completed') completed, SUM(status='cancelled') cancelled, COALESCE(SUM(CASE WHEN status IN ('confirmed','completed') THEN total_price ELSE 0 END),0) revenue FROM bookings`).get();
+ const customers=db.prepare("SELECT COUNT(*) count FROM users WHERE role='customer'").get().count;
+ const cars=db.prepare("SELECT COUNT(*) total,SUM(active=1) active FROM cars").get();
+ const recent=db.prepare("SELECT b.id,b.start_date startDate,b.end_date endDate,b.total_price totalPrice,b.status,b.customer_name customerName,c.name carName FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 6").all();
+ const monthly=db.prepare(`SELECT strftime('%Y-%m',created_at) month,COUNT(*) bookings,COALESCE(SUM(CASE WHEN status IN ('confirmed','completed') THEN total_price ELSE 0 END),0) revenue FROM bookings WHERE created_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',created_at) ORDER BY month`).all();
+ res.json({bookings:totals,customers,cars,recent,monthly});
+});
+app.get("/api/admin/cars",auth,admin,(_,res)=>res.json({cars:db.prepare("SELECT * FROM cars ORDER BY id DESC").all().map(c=>({...carOut(c),active:!!c.active}))}));
+app.post("/api/admin/cars",auth,admin,(req,res)=>{
+ const p=carSchema.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте поля автомобиля"});
+ const c=p.data;const r=db.prepare(`INSERT INTO cars(name,year,class,price_per_day,transmission,fuel,seats,image_url,active) VALUES(?,?,?,?,?,?,?,?,?)`).run(c.name,c.year,c.class,c.pricePerDay,c.transmission,c.fuel,c.seats,c.imageUrl,c.active?1:0);
+ res.status(201).json({car:{id:Number(r.lastInsertRowid),...c}});
+});
+app.put("/api/admin/cars/:id",auth,admin,(req,res)=>{
+ const p=carSchema.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте поля автомобиля"});
+ const c=p.data,r=db.prepare(`UPDATE cars SET name=?,year=?,class=?,price_per_day=?,transmission=?,fuel=?,seats=?,image_url=?,active=? WHERE id=?`).run(c.name,c.year,c.class,c.pricePerDay,c.transmission,c.fuel,c.seats,c.imageUrl,c.active?1:0,Number(req.params.id));
+ if(!r.changes)return res.status(404).json({error:"Автомобиль не найден"});res.json({ok:true});
+});
+app.delete("/api/admin/cars/:id",auth,admin,(req,res)=>{
+ const id=Number(req.params.id);const exists=db.prepare("SELECT id FROM cars WHERE id=?").get(id);if(!exists)return res.status(404).json({error:"Автомобиль не найден"});
+ const used=db.prepare("SELECT COUNT(*) count FROM bookings WHERE car_id=? AND status='confirmed'").get(id).count;
+ if(used)return res.status(409).json({error:"Есть активные бронирования. Сначала скройте автомобиль вместо удаления."});
+ const history=db.prepare("SELECT COUNT(*) count FROM bookings WHERE car_id=?").get(id).count;
+ if(history){db.prepare("UPDATE cars SET active=0 WHERE id=?").run(id);return res.json({ok:true,archived:true,message:"Автомобиль скрыт: сохранена история бронирований"});}
+ db.prepare("DELETE FROM cars WHERE id=?").run(id);res.json({ok:true});
+});
+app.get("/api/admin/customers",auth,admin,(req,res)=>{
+ const q=String(req.query.search||'').slice(0,80);const rows=db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.created_at createdAt,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') THEN b.total_price ELSE 0 END),0) spent FROM users u LEFT JOIN bookings b ON b.user_id=u.id WHERE u.role='customer' AND (u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone,'') LIKE ?) GROUP BY u.id ORDER BY u.created_at DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`);
+ res.json({customers:rows});
+});
+// Stage 5: secure document workflow, optional Stripe checkout, contracts and notifications
+const privateDir=path.resolve(here,"../private_uploads");fs.mkdirSync(privateDir,{recursive:true});
+const upload=multer({storage:multer.diskStorage({destination:privateDir,filename:(req,file,cb)=>cb(null,crypto.randomUUID()+path.extname(file.originalname).toLowerCase())}),limits:{fileSize:8*1024*1024,files:1},fileFilter:(req,file,cb)=>{
+ const ok=["application/pdf","image/jpeg","image/png"].includes(file.mimetype)&&/\.(pdf|jpe?g|png)$/i.test(file.originalname);
+ cb(ok?null:new Error("Разрешены только PDF, JPG и PNG"),ok);
+}});
+const notify=(userId,title,body)=>db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)").run(userId,title,body);
+const stripe=process.env.STRIPE_SECRET_KEY?new Stripe(process.env.STRIPE_SECRET_KEY):null;
+app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{
+ if(err)return res.status(400).json({error:err.message||"Не удалось загрузить документ"});
+ if(!req.file)return res.status(400).json({error:"Выберите файл документа"});
+ const bookingId=Number(req.params.id),b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(bookingId,req.user.id);
+ if(!b){fs.unlinkSync(req.file.path);return res.status(404).json({error:"Бронирование не найдено"});}
+ const type=String(req.body.documentType||"");if(!["passport","driver_license"].includes(type)){fs.unlinkSync(req.file.path);return res.status(400).json({error:"Укажите тип документа"});}
+ const old=db.prepare("SELECT stored_name FROM documents WHERE booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").get(bookingId,req.user.id,type);
+ if(old){fs.unlinkSync(path.join(privateDir,old.stored_name));db.prepare("DELETE FROM documents WHERE booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").run(bookingId,req.user.id,type);}
+ const id=Number(db.prepare("INSERT INTO documents(booking_id,user_id,document_type,original_name,stored_name,mime_type) VALUES(?,?,?,?,?,?)").run(bookingId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype).lastInsertRowid);
+ notify(req.user.id,"Документ загружен","Документ отправлен менеджеру на проверку.");res.status(201).json({document:{id,bookingId,documentType:type,status:"pending"}});
+}));
+app.get("/api/bookings/:id/documents",auth,(req,res)=>{
+ const b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ const docs=db.prepare("SELECT id,document_type documentType,status,review_note reviewNote,created_at createdAt FROM documents WHERE booking_id=? AND user_id=? ORDER BY id DESC").all(b.id,req.user.id);res.json({documents:docs});
+});
+app.get("/api/admin/documents",auth,admin,(req,res)=>res.json({documents:db.prepare("SELECT d.id,d.booking_id bookingId,d.user_id userId,d.document_type documentType,d.original_name originalName,d.status,d.review_note reviewNote,d.created_at createdAt,u.name customerName,u.email,b.start_date startDate,b.end_date endDate FROM documents d JOIN users u ON u.id=d.user_id JOIN bookings b ON b.id=d.booking_id ORDER BY d.created_at DESC").all()}));
+app.get("/api/admin/documents/:id/file",auth,admin,(req,res)=>{
+ const d=db.prepare("SELECT * FROM documents WHERE id=?").get(Number(req.params.id));if(!d)return res.status(404).json({error:"Документ не найден"});
+ const file=path.join(privateDir,d.stored_name);if(!fs.existsSync(file))return res.status(404).json({error:"Файл не найден"});
+ res.setHeader("Content-Type",d.mime_type);res.setHeader("Content-Disposition",`attachment; filename="${encodeURIComponent(d.original_name)}"`);res.setHeader("Cache-Control","private, no-store");res.sendFile(file);
+});
+app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{
+ const p=z.object({status:z.enum(["approved","rejected"]),note:z.string().max(500).optional().default("")}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Некорректное решение"});
+ const d=db.prepare("SELECT * FROM documents WHERE id=?").get(Number(req.params.id));if(!d)return res.status(404).json({error:"Документ не найден"});
+ db.prepare("UPDATE documents SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,p.data.note,d.id);
+ notify(d.user_id,p.data.status==="approved"?"Документ проверен":"Нужно загрузить документ повторно",p.data.status==="approved"?"Документ одобрен менеджером.":(p.data.note||"Документ отклонён менеджером."));res.json({ok:true,status:p.data.status});
+});
+app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
+ if(!stripe)return res.status(503).json({error:"Онлайн-оплата не настроена. Добавьте STRIPE_SECRET_KEY в .env"});
+ const b=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=? AND b.user_id=?").get(Number(req.params.id),req.user.id);
+ if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ if(b.status!=="confirmed")return res.status(409).json({error:"Оплатить можно только активное бронирование"});
+ const session=await stripe.checkout.sessions.create({mode:"payment",payment_method_types:["card"],line_items:[{quantity:1,price_data:{currency:process.env.PAYMENT_CURRENCY||"eur",unit_amount:Math.round(b.total_price*100),product_data:{name:`DriveNow — ${b.car_name}`,description:`Аренда ${b.start_date} — ${b.end_date}`}}}],success_url:`${process.env.PUBLIC_BASE_URL||`http://localhost:${PORT}`}/?payment=success`,cancel_url:`${process.env.PUBLIC_BASE_URL||`http://localhost:${PORT}`}/?payment=cancelled`,metadata:{bookingId:String(b.id),userId:String(req.user.id)}});
+ db.prepare("INSERT INTO payments(booking_id,user_id,provider_session_id,amount,currency,status) VALUES(?,?,?,?,?,'pending')").run(b.id,req.user.id,session.id,b.total_price,process.env.PAYMENT_CURRENCY||"eur");res.json({checkoutUrl:session.url});
+});
+app.post("/api/webhooks/stripe",async(req,res)=>{
+ if(!stripe)return res.status(503).send("Stripe not configured");const signature=req.headers["stripe-signature"];
+ let event;try{event=stripe.webhooks.constructEvent(req.rawBody,signature,process.env.STRIPE_WEBHOOK_SECRET);}catch(e){return res.status(400).send(`Webhook signature error: ${e.message}`);}
+ if(event.type==="checkout.session.completed"){
+  const session=event.data.object,payment=db.prepare("SELECT * FROM payments WHERE provider_session_id=?").get(session.id);
+  if(payment&&payment.status!=="paid") {db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=?").run(payment.id);notify(payment.user_id,"Оплата получена",`Оплата бронирования №${payment.booking_id} успешно получена.`);}
+ }else if(event.type==="checkout.session.expired") {db.prepare("UPDATE payments SET status='failed' WHERE provider_session_id=? AND status='pending'").run(event.data.object.id);}
+ res.json({received:true});
+});
+app.get("/api/bookings/:id/payment",auth,(req,res)=>{
+ const b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ res.json({payments:db.prepare("SELECT id,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE booking_id=? ORDER BY id DESC").all(b.id)});
+});
+app.get("/api/bookings/:id/contract",auth,(req,res)=>{
+ const b=db.prepare("SELECT b.*,c.name car_name,c.year,u.name,u.email,u.phone FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.user_id=?").get(Number(req.params.id),req.user.id);
+ if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ res.type("html").send(`<!doctype html><html lang="ru"><meta charset="utf-8"><title>Договор DriveNow №${b.id}</title><style>body{font:16px Arial;max-width:800px;margin:40px auto;line-height:1.6;padding:0 20px}h1{text-align:center}table{width:100%;border-collapse:collapse}td{border:1px solid #aaa;padding:10px}.sign{display:flex;justify-content:space-between;margin-top:80px}@media print{button{display:none}}</style><h1>Договор аренды автомобиля</h1><p>Проект договора №${b.id} от ${esc(b.created_at)}. Перед подписанием проверьте реквизиты и условия с менеджером DriveNow.</p><table><tr><td>Арендатор</td><td>${esc(b.name)} (${esc(b.email)})</td></tr><tr><td>Автомобиль</td><td>${esc(b.car_name)} ${b.year}</td></tr><tr><td>Период аренды</td><td>${esc(b.start_date)} — ${esc(b.end_date)} (${b.days} дней)</td></tr><tr><td>Стоимость</td><td>${b.total_price} ${esc(process.env.PAYMENT_CURRENCY||"EUR").toUpperCase()}</td></tr><tr><td>Статус бронирования</td><td>${esc(b.status)}</td></tr></table><p>Настоящий документ является предварительным шаблоном и не заменяет подписанный договор аренды или юридическую проверку.</p><div class="sign"><span>Арендатор: __________________</span><span>DriveNow: __________________</span></div><button onclick="print()">Печать / сохранить PDF</button></html>`);
+});
+app.get("/api/notifications",auth,(req,res)=>res.json({notifications:db.prepare("SELECT id,title,body,read_at readAt,created_at createdAt FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50").all(req.user.id)}));
+app.patch("/api/notifications/:id/read",auth,(req,res)=>{const r=db.prepare("UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").run(Number(req.params.id),req.user.id);res.json({ok:!!r.changes});});
+
+
+// Stage 6: fleet operations, vehicle calendar, handover/return inspections and penalties
+app.get("/api/admin/calendar",auth,admin,(req,res)=>{
+ const from=String(req.query.from||new Date().toISOString().slice(0,10));
+ const to=String(req.query.to||from.slice(0,7)+"-31");
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to))return res.status(400).json({error:"Укажите даты в формате YYYY-MM-DD"});
+ const rows=db.prepare(`SELECT b.id bookingId,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.status,b.customer_name customerName,b.customer_phone customerPhone,b.total_price totalPrice,COALESCE((SELECT status FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1),'unpaid') paymentStatus FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.status<>'cancelled' AND b.start_date<=? AND b.end_date>=? ORDER BY b.start_date,c.name`).all(to,from);
+ res.json({from,to,items:rows});
+});
+app.get("/api/admin/operations",auth,admin,(req,res)=>{
+ const rows=db.prepare(`SELECT b.id bookingId,b.start_date startDate,b.end_date endDate,b.status bookingStatus,b.customer_name customerName,c.name carName,c.id carId,
+ (SELECT json_group_array(json_object('type',e.event_type,'km',e.odometer_km,'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at)) FROM vehicle_events e WHERE e.booking_id=b.id) events,
+ (SELECT COUNT(*) FROM penalties p WHERE p.booking_id=b.id AND p.status='unpaid') unpaidPenalties
+ FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 200`).all();
+ res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]')}))});
+});
+app.post("/api/admin/bookings/:id/inspection",auth,admin,(req,res)=>upload.single("photo")(req,res,err=>{
+ if(err)return res.status(400).json({error:err.message||"Не удалось загрузить фото"});
+ const p=z.object({eventType:z.enum(["handover","return"]),odometerKm:z.number().int().min(0),fuelLevel:z.number().int().min(0).max(100),conditionNotes:z.string().max(2000).optional().default(""),signedBy:z.string().trim().min(2).max(100),signatureText:z.string().trim().min(2).max(120)}).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel)});
+ if(!p.success){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Проверьте данные осмотра"});}
+ const id=Number(req.params.id),b=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
+ if(!b){if(req.file)fs.unlinkSync(req.file.path);return res.status(404).json({error:"Бронирование не найдено"});}
+ const existing=db.prepare("SELECT id FROM vehicle_events WHERE booking_id=? AND event_type=?").get(id,p.data.eventType);
+ if(existing){if(req.file)fs.unlinkSync(req.file.path);return res.status(409).json({error:"Этот этап осмотра уже зарегистрирован"});}
+ const handover=db.prepare("SELECT id FROM vehicle_events WHERE booking_id=? AND event_type='handover'").get(id);
+ if(p.data.eventType==="return"&&!handover){if(req.file)fs.unlinkSync(req.file.path);return res.status(409).json({error:"Сначала зарегистрируйте выдачу автомобиля"});}
+ if(p.data.eventType==="handover"&&b.status!=="confirmed"){if(req.file)fs.unlinkSync(req.file.path);return res.status(409).json({error:"Выдавать можно только подтверждённое бронирование"});}
+ const previous=db.prepare("SELECT odometer_km FROM vehicle_events WHERE booking_id=? ORDER BY id DESC LIMIT 1").get(id);
+ if(previous&&p.data.odometerKm<previous.odometer_km){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Пробег не может быть меньше предыдущего показания"});}
+ db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text) VALUES(?,?,?,?,?,?,?,?,?)`)
+ .run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,req.file?.filename||null,p.data.signedBy,p.data.signatureText);
+ if(p.data.eventType==="return")db.prepare("UPDATE bookings SET status='completed' WHERE id=? AND status='confirmed'").run(id);
+ notify(b.user_id,p.data.eventType==="handover"?"Автомобиль выдан":"Автомобиль возвращён",`Менеджер зарегистрировал ${p.data.eventType==="handover"?"выдачу":"возврат"} автомобиля по бронированию №${id}.`);
+ res.status(201).json({ok:true});
+ }));
+app.get("/api/admin/inspections/:id/photo",auth,admin,(req,res)=>{
+ const e=db.prepare("SELECT photo_name FROM vehicle_events WHERE id=?").get(Number(req.params.id));
+ if(!e?.photo_name)return res.status(404).json({error:"Фото не найдено"});const f=path.join(privateDir,e.photo_name);
+ if(!fs.existsSync(f))return res.status(404).json({error:"Файл не найден"});res.setHeader("Cache-Control","private, no-store");res.sendFile(f);
+});
+app.post("/api/admin/bookings/:id/penalties",auth,admin,(req,res)=>{
+ const p=z.object({reason:z.string().trim().min(3).max(300),amount:z.number().int().positive().max(1000000)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите причину и сумму штрафа"});const id=Number(req.params.id),b=db.prepare("SELECT user_id FROM bookings WHERE id=?").get(id);
+ if(!b)return res.status(404).json({error:"Бронирование не найдено"});const r=db.prepare("INSERT INTO penalties(booking_id,reason,amount) VALUES(?,?,?)").run(id,p.data.reason,p.data.amount);
+ notify(b.user_id,"Дополнительный платёж",`По бронированию №${id} добавлено начисление: ${p.data.reason}. Сумма: ${p.data.amount}.`);res.status(201).json({id:Number(r.lastInsertRowid)});
+});
+app.get("/api/admin/penalties",auth,admin,(req,res)=>res.json({penalties:db.prepare(`SELECT p.*,b.user_id userId,b.customer_name customerName,c.name carName FROM penalties p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id ORDER BY p.created_at DESC`).all()}));
+app.patch("/api/admin/penalties/:id/status",auth,admin,(req,res)=>{
+ const p=z.object({status:z.enum(["paid","waived","unpaid"])}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Недопустимый статус"});
+ const r=db.prepare("UPDATE penalties SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,Number(req.params.id));if(!r.changes)return res.status(404).json({error:"Начисление не найдено"});res.json({ok:true});
+});
+app.post("/api/bookings/:id/signature",auth,(req,res)=>{
+ const p=z.object({signerName:z.string().trim().min(2).max(100),accepted:z.literal(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Подтвердите согласие и укажите ФИО"});
+ const id=Number(req.params.id),b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(id,req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ db.prepare(`INSERT INTO contract_signatures(booking_id,user_id,signer_name,accepted,ip_hash) VALUES(?,?,?,?,?) ON CONFLICT(booking_id) DO UPDATE SET signer_name=excluded.signer_name,accepted=1,signed_at=CURRENT_TIMESTAMP,ip_hash=excluded.ip_hash`).run(id,req.user.id,p.data.signerName,1,crypto.createHash("sha256").update(String(req.ip)).digest("hex"));
+ res.json({ok:true,signedAt:db.prepare("SELECT signed_at signedAt FROM contract_signatures WHERE booking_id=?").get(id).signedAt,notice:"Зафиксировано подтверждение в приложении; это не квалифицированная электронная подпись."});
+});
+app.get("/api/admin/signatures",auth,admin,(_,res)=>res.json({signatures:db.prepare("SELECT s.booking_id bookingId,s.signer_name signerName,s.signed_at signedAt,u.email,b.start_date startDate,b.end_date endDate FROM contract_signatures s JOIN users u ON u.id=s.user_id JOIN bookings b ON b.id=s.booking_id ORDER BY s.signed_at DESC").all()}));
+
+app.use("/api",(_,res)=>res.status(404).json({error:"API endpoint not found"}));
+app.use((err,req,res,next)=>{console.error(err);if(res.headersSent)return next(err);res.status(500).json({error:"Внутренняя ошибка сервера"});});
+app.listen(PORT,()=>console.log(`DriveNow running: http://localhost:${PORT}`));

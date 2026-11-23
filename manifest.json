@@ -1,0 +1,19 @@
+{
+  "name": "DriveNow — аренда автомобилей",
+  "short_name": "DriveNow",
+  "description": "Аренда автомобилей с личным кабинетом и онлайн-бронированием",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f7fb",
+  "theme_color": "#1769e0",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
