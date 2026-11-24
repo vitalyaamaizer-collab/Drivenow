@@ -1,0 +1,48 @@
+name: Validate DriveNow
+
+on:
+  push:
+    branches:
+      - work/russian-market-audit
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.22.0
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Check JavaScript syntax
+        run: |
+          node --check src/server.js
+          node --check src/db.js
+      - name: Smoke test API and RUB fleet prices
+        env:
+          NODE_ENV: test
+          JWT_SECRET: test-only-secret-that-is-longer-than-thirty-two-characters
+          DATABASE_FILE: /tmp/drivenow-ci.sqlite
+          ADMIN_EMAIL: ci-admin@example.com
+          ADMIN_PASSWORD: ci-only-password
+          PORT: 3210
+        run: |
+          node src/server.js > /tmp/drivenow-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do
+            if curl --silent --fail http://127.0.0.1:3210/api/health > /tmp/health.json; then
+              break
+            fi
+            sleep 1
+          done
+          node -e "const h=require('/tmp/health.json'); if(!h.ok) process.exit(1)"
+          curl --silent --fail http://127.0.0.1:3210/api/cars > /tmp/cars.json
+          node --input-type=module -e "import fs from 'node:fs'; const d=JSON.parse(fs.readFileSync('/tmp/cars.json')); if(d.cars.length!==8) throw new Error('Expected 8 demo cars'); if(d.cars.some(c=>c.pricePerDay<1000)) throw new Error('Car prices are not in RUB'); console.log('API health and 8 RUB-priced demo cars: OK')"
