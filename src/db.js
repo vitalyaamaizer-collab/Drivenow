@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 CREATE TABLE IF NOT EXISTS payments (
  id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id INTEGER NOT NULL REFERENCES bookings(id),
- user_id INTEGER NOT NULL REFERENCES users(id), provider TEXT NOT NULL DEFAULT 'stripe',
+ user_id INTEGER NOT NULL REFERENCES users(id), provider TEXT NOT NULL DEFAULT 'yookassa',
  provider_session_id TEXT UNIQUE, amount INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'RUB',
  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','failed','refunded')),
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, paid_at TEXT
