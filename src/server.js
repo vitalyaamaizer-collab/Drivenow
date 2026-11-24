@@ -57,6 +57,13 @@ app.post("/api/auth/login",(req,res)=>{
  const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role};res.json({token:sign(user,p.data.remember?"30d":"7d"),user});
 });
 app.get("/api/auth/me",auth,(req,res)=>res.json({user:req.user}));
+app.patch("/api/profile",auth,(req,res)=>{
+ const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().max(30).optional().default("")}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Имя должно содержать минимум 2 символа; проверьте телефон"});
+ db.prepare("UPDATE users SET name=?,phone=? WHERE id=?").run(p.data.name,p.data.phone,req.user.id);
+ const user=db.prepare("SELECT id,name,email,phone,role FROM users WHERE id=?").get(req.user.id);
+ res.json({user});
+});
 app.get("/api/cars",(req,res)=>{
  let sql="SELECT * FROM cars WHERE active=1",args=[];
  if(req.query.class){sql+=" AND class=?";args.push(String(req.query.class));}
