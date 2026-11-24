@@ -14,7 +14,7 @@
 <script>
 const $=id=>document.getElementById(id);let token=localStorage.getItem('drivenow_token')||'',me=null,cars=[],bookings=[],customers=[],documents=[];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(Number(n||0));
+const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(Number(n||0));
 const date=s=>s?new Date(s+'T00:00:00').toLocaleDateString('ru-RU'):'—';
 const status=s=>`<span class="pill ${s}">${({confirmed:'Подтверждено',cancelled:'Отменено',completed:'Завершено'}[s]||s)}</span>`;
 async function api(url,opts={}){const r=await fetch('/api'+url,{...opts,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(opts.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||'Ошибка запроса');return d}
