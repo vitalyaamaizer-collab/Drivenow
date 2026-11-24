@@ -11,7 +11,6 @@ import { fileURLToPath } from "node:url";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import multer from "multer";
-import Stripe from "stripe";
 import { db } from "./db.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
@@ -144,14 +143,13 @@ app.get("/api/admin/customers",auth,admin,(req,res)=>{
  const q=String(req.query.search||'').slice(0,80);const rows=db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.created_at createdAt,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') THEN b.total_price ELSE 0 END),0) spent FROM users u LEFT JOIN bookings b ON b.user_id=u.id WHERE u.role='customer' AND (u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone,'') LIKE ?) GROUP BY u.id ORDER BY u.created_at DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`);
  res.json({customers:rows});
 });
-// Stage 5: secure document workflow, optional Stripe checkout, contracts and notifications
+// Stage 5: secure document workflow, payment status, contracts and notifications
 const privateDir=path.resolve(here,"../private_uploads");fs.mkdirSync(privateDir,{recursive:true});
 const upload=multer({storage:multer.diskStorage({destination:privateDir,filename:(req,file,cb)=>cb(null,crypto.randomUUID()+path.extname(file.originalname).toLowerCase())}),limits:{fileSize:8*1024*1024,files:1},fileFilter:(req,file,cb)=>{
  const ok=["application/pdf","image/jpeg","image/png"].includes(file.mimetype)&&/\.(pdf|jpe?g|png)$/i.test(file.originalname);
  cb(ok?null:new Error("Разрешены только PDF, JPG и PNG"),ok);
 }});
 const notify=(userId,title,body)=>db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)").run(userId,title,body);
-const stripe=process.env.STRIPE_SECRET_KEY?new Stripe(process.env.STRIPE_SECRET_KEY):null;
 app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить документ"});
  if(!req.file)return res.status(400).json({error:"Выберите файл документа"});
@@ -179,22 +177,8 @@ app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{
  db.prepare("UPDATE documents SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,p.data.note,d.id);
  notify(d.user_id,p.data.status==="approved"?"Документ проверен":"Нужно загрузить документ повторно",p.data.status==="approved"?"Документ одобрен менеджером.":(p.data.note||"Документ отклонён менеджером."));res.json({ok:true,status:p.data.status});
 });
-app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
- if(!stripe)return res.status(503).json({error:"Онлайн-оплата не настроена. Добавьте STRIPE_SECRET_KEY в .env"});
- const b=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=? AND b.user_id=?").get(Number(req.params.id),req.user.id);
- if(!b)return res.status(404).json({error:"Бронирование не найдено"});
- if(b.status!=="confirmed")return res.status(409).json({error:"Оплатить можно только активное бронирование"});
- const session=await stripe.checkout.sessions.create({mode:"payment",payment_method_types:["card"],line_items:[{quantity:1,price_data:{currency:process.env.PAYMENT_CURRENCY||"eur",unit_amount:Math.round(b.total_price*100),product_data:{name:`DriveNow — ${b.car_name}`,description:`Аренда ${b.start_date} — ${b.end_date}`}}}],success_url:`${process.env.PUBLIC_BASE_URL||`http://localhost:${PORT}`}/?payment=success`,cancel_url:`${process.env.PUBLIC_BASE_URL||`http://localhost:${PORT}`}/?payment=cancelled`,metadata:{bookingId:String(b.id),userId:String(req.user.id)}});
- db.prepare("INSERT INTO payments(booking_id,user_id,provider_session_id,amount,currency,status) VALUES(?,?,?,?,?,'pending')").run(b.id,req.user.id,session.id,b.total_price,process.env.PAYMENT_CURRENCY||"eur");res.json({checkoutUrl:session.url});
-});
-app.post("/api/webhooks/stripe",async(req,res)=>{
- if(!stripe)return res.status(503).send("Stripe not configured");const signature=req.headers["stripe-signature"];
- let event;try{event=stripe.webhooks.constructEvent(req.rawBody,signature,process.env.STRIPE_WEBHOOK_SECRET);}catch(e){return res.status(400).send(`Webhook signature error: ${e.message}`);}
- if(event.type==="checkout.session.completed"){
-  const session=event.data.object,payment=db.prepare("SELECT * FROM payments WHERE provider_session_id=?").get(session.id);
-  if(payment&&payment.status!=="paid") {db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=?").run(payment.id);notify(payment.user_id,"Оплата получена",`Оплата бронирования №${payment.booking_id} успешно получена.`);}
- }else if(event.type==="checkout.session.expired") {db.prepare("UPDATE payments SET status='failed' WHERE provider_session_id=? AND status='pending'").run(event.data.object.id);}
- res.json({received:true});
+app.post("/api/bookings/:id/checkout",auth,(req,res)=>{
+ res.status(503).json({error:"Онлайн-оплата через YooKassa пока не подключена. Заявка сохранена; оплату подтвердит менеджер."});
 });
 app.get("/api/bookings/:id/payment",auth,(req,res)=>{
  const b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
@@ -204,7 +188,7 @@ app.get("/api/bookings/:id/contract",auth,(req,res)=>{
  const b=db.prepare("SELECT b.*,c.name car_name,c.year,u.name,u.email,u.phone FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.user_id=?").get(Number(req.params.id),req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
- res.type("html").send(`<!doctype html><html lang="ru"><meta charset="utf-8"><title>Договор DriveNow №${b.id}</title><style>body{font:16px Arial;max-width:800px;margin:40px auto;line-height:1.6;padding:0 20px}h1{text-align:center}table{width:100%;border-collapse:collapse}td{border:1px solid #aaa;padding:10px}.sign{display:flex;justify-content:space-between;margin-top:80px}@media print{button{display:none}}</style><h1>Договор аренды автомобиля</h1><p>Проект договора №${b.id} от ${esc(b.created_at)}. Перед подписанием проверьте реквизиты и условия с менеджером DriveNow.</p><table><tr><td>Арендатор</td><td>${esc(b.name)} (${esc(b.email)})</td></tr><tr><td>Автомобиль</td><td>${esc(b.car_name)} ${b.year}</td></tr><tr><td>Период аренды</td><td>${esc(b.start_date)} — ${esc(b.end_date)} (${b.days} дней)</td></tr><tr><td>Стоимость</td><td>${b.total_price} ${esc(process.env.PAYMENT_CURRENCY||"EUR").toUpperCase()}</td></tr><tr><td>Статус бронирования</td><td>${esc(b.status)}</td></tr></table><p>Настоящий документ является предварительным шаблоном и не заменяет подписанный договор аренды или юридическую проверку.</p><div class="sign"><span>Арендатор: __________________</span><span>DriveNow: __________________</span></div><button onclick="print()">Печать / сохранить PDF</button></html>`);
+ res.type("html").send(`<!doctype html><html lang="ru"><meta charset="utf-8"><title>Договор DriveNow №${b.id}</title><style>body{font:16px Arial;max-width:800px;margin:40px auto;line-height:1.6;padding:0 20px}h1{text-align:center}table{width:100%;border-collapse:collapse}td{border:1px solid #aaa;padding:10px}.sign{display:flex;justify-content:space-between;margin-top:80px}@media print{button{display:none}}</style><h1>Договор аренды автомобиля</h1><p>Проект договора №${b.id} от ${esc(b.created_at)}. Перед подписанием проверьте реквизиты и условия с менеджером DriveNow.</p><table><tr><td>Арендатор</td><td>${esc(b.name)} (${esc(b.email)})</td></tr><tr><td>Автомобиль</td><td>${esc(b.car_name)} ${b.year}</td></tr><tr><td>Период аренды</td><td>${esc(b.start_date)} — ${esc(b.end_date)} (${b.days} дней)</td></tr><tr><td>Стоимость</td><td>${b.total_price} ${esc("RUB").toUpperCase()}</td></tr><tr><td>Статус бронирования</td><td>${esc(b.status)}</td></tr></table><p>Настоящий документ является предварительным шаблоном и не заменяет подписанный договор аренды или юридическую проверку.</p><div class="sign"><span>Арендатор: __________________</span><span>DriveNow: __________________</span></div><button onclick="print()">Печать / сохранить PDF</button></html>`);
 });
 app.get("/api/notifications",auth,(req,res)=>res.json({notifications:db.prepare("SELECT id,title,body,read_at readAt,created_at createdAt FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50").all(req.user.id)}));
 app.patch("/api/notifications/:id/read",auth,(req,res)=>{const r=db.prepare("UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").run(Number(req.params.id),req.user.id);res.json({ok:!!r.changes});});
