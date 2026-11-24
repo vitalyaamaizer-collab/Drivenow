@@ -215,6 +215,7 @@ app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
    OrderId:orderId,
    Description:("DriveNow: аренда "+b.car_name+" №"+bookingId).slice(0,140),
    Language:"ru",
+   PayType:"O",
    NotificationURL:base+"/api/payments/tbank/notification",
    SuccessURL:base+"/?payment=success",
    FailURL:base+"/?payment=failed"
