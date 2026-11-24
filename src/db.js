@@ -59,6 +59,11 @@ CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,created_at);
 `);
 
+// Safe additive migration for existing demo databases.
+const paymentColumns = new Set(db.prepare("PRAGMA table_info(payments)").all().map(column => column.name));
+if (!paymentColumns.has("provider_order_id")) db.exec("ALTER TABLE payments ADD COLUMN provider_order_id TEXT");
+if (!paymentColumns.has("payment_url")) db.exec("ALTER TABLE payments ADD COLUMN payment_url TEXT");
+
  if (db.prepare("SELECT COUNT(*) AS count FROM cars").get().count === 0) {
  const rows = [
  [1,"Kia Rio",2022,"Эконом",3500,"Автомат","6.1 л/100 км",5,"https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=1100&q=85"],
