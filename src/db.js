@@ -54,6 +54,17 @@ CREATE TABLE IF NOT EXISTS notifications (
  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id),
  title TEXT NOT NULL, body TEXT NOT NULL, read_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS profile_documents (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ document_type TEXT NOT NULL CHECK(document_type IN ('passport','driver_license')),
+ original_name TEXT NOT NULL,
+ stored_name TEXT NOT NULL UNIQUE,
+ mime_type TEXT NOT NULL,
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+ UNIQUE(user_id,document_type)
+);
+CREATE INDEX IF NOT EXISTS idx_profile_documents_user ON profile_documents(user_id);
 CREATE INDEX IF NOT EXISTS idx_documents_booking ON documents(booking_id);
 CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,created_at);

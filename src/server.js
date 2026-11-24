@@ -77,15 +77,32 @@ app.post("/api/bookings",auth,(req,res)=>{
  if(startDate<today)return res.status(400).json({error:"Нельзя выбрать прошедшую дату"});
  const car=db.prepare("SELECT * FROM cars WHERE id=? AND active=1").get(carId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
+ const copiedFiles=[];
  const tx=db.transaction(()=>{
   const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(carId,endDate,startDate);
   if(overlap)throw new Error("CAR_DATE_CONFLICT");
   const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,customer_name,customer_phone)
   VALUES(?,?,?,?,?,?,?,?,?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,days*car.price_per_day,customerName,customerPhone).lastInsertRowid);
-  return db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=?").get(id);
+  const saved=db.prepare("SELECT * FROM profile_documents WHERE user_id=? ORDER BY document_type").all(req.user.id);
+  for(const doc of saved){
+   const source=path.join(privateDir,doc.stored_name);
+   if(!fs.existsSync(source))continue;
+   const storedName=crypto.randomUUID()+path.extname(doc.original_name).toLowerCase();
+   fs.copyFileSync(source,path.join(privateDir,storedName));copiedFiles.push(storedName);
+   db.prepare("INSERT INTO documents(booking_id,user_id,document_type,original_name,stored_name,mime_type,status) VALUES(?,?,?,?,?,?, 'pending')")
+    .run(id,req.user.id,doc.document_type,doc.original_name,storedName,doc.mime_type);
+  }
+  return {booking:db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=?").get(id),attachedCount:copiedFiles.length};
  });
- try{res.status(201).json({booking:bookingOut(tx())});}
- catch(e){if(e.message==="CAR_DATE_CONFLICT")return res.status(409).json({error:"Автомобиль уже занят на выбранные даты"});throw e;}
+ try{
+  const result=tx();
+  if(result.attachedCount)notify(req.user.id,"Документы приложены","Сохранённые документы из профиля автоматически добавлены к бронированию №"+result.booking.id+" и отправлены на проверку.");
+  res.status(201).json({booking:bookingOut(result.booking),documentsAttached:result.attachedCount});
+ }catch(e){
+  for(const name of copiedFiles){const file=path.join(privateDir,name);if(fs.existsSync(file))fs.unlinkSync(file);}
+  if(e.message==="CAR_DATE_CONFLICT")return res.status(409).json({error:"Автомобиль уже занят на выбранные даты"});
+  throw e;
+ }
 });
 app.get("/api/bookings",auth,(req,res)=>{
  const rows=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.user_id=? ORDER BY b.created_at DESC").all(req.user.id);
@@ -177,6 +194,33 @@ app.post("/api/payments/tbank/notification",(req,res)=>{
  return res.status(200).type("text/plain").send("OK");
 });
 
+app.get("/api/profile/documents",auth,(req,res)=>{
+ const docs=db.prepare("SELECT document_type documentType,original_name originalName,mime_type mimeType,created_at createdAt,stored_name storedName FROM profile_documents WHERE user_id=? ORDER BY document_type").all(req.user.id);
+ res.json({documents:docs.map(({storedName,...doc})=>({...doc,available:fs.existsSync(path.join(privateDir,storedName))}))});
+});
+app.post("/api/profile/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{
+ if(err)return res.status(400).json({error:err.message||"Не удалось загрузить документ"});
+ if(!req.file)return res.status(400).json({error:"Выберите файл документа"});
+ const type=String(req.body.documentType||"");
+ if(!["passport","driver_license"].includes(type)){fs.unlinkSync(req.file.path);return res.status(400).json({error:"Укажите тип документа"});}
+ const old=db.prepare("SELECT stored_name FROM profile_documents WHERE user_id=? AND document_type=?").get(req.user.id,type);
+ db.prepare(`INSERT INTO profile_documents(user_id,document_type,original_name,stored_name,mime_type)
+ VALUES(?,?,?,?,?) ON CONFLICT(user_id,document_type) DO UPDATE SET
+ original_name=excluded.original_name,stored_name=excluded.stored_name,mime_type=excluded.mime_type,created_at=CURRENT_TIMESTAMP`)
+ .run(req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype);
+ if(old&&old.stored_name!==req.file.filename){const previous=path.join(privateDir,old.stored_name);if(fs.existsSync(previous))fs.unlinkSync(previous);}
+ notify(req.user.id,"Документ сохранён в профиле",(type==="passport"?"Паспорт":"Водительское удостоверение")+" будет автоматически прикладываться к новым бронированиям.");
+ res.status(201).json({document:{documentType:type,originalName:req.file.originalname,createdAt:new Date().toISOString(),available:true}});
+}));
+app.delete("/api/profile/documents/:type",auth,(req,res)=>{
+ const type=String(req.params.type||"");
+ if(!["passport","driver_license"].includes(type))return res.status(400).json({error:"Неизвестный тип документа"});
+ const doc=db.prepare("SELECT stored_name FROM profile_documents WHERE user_id=? AND document_type=?").get(req.user.id,type);
+ if(!doc)return res.status(404).json({error:"Документ не найден"});
+ db.prepare("DELETE FROM profile_documents WHERE user_id=? AND document_type=?").run(req.user.id,type);
+ const file=path.join(privateDir,doc.stored_name);if(fs.existsSync(file))fs.unlinkSync(file);
+ res.json({ok:true});
+});
 app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить документ"});
  if(!req.file)return res.status(400).json({error:"Выберите файл документа"});
