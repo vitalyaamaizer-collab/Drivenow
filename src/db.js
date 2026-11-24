@@ -44,8 +44,8 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 CREATE TABLE IF NOT EXISTS payments (
  id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id INTEGER NOT NULL REFERENCES bookings(id),
- user_id INTEGER NOT NULL REFERENCES users(id), provider TEXT NOT NULL DEFAULT 'stripe',
- provider_session_id TEXT UNIQUE, amount INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'eur',
+ user_id INTEGER NOT NULL REFERENCES users(id), provider TEXT NOT NULL DEFAULT 'manual',
+ provider_session_id TEXT UNIQUE, amount INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'RUB',
  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','failed','refunded')),
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, paid_at TEXT
 );
@@ -57,16 +57,17 @@ CREATE INDEX IF NOT EXISTS idx_documents_booking ON documents(booking_id);
 CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,created_at);
 `);
-if (db.prepare("SELECT COUNT(*) AS count FROM cars").get().count === 0) {
+
+ if (db.prepare("SELECT COUNT(*) AS count FROM cars").get().count === 0) {
  const rows = [
- [1,"Kia Rio",2022,"Эконом",29,"Автомат","6.1 л/100 км",5,"https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=1100&q=85"],
- [2,"Hyundai Solaris",2023,"Эконом",32,"Автомат","6.4 л/100 км",5,"https://images.unsplash.com/photo-1619767886558-efdc259cde1a?auto=format&fit=crop&w=1100&q=85"],
- [3,"Toyota Corolla",2023,"Комфорт",45,"Автомат","6.7 л/100 км",5,"https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=1100&q=85"],
- [4,"Volkswagen Jetta",2022,"Комфорт",49,"Автомат","7.0 л/100 км",5,"https://images.unsplash.com/photo-1590362891991-f776e747a588?auto=format&fit=crop&w=1100&q=85"],
- [5,"Kia Sportage",2023,"Кроссовер",62,"Автомат","8.2 л/100 км",5,"https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1100&q=85"],
- [6,"Toyota RAV4",2024,"Кроссовер",69,"Автомат","7.8 л/100 км",5,"https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1100&q=85"],
- [7,"BMW 5 Series",2022,"Бизнес",115,"Автомат","8.5 л/100 км",5,"https://images.unsplash.com/photo-1555215695-3004980ad54e?auto=format&fit=crop&w=1100&q=85"],
- [8,"Mercedes-Benz E-Class",2023,"Бизнес",129,"Автомат","8.1 л/100 км",5,"https://images.unsplash.com/photo-1618843479313-40f8afb4b4d8?auto=format&fit=crop&w=1100&q=85"]
+ [1,"Kia Rio",2022,"Эконом",3500,"Автомат","6.1 л/100 км",5,"https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=1100&q=85"],
+ [2,"Hyundai Solaris",2023,"Эконом",4000,"Автомат","6.4 л/100 км",5,"https://images.unsplash.com/photo-1619767886558-efdc259cde1a?auto=format&fit=crop&w=1100&q=85"],
+ [3,"Toyota Corolla",2023,"Комфорт",5500,"Автомат","6.7 л/100 км",5,"https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=1100&q=85"],
+ [4,"Volkswagen Jetta",2022,"Комфорт",6000,"Автомат","7.0 л/100 км",5,"https://images.unsplash.com/photo-1590362891991-f776e747a588?auto=format&fit=crop&w=1100&q=85"],
+ [5,"Kia Sportage",2023,"Кроссовер",7500,"Автомат","8.2 л/100 км",5,"https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1100&q=85"],
+ [6,"Toyota RAV4",2024,"Кроссовер",8500,"Автомат","7.8 л/100 км",5,"https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1100&q=85"],
+ [7,"BMW 5 Series",2022,"Бизнес",14000,"Автомат","8.5 л/100 км",5,"https://images.unsplash.com/photo-1555215695-3004980ad54e?auto=format&fit=crop&w=1100&q=85"],
+ [8,"Mercedes-Benz E-Class",2023,"Бизнес",16000,"Автомат","8.1 л/100 км",5,"https://images.unsplash.com/photo-1618843479313-40f8afb4b4d8?auto=format&fit=crop&w=1100&q=85"]
  ];
  const ins = db.prepare(`INSERT INTO cars(id,name,year,class,price_per_day,transmission,fuel,seats,image_url)
  VALUES(?,?,?,?,?,?,?,?,?)`);
@@ -116,3 +117,22 @@ CREATE TABLE IF NOT EXISTS contract_signatures (
 CREATE INDEX IF NOT EXISTS idx_vehicle_events_booking ON vehicle_events(booking_id);
 CREATE INDEX IF NOT EXISTS idx_penalties_booking ON penalties(booking_id);
 `);
+
+// Stage 7: one-time conversion of legacy demo prices to Russian rubles.
+ db.exec(`CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+ const currencyMigration = db.prepare("SELECT value FROM app_settings WHERE key='currency_rub_migration_v1'").get();
+ if (!currencyMigration) {
+  const legacy = db.prepare("SELECT COUNT(*) count FROM cars WHERE price_per_day < 1000").get().count;
+  if (legacy > 0) {
+   db.transaction(() => {
+    db.prepare("UPDATE cars SET price_per_day=price_per_day*100 WHERE price_per_day < 1000").run();
+    db.prepare("UPDATE bookings SET price_per_day=price_per_day*100,total_price=total_price*100 WHERE price_per_day < 1000").run();
+    db.prepare("UPDATE penalties SET amount=amount*100").run();
+    db.prepare("UPDATE payments SET amount=amount*100,currency='RUB'").run();
+   })();
+  } else {
+   db.prepare("UPDATE payments SET currency='RUB'").run();
+  }
+  db.prepare("INSERT INTO app_settings(key,value) VALUES('currency_rub_migration_v1','done')").run();
+ }
+
