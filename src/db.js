@@ -125,10 +125,7 @@ CREATE INDEX IF NOT EXISTS idx_penalties_booking ON penalties(booking_id);
 `);
 
 
-// Stage 8: T-Bank acquiring fields (safe additive migration).
-const paymentColumns = new Set(db.prepare("PRAGMA table_info(payments)").all().map(column => column.name));
-if (!paymentColumns.has("provider_order_id")) db.exec("ALTER TABLE payments ADD COLUMN provider_order_id TEXT");
-if (!paymentColumns.has("payment_url")) db.exec("ALTER TABLE payments ADD COLUMN payment_url TEXT");
+// Stage 8 uses the safe additive payment migration defined above.
 
 // Stage 7: one-time conversion of legacy demo prices to Russian rubles.
  db.exec(`CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
