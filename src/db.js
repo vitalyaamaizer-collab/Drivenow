@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS documents (
 );
 CREATE TABLE IF NOT EXISTS payments (
  id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id INTEGER NOT NULL REFERENCES bookings(id),
- user_id INTEGER NOT NULL REFERENCES users(id), provider TEXT NOT NULL DEFAULT 'yookassa',
+ user_id INTEGER NOT NULL REFERENCES users(id), provider TEXT NOT NULL DEFAULT 'manual',
  provider_session_id TEXT UNIQUE, amount INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'RUB',
  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','failed','refunded')),
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, paid_at TEXT
@@ -128,10 +128,10 @@ CREATE INDEX IF NOT EXISTS idx_penalties_booking ON penalties(booking_id);
     db.prepare("UPDATE cars SET price_per_day=price_per_day*100 WHERE price_per_day < 1000").run();
     db.prepare("UPDATE bookings SET price_per_day=price_per_day*100,total_price=total_price*100 WHERE price_per_day < 1000").run();
     db.prepare("UPDATE penalties SET amount=amount*100").run();
-    db.prepare("UPDATE payments SET amount=amount*100,currency='RUB',provider='yookassa'").run();
+    db.prepare("UPDATE payments SET amount=amount*100,currency='RUB'").run();
    })();
   } else {
-   db.prepare("UPDATE payments SET currency='RUB',provider='yookassa'").run();
+   db.prepare("UPDATE payments SET currency='RUB'").run();
   }
   db.prepare("INSERT INTO app_settings(key,value) VALUES('currency_rub_migration_v1','done')").run();
  }
