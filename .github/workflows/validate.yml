@@ -25,6 +25,53 @@ jobs:
         run: |
           node --check src/server.js
           node --check src/db.js
+      - name: Verify legacy EUR database migration
+        env:
+          JWT_SECRET: test-only-secret-that-is-longer-than-thirty-two-characters
+          DATABASE_FILE: /tmp/drivenow-legacy.sqlite
+          ADMIN_EMAIL: ci-admin@example.com
+          ADMIN_PASSWORD: ci-only-password
+          PORT: 3211
+        run: |
+          node --input-type=module <<'NODE'
+          import Database from 'better-sqlite3';
+          const db = new Database(process.env.DATABASE_FILE);
+          db.exec(`
+            CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE, phone TEXT, password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'customer', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE cars (id INTEGER PRIMARY KEY, name TEXT NOT NULL, year INTEGER NOT NULL, class TEXT NOT NULL, price_per_day INTEGER NOT NULL, transmission TEXT NOT NULL, fuel TEXT NOT NULL, seats INTEGER NOT NULL DEFAULT 5, image_url TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1);
+            CREATE TABLE bookings (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), car_id INTEGER NOT NULL REFERENCES cars(id), start_date TEXT NOT NULL, end_date TEXT NOT NULL, days INTEGER NOT NULL, price_per_day INTEGER NOT NULL, total_price INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'confirmed', customer_name TEXT NOT NULL, customer_phone TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE payments (id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id INTEGER NOT NULL REFERENCES bookings(id), user_id INTEGER NOT NULL REFERENCES users(id), provider TEXT NOT NULL DEFAULT 'stripe', provider_session_id TEXT UNIQUE, amount INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'eur', status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, paid_at TEXT);
+            CREATE TABLE penalties (id INTEGER PRIMARY KEY AUTOINCREMENT, booking_id INTEGER NOT NULL REFERENCES bookings(id), reason TEXT NOT NULL, amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'unpaid', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT);
+            INSERT INTO users(id,name,email,password_hash) VALUES(1,'CI Customer','ci-customer@example.com','unused');
+            INSERT INTO cars(id,name,year,class,price_per_day,transmission,fuel,image_url) VALUES(1,'Legacy demo car',2022,'Эконом',29,'Автомат','6 л/100 км','https://example.com/car.jpg');
+            INSERT INTO bookings(id,user_id,car_id,start_date,end_date,days,price_per_day,total_price,customer_name,customer_phone) VALUES(1,1,1,'2030-01-01','2030-01-03',2,29,58,'CI Customer','+48123456789');
+            INSERT INTO payments(id,booking_id,user_id,amount,currency) VALUES(1,1,1,58,'eur');
+            INSERT INTO penalties(id,booking_id,reason,amount) VALUES(1,1,'Legacy test penalty',20);
+          `);
+          db.close();
+          NODE
+          node src/server.js > /tmp/drivenow-legacy-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do
+            if curl --silent --fail http://127.0.0.1:3211/api/health > /tmp/legacy-health.json; then
+              break
+            fi
+            sleep 1
+          done
+          node --input-type=module <<'NODE'
+          import Database from 'better-sqlite3';
+          const db = new Database(process.env.DATABASE_FILE, { readonly: true });
+          const car = db.prepare('SELECT price_per_day FROM cars WHERE id=1').get();
+          const booking = db.prepare('SELECT price_per_day,total_price FROM bookings WHERE id=1').get();
+          const payment = db.prepare('SELECT amount,currency,provider FROM payments WHERE id=1').get();
+          const penalty = db.prepare('SELECT amount FROM penalties WHERE id=1').get();
+          if (car.price_per_day !== 2900 || booking.price_per_day !== 2900 || booking.total_price !== 5800 || payment.amount !== 5800 || payment.currency !== 'RUB' || payment.provider !== 'stripe' || penalty.amount !== 2000) {
+            throw new Error('Legacy RUB migration values are incorrect: '+JSON.stringify({car,booking,payment,penalty}));
+          }
+          console.log('Legacy EUR-to-RUB migration and payment history preservation: OK');
+          db.close();
+          NODE
       - name: Smoke test API and RUB fleet prices
         env:
           NODE_ENV: test
