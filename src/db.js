@@ -80,10 +80,27 @@ if (!paymentColumns.has("payment_url")) db.exec("ALTER TABLE payments ADD COLUMN
  const tx = db.transaction(items => items.forEach(r => ins.run(...r)));
  tx(rows);
 }
-if (process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD) {
- const found = db.prepare("SELECT id FROM users WHERE email=?").get(process.env.ADMIN_EMAIL);
- if (!found) db.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'admin')")
-  .run(process.env.ADMIN_NAME || "DriveNow Admin", process.env.ADMIN_EMAIL, bcrypt.hashSync(process.env.ADMIN_PASSWORD,12));
+if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD) {
+ const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+ const adminPassword = String(process.env.ADMIN_PASSWORD || "");
+ if (!adminEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(adminEmail)) {
+  throw new Error("ADMIN_EMAIL must be a valid email when configuring the admin account.");
+ }
+ if (adminPassword.length < 12 || adminPassword.length > 100) {
+  throw new Error("ADMIN_PASSWORD must be between 12 and 100 characters when configuring the admin account.");
+ }
+ const found = db.prepare("SELECT id,role FROM users WHERE email=?").get(adminEmail);
+ const passwordHash = bcrypt.hashSync(adminPassword,12);
+ if (found && found.role !== "admin") {
+  throw new Error("ADMIN_EMAIL belongs to a non-admin account. Choose a dedicated administrator email.");
+ }
+ if (found) {
+  db.prepare("UPDATE users SET name=?,password_hash=? WHERE id=?")
+   .run(process.env.ADMIN_NAME || "DriveNow Admin", passwordHash, found.id);
+ } else {
+  db.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'admin')")
+   .run(process.env.ADMIN_NAME || "DriveNow Admin", adminEmail, passwordHash);
+ }
 }
 
 // Stage 6: vehicle operations, inspections and penalties (safe additive migration)
