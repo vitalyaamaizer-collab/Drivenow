@@ -83,7 +83,7 @@ if (!paymentColumns.has("payment_url")) db.exec("ALTER TABLE payments ADD COLUMN
 if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD) {
  const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
  const adminPassword = String(process.env.ADMIN_PASSWORD || "");
- if (!adminEmail || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(adminEmail)) {
+ if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
   throw new Error("ADMIN_EMAIL must be a valid email when configuring the admin account.");
  }
  if (adminPassword.length < 12 || adminPassword.length > 100) {
