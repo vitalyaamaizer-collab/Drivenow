@@ -88,6 +88,8 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  const b=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
+ const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
+ if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером DriveNow."});
  db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);res.json({ok:true,status:"cancelled"});
 });
 app.get("/api/admin/bookings",auth,admin,(req,res)=>{
@@ -203,6 +205,8 @@ app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId);
  if(paid)return res.status(409).json({error:"Это бронирование уже оплачено"});
  if(!tbankConfigured())return res.status(503).json({error:"Оплата Т-Банком пока не настроена. Добавьте ключи тестового терминала в Render."});
+ const pending=db.prepare("SELECT payment_url FROM payments WHERE booking_id=? AND provider='tbank' AND status='pending' AND payment_url IS NOT NULL AND created_at>=datetime('now','-23 hours') ORDER BY id DESC LIMIT 1").get(bookingId);
+ if(pending?.payment_url)return res.json({checkoutUrl:pending.payment_url,reused:true});
  let paymentId;
  try{
   const insert=db.prepare("INSERT INTO payments(booking_id,user_id,provider,amount,currency,status) VALUES(?,?,'tbank',?,'RUB','pending')").run(bookingId,req.user.id,b.total_price);
