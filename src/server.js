@@ -23,7 +23,7 @@ app.use("/api",rateLimit({windowMs:15*60*1000,limit:300,standardHeaders:"draft-7
 app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:"draft-7"}));
 app.use(express.static(path.resolve(here,"../public")));
 
-const sign=user=>jwt.sign({sub:user.id,role:user.role,email:user.email},process.env.JWT_SECRET,{expiresIn:"7d",issuer:"drivenow-api"});
+const sign=(user,expiresIn="7d")=>jwt.sign({sub:user.id,role:user.role,email:user.email},process.env.JWT_SECRET,{expiresIn,issuer:"drivenow-api"});
 function auth(req,res,next){
  const token=(req.headers.authorization||"").startsWith("Bearer ")?req.headers.authorization.slice(7):"";
  if(!token)return res.status(401).json({error:"Войдите в аккаунт, чтобы продолжить"});
@@ -36,7 +36,7 @@ function auth(req,res,next){
 }
 const admin=(req,res,next)=>req.user.role==="admin"?next():res.status(403).json({error:"Недостаточно прав"});
 const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
-const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100)});
+const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
 const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30)});
 const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
@@ -54,7 +54,7 @@ app.post("/api/auth/login",(req,res)=>{
  const p=login.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
  const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);
  if(!row||!bcrypt.compareSync(p.data.password,row.password_hash))return res.status(401).json({error:"Неверный email или пароль"});
- const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role};res.json({token:sign(user),user});
+ const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role};res.json({token:sign(user,p.data.remember?"30d":"7d"),user});
 });
 app.get("/api/auth/me",auth,(req,res)=>res.json({user:req.user}));
 app.get("/api/cars",(req,res)=>{
