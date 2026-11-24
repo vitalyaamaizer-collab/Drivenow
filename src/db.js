@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS payments (
  user_id INTEGER NOT NULL REFERENCES users(id), provider TEXT NOT NULL DEFAULT 'manual',
  provider_session_id TEXT UNIQUE, amount INTEGER NOT NULL, currency TEXT NOT NULL DEFAULT 'RUB',
  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','paid','failed','refunded')),
+ provider_order_id TEXT UNIQUE, payment_url TEXT,
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, paid_at TEXT
 );
 CREATE TABLE IF NOT EXISTS notifications (
@@ -57,6 +58,11 @@ CREATE INDEX IF NOT EXISTS idx_documents_booking ON documents(booking_id);
 CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,created_at);
 `);
+
+// Safe additive migration for existing demo databases.
+const paymentColumns = new Set(db.prepare("PRAGMA table_info(payments)").all().map(column => column.name));
+if (!paymentColumns.has("provider_order_id")) db.exec("ALTER TABLE payments ADD COLUMN provider_order_id TEXT");
+if (!paymentColumns.has("payment_url")) db.exec("ALTER TABLE payments ADD COLUMN payment_url TEXT");
 
  if (db.prepare("SELECT COUNT(*) AS count FROM cars").get().count === 0) {
  const rows = [
@@ -117,6 +123,12 @@ CREATE TABLE IF NOT EXISTS contract_signatures (
 CREATE INDEX IF NOT EXISTS idx_vehicle_events_booking ON vehicle_events(booking_id);
 CREATE INDEX IF NOT EXISTS idx_penalties_booking ON penalties(booking_id);
 `);
+
+
+// Stage 8: T-Bank acquiring fields (safe additive migration).
+const paymentColumns = new Set(db.prepare("PRAGMA table_info(payments)").all().map(column => column.name));
+if (!paymentColumns.has("provider_order_id")) db.exec("ALTER TABLE payments ADD COLUMN provider_order_id TEXT");
+if (!paymentColumns.has("payment_url")) db.exec("ALTER TABLE payments ADD COLUMN payment_url TEXT");
 
 // Stage 7: one-time conversion of legacy demo prices to Russian rubles.
  db.exec(`CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);

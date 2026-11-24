@@ -12,6 +12,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import multer from "multer";
 import { db } from "./db.js";
+import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } from "./tbank.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
 const app=express(), PORT=Number(process.env.PORT||3000), here=path.dirname(fileURLToPath(import.meta.url));
@@ -87,6 +88,8 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  const b=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
+ const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
+ if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером DriveNow."});
  db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);res.json({ok:true,status:"cancelled"});
 });
 app.get("/api/admin/bookings",auth,admin,(req,res)=>{
@@ -150,6 +153,23 @@ const upload=multer({storage:multer.diskStorage({destination:privateDir,filename
  cb(ok?null:new Error("Разрешены только PDF, JPG и PNG"),ok);
 }});
 const notify=(userId,title,body)=>db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)").run(userId,title,body);
+app.post("/api/payments/tbank/notification",(req,res)=>{
+ const payload=req.body||{};
+ if(!verifyTbankNotification(payload))return res.status(403).type("text/plain").send("Invalid token");
+ const payment=db.prepare("SELECT * FROM payments WHERE provider='tbank' AND provider_session_id=?").get(String(payload.PaymentId||""));
+ if(!payment)return res.status(404).type("text/plain").send("Payment not found");
+ if(Number(payload.Amount)!==payment.amount*100)return res.status(400).type("text/plain").send("Amount mismatch");
+ const status=String(payload.Status||"");
+ if(payload.Success===true&&status==="CONFIRMED"&&payment.status!=="paid"){
+  db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=?").run(payment.id);
+  notify(payment.user_id,"Оплата получена","Бронирование №"+payment.booking_id+" оплачено через Т-Банк.");
+ }else if(payload.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(status)&&payment.status==="pending"){
+  db.prepare("UPDATE payments SET status='failed' WHERE id=?").run(payment.id);
+  notify(payment.user_id,"Платёж не прошёл","Попробуйте оплатить бронирование №"+payment.booking_id+" ещё раз.");
+ }
+ return res.status(200).type("text/plain").send("OK");
+});
+
 app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить документ"});
  if(!req.file)return res.status(400).json({error:"Выберите файл документа"});
@@ -177,12 +197,61 @@ app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{
  db.prepare("UPDATE documents SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,p.data.note,d.id);
  notify(d.user_id,p.data.status==="approved"?"Документ проверен":"Нужно загрузить документ повторно",p.data.status==="approved"?"Документ одобрен менеджером.":(p.data.note||"Документ отклонён менеджером."));res.json({ok:true,status:p.data.status});
 });
-app.post("/api/bookings/:id/checkout",auth,(req,res)=>{
- res.status(503).json({error:"Онлайн-оплата через YooKassa пока не подключена. Заявка сохранена; оплату подтвердит менеджер."});
+app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
+ const bookingId=Number(req.params.id);
+ const b=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=? AND b.user_id=?").get(bookingId,req.user.id);
+ if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ if(b.status!=="confirmed")return res.status(409).json({error:"Оплатить можно только подтверждённое бронирование"});
+ const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId);
+ if(paid)return res.status(409).json({error:"Это бронирование уже оплачено"});
+ if(!tbankConfigured())return res.status(503).json({error:"Оплата Т-Банком пока не настроена. Добавьте ключи тестового терминала в Render."});
+ const pending=db.prepare("SELECT payment_url FROM payments WHERE booking_id=? AND provider='tbank' AND status='pending' AND payment_url IS NOT NULL AND created_at>=datetime('now','-23 hours') ORDER BY id DESC LIMIT 1").get(bookingId);
+ if(pending?.payment_url)return res.json({checkoutUrl:pending.payment_url,reused:true});
+ let paymentId;
+ try{
+  const insert=db.prepare("INSERT INTO payments(booking_id,user_id,provider,amount,currency,status) VALUES(?,?,'tbank',?,'RUB','pending')").run(bookingId,req.user.id,b.total_price);
+  paymentId=Number(insert.lastInsertRowid);
+  const orderId="DN-"+bookingId+"-"+paymentId;
+  const base=(process.env.PUBLIC_BASE_URL||"https://drivenow-ce36.onrender.com").replace(/\/$/,"");
+  const result=await tbankInit({
+   TerminalKey:process.env.TBANK_TERMINAL_KEY,
+   Amount:b.total_price*100,
+   OrderId:orderId,
+   Description:("DriveNow: аренда "+b.car_name+" №"+bookingId).slice(0,140),
+   Language:"ru",
+   PayType:"O",
+   NotificationURL:base+"/api/payments/tbank/notification",
+   SuccessURL:base+"/?payment=success",
+   FailURL:base+"/?payment=failed"
+  });
+  if(result.Success!==true||!result.PaymentURL||!result.PaymentId)throw new Error(result.Message||result.Details||"Т-Банк не создал платёж");
+  db.prepare("UPDATE payments SET provider_order_id=?,provider_session_id=?,payment_url=? WHERE id=?")
+   .run(orderId,String(result.PaymentId),String(result.PaymentURL),paymentId);
+  res.status(201).json({checkoutUrl:result.PaymentURL,paymentId});
+ }catch(error){
+  if(paymentId)db.prepare("UPDATE payments SET status='failed' WHERE id=? AND status='pending'").run(paymentId);
+  console.error("T-Bank Init error:",error.message);
+  res.status(502).json({error:"Не удалось создать платёж в Т-Банке. Попробуйте ещё раз."});
+ }
 });
-app.get("/api/bookings/:id/payment",auth,(req,res)=>{
- const b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
- res.json({payments:db.prepare("SELECT id,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE booking_id=? ORDER BY id DESC").all(b.id)});
+app.get("/api/bookings/:id/payment",auth,async(req,res)=>{
+ const b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
+ if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ let latest=db.prepare("SELECT id,provider,provider_session_id,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE booking_id=? ORDER BY id DESC LIMIT 1").get(b.id);
+ if(latest&&latest.provider==="tbank"&&latest.provider_session_id&&latest.status==="pending"&&tbankConfigured()){
+  try{
+   const state=await tbankGetState(latest.provider_session_id);
+   if(state.Success===true&&state.Status==="CONFIRMED"&&Number(state.Amount)===latest.amount*100){
+    db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").run(latest.id);
+    latest=db.prepare("SELECT id,provider,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE id=?").get(latest.id);
+    notify(req.user.id,"Оплата получена","Бронирование №"+b.id+" оплачено через Т-Банк.");
+   }else if(state.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(state.Status)){
+    db.prepare("UPDATE payments SET status='failed' WHERE id=? AND status='pending'").run(latest.id);
+    latest.status="failed";
+   }
+  }catch(error){console.error("T-Bank GetState error:",error.message);}
+ }
+ res.json({payments:latest?[latest]:[]});
 });
 app.get("/api/bookings/:id/contract",auth,(req,res)=>{
  const b=db.prepare("SELECT b.*,c.name car_name,c.year,u.name,u.email,u.phone FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.user_id=?").get(Number(req.params.id),req.user.id);
