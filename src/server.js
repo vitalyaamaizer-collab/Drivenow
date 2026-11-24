@@ -24,8 +24,17 @@ app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:"dra
 app.use(express.static(path.resolve(here,"../public")));
 
 const sign=(user,expiresIn="7d")=>jwt.sign({sub:user.id,role:user.role,email:user.email},process.env.JWT_SECRET,{expiresIn,issuer:"drivenow-api"});
+function cookieValue(req,name){
+ const prefix=name+"=";
+ for(const part of (req.headers.cookie||"").split(";")){
+  const item=part.trim();
+  if(item.startsWith(prefix))return decodeURIComponent(item.slice(prefix.length));
+ }
+ return "";
+}
 function auth(req,res,next){
- const token=(req.headers.authorization||"").startsWith("Bearer ")?req.headers.authorization.slice(7):"";
+ const bearer=(req.headers.authorization||"").startsWith("Bearer ")?req.headers.authorization.slice(7):"";
+ const token=cookieValue(req,"drivenow_admin_session")||bearer;
  if(!token)return res.status(401).json({error:"Войдите в аккаунт, чтобы продолжить"});
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
@@ -54,7 +63,14 @@ app.post("/api/auth/login",(req,res)=>{
  const p=login.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
  const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);
  if(!row||!bcrypt.compareSync(p.data.password,row.password_hash))return res.status(401).json({error:"Неверный email или пароль"});
- const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role};res.json({token:sign(user,p.data.remember?"30d":"7d"),user});
+ const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role};
+ const remember=p.data.remember,expiresIn=remember?"30d":"7d",token=sign(user,expiresIn);
+ if(user.role==="admin")res.cookie("drivenow_admin_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/",maxAge:(remember?30:7)*24*60*60*1000});
+ res.json({token,user});
+});
+app.post("/api/auth/logout",(req,res)=>{
+ res.clearCookie("drivenow_admin_session",{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/"});
+ res.json({ok:true});
 });
 app.get("/api/auth/me",auth,(req,res)=>res.json({user:req.user}));
 app.patch("/api/profile",auth,(req,res)=>{
