@@ -58,25 +58,7 @@ CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,created_at);
 `);
 
- // Stage 7: one-time conversion of legacy demo prices to Russian rubles.
- db.exec(`CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
- const currencyMigration = db.prepare("SELECT value FROM app_settings WHERE key='currency_rub_migration_v1'").get();
- if (!currencyMigration) {
-  const legacy = db.prepare("SELECT COUNT(*) count FROM cars WHERE price_per_day < 1000").get().count;
-  if (legacy > 0) {
-   db.transaction(() => {
-    db.prepare("UPDATE cars SET price_per_day=price_per_day*100 WHERE price_per_day < 1000").run();
-    db.prepare("UPDATE bookings SET price_per_day=price_per_day*100,total_price=total_price*100 WHERE price_per_day < 1000").run();
-    db.prepare("UPDATE penalties SET amount=amount*100").run();
-    db.prepare("UPDATE payments SET amount=amount*100,currency='RUB',provider='yookassa'").run();
-   })();
-  } else {
-   db.prepare("UPDATE payments SET currency='RUB',provider='yookassa'").run();
-  }
-  db.prepare("INSERT INTO app_settings(key,value) VALUES('currency_rub_migration_v1','done')").run();
- }
-
-if (db.prepare("SELECT COUNT(*) AS count FROM cars").get().count === 0) {
+ if (db.prepare("SELECT COUNT(*) AS count FROM cars").get().count === 0) {
  const rows = [
  [1,"Kia Rio",2022,"Эконом",3500,"Автомат","6.1 л/100 км",5,"https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=1100&q=85"],
  [2,"Hyundai Solaris",2023,"Эконом",4000,"Автомат","6.4 л/100 км",5,"https://images.unsplash.com/photo-1619767886558-efdc259cde1a?auto=format&fit=crop&w=1100&q=85"],
@@ -135,3 +117,22 @@ CREATE TABLE IF NOT EXISTS contract_signatures (
 CREATE INDEX IF NOT EXISTS idx_vehicle_events_booking ON vehicle_events(booking_id);
 CREATE INDEX IF NOT EXISTS idx_penalties_booking ON penalties(booking_id);
 `);
+
+// Stage 7: one-time conversion of legacy demo prices to Russian rubles.
+ db.exec(`CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+ const currencyMigration = db.prepare("SELECT value FROM app_settings WHERE key='currency_rub_migration_v1'").get();
+ if (!currencyMigration) {
+  const legacy = db.prepare("SELECT COUNT(*) count FROM cars WHERE price_per_day < 1000").get().count;
+  if (legacy > 0) {
+   db.transaction(() => {
+    db.prepare("UPDATE cars SET price_per_day=price_per_day*100 WHERE price_per_day < 1000").run();
+    db.prepare("UPDATE bookings SET price_per_day=price_per_day*100,total_price=total_price*100 WHERE price_per_day < 1000").run();
+    db.prepare("UPDATE penalties SET amount=amount*100").run();
+    db.prepare("UPDATE payments SET amount=amount*100,currency='RUB',provider='yookassa'").run();
+   })();
+  } else {
+   db.prepare("UPDATE payments SET currency='RUB',provider='yookassa'").run();
+  }
+  db.prepare("INSERT INTO app_settings(key,value) VALUES('currency_rub_migration_v1','done')").run();
+ }
+
