@@ -44,6 +44,7 @@ function auth(req,res,next){
  }catch{return res.status(401).json({error:"Сессия истекла. Войдите снова"});}
 }
 const admin=(req,res,next)=>req.user.role==="admin"?next():res.status(403).json({error:"Недостаточно прав"});
+app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
 const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
 const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
 const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30)});
@@ -65,11 +66,11 @@ app.post("/api/auth/login",(req,res)=>{
  if(!row||!bcrypt.compareSync(p.data.password,row.password_hash))return res.status(401).json({error:"Неверный email или пароль"});
  const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role};
  const remember=p.data.remember,expiresIn=remember?"30d":"7d",token=sign(user,expiresIn);
- if(user.role==="admin")res.cookie("drivenow_admin_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/",maxAge:(remember?30:7)*24*60*60*1000});
+ if(user.role==="admin")res.cookie("drivenow_admin_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/api/admin",maxAge:(remember?30:7)*24*60*60*1000});
  res.json({token,user});
 });
 app.post("/api/auth/logout",(req,res)=>{
- res.clearCookie("drivenow_admin_session",{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/"});
+ res.clearCookie("drivenow_admin_session",{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/api/admin"});
  res.json({ok:true});
 });
 app.get("/api/auth/me",auth,(req,res)=>res.json({user:req.user}));
