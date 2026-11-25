@@ -31,7 +31,8 @@ app.use(helmet({
    imgSrc:["'self'","data:","blob:","https:"],
    objectSrc:["'none'"],
    scriptSrc:["'self'"],
-   styleSrc:["'self'","'unsafe-inline'"],
+   styleSrc:["'self'"],
+   styleSrcAttr:["'none'"],
    workerSrc:["'self'","blob:"],
    upgradeInsecureRequests:null,
    reportUri:["/api/csp-report"]
