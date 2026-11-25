@@ -22,7 +22,7 @@ app.use(helmet({contentSecurityPolicy:false}));
 app.use(cors({origin:process.env.CORS_ORIGIN?.split(",")||true}));
 app.use(express.json({limit:"30kb",verify:(req,res,buf)=>{req.rawBody=Buffer.from(buf);}}));
 app.use("/api",(req,res,next)=>{
- const unsafe=!["GET","HEAD","OPTIONS"].includes(req.method),hasCookie=!!(req.headers.cookie||"").match(/(?:^|;\\s*)(?:drivenow_session|drivenow_admin_session)=/);
+ const unsafe=!["GET","HEAD","OPTIONS"].includes(req.method),hasCookie=!!(req.headers.cookie||"").match(/(?:^|;\s*)(?:drivenow_session|drivenow_admin_session)=/);
  if(!unsafe||!hasCookie)return next();
  const origin=req.get("origin"),host=req.get("host");
  if(!origin||!host){return res.status(403).json({error:"Запрос отклонён: отсутствует проверка источника"});}
