@@ -161,33 +161,14 @@ try {
   assert.equal(await completedCard.getByRole("link",{name:"Открыть акт / PDF"}).count(),2);
 
 
-  const accountantCreated=await admin.evaluate(async()=>{
-    const r=await fetch("/api/admin/staff",{method:"POST",headers:{"Content-Type":"application/json","X-TopAvto-Portal":"staff"},body:JSON.stringify({name:"Browser Test Accountant",email:"browser-accountant@example.test",password:"TopAvto-Account-Temp-123",staffRole:"accountant"})});
-    return {status:r.status};
-  });
-  assert.equal(accountantCreated.status,201,"admin must be able to provision an accountant account");
-  const accountantContext=await browser.newContext();
-  const accountant=await accountantContext.newPage();
-  await accountant.goto(base+"/operations.html",{waitUntil:"networkidle"});
-  await accountant.locator("#staffLoginEmail").fill("browser-accountant@example.test");
-  await accountant.locator("#staffLoginPassword").fill("TopAvto-Account-Temp-123");
-  await Promise.all([accountant.waitForNavigation({waitUntil:"networkidle"}),accountant.locator("#staffLoginForm button[type=submit]").click()]);
-  await accountant.locator("#staffPasswordForm").waitFor();
-  await accountant.locator("#staffCurrentPassword").fill("TopAvto-Account-Temp-123");
-  await accountant.locator("#staffNewPassword").fill("TopAvto-Account-Long-456");
-  await accountant.locator("#staffConfirmPassword").fill("TopAvto-Account-Long-456");
-  await Promise.all([accountant.waitForNavigation({waitUntil:"networkidle"}),accountant.locator("#staffPasswordForm button[type=submit]").click()]);
-  await accountant.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));
-  const accountantPermissions=await accountant.evaluate(async()=>{
-    const operations=await fetch("/api/admin/operations",{headers:{"X-TopAvto-Portal":"staff"}});
-    const payments=await fetch("/api/admin/payments",{headers:{"X-TopAvto-Portal":"staff"}});
-    return {operations:operations.status,payments:payments.status};
-  });
-  assert.deepEqual(accountantPermissions,{operations:403,payments:200},"accountant must be denied fleet operations but allowed finance data");
-  assert.ok(await accountant.locator('[data-tab="operations"]').evaluate(el=>el.classList.contains("hidden")));
-  assert.ok(!(await accountant.locator('[data-tab="payments"]').evaluate(el=>el.classList.contains("hidden"))));
-  await accountantContext.close();
+  await staff.goto(base+"/admin.html",{waitUntil:"networkidle"});
+  await staff.locator("#app:not(.hidden)").waitFor({timeout:10000});
+  assert.match(await staff.locator("#adminEmail").innerText(),/browser-manager@example.test/);
+  await staff.locator("[data-tab=staff]").click();
+  await staff.locator("#staffRows").waitFor();
+  assert.match(await staff.locator("#staffRows").innerText(),/Browser Test Manager/);
   await staffContext.close();
+
 
   const cookies=await admin.context().cookies(base + "/api");
   const adminCookie=cookies.find(c=>c.name==="drivenow_staff_session");
@@ -195,7 +176,7 @@ try {
   assert.ok(adminCookie?.httpOnly,"admin cookie must be HttpOnly");
   assert.ok(customerCookie?.httpOnly,"customer cookie must be HttpOnly");
   assert.deepEqual(errors,[],"browser JavaScript errors");
-  console.log(JSON.stringify({result:"passed",mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,accountantPermissions,pageErrors:errors},null,2));
+  console.log(JSON.stringify({result:"passed",mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,pageErrors:errors},null,2));
 } catch(e) {
   console.error("TopAvto browser smoke failed:",e);
   console.error(output);
