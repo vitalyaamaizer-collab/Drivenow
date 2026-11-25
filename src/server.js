@@ -53,6 +53,13 @@ const operationsAccess=requireStaff("manager","operator");
 const financeAccess=requireStaff("manager","accountant");
 const fleetAccess=requireStaff("manager","mechanic");
 const fleetReadAccess=requireStaff("manager","operator","mechanic","accountant");
+const writeAudit=(req,action,entityType,entityId,details={})=>{
+ try{
+  const actor=req?.user||null,actorRole=actor?(actor.role==="admin"?"admin":actor.staffRole||actor.role):"system";
+  db.prepare("INSERT INTO audit_logs(actor_user_id,actor_role,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+   .run(actor?.id??null,actorRole,action,entityType,String(entityId??""),JSON.stringify(details||{}));
+ }catch(error){console.error("Audit log write failed:",error.message)}
+};
 
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
 app.get("/api/admin/tariffs",auth,admin,(req,res)=>{
@@ -125,6 +132,11 @@ app.patch("/api/admin/promos/:id",auth,admin,(req,res)=>{
  const r=db.prepare("UPDATE promo_codes SET active=? WHERE id=?").run(p.data.active?1:0,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Промокод не найден"});
  res.json({ok:true,active:p.data.active});
+});
+app.get("/api/admin/audit",auth,admin,(req,res)=>{
+ const limit=Math.min(500,Math.max(1,Number.parseInt(req.query.limit||"200",10)||200));
+ const events=db.prepare("SELECT id,actor_user_id actorUserId,actor_role actorRole,action,entity_type entityType,entity_id entityId,details_json detailsJson,created_at createdAt FROM audit_logs ORDER BY id DESC LIMIT ?").all(limit);
+ res.json({events:events.map(e=>({...e,details:JSON.parse(e.detailsJson||"{}"),detailsJson:undefined}))});
 });
 app.get("/api/admin/staff",auth,admin,(req,res)=>{
  const staff=db.prepare("SELECT id,name,email,phone,staff_role staffRole,created_at createdAt FROM users WHERE staff_role IS NOT NULL ORDER BY name").all();
