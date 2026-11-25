@@ -209,6 +209,30 @@ CREATE INDEX IF NOT EXISTS idx_penalties_booking ON penalties(booking_id);
    db.prepare("INSERT INTO app_settings(key,value) VALUES('topavto_real_photos_v1','done')").run();
   })();
  }
+
+// TopAvto: display fleet names in their original Latin-script model names.
+// This only renames car records; IDs, bookings, prices and history remain unchanged.
+const englishFleetNamesMigration = db.prepare("SELECT value FROM app_settings WHERE key='topavto_english_names_v1'").get();
+if (!englishFleetNamesMigration) {
+ const names = [
+  ["Хендай Солярис","Hyundai Solaris"],
+  ["Хендай Крета","Hyundai Creta"],
+  ["Тойота Пассо","Toyota Passo"],
+  ["Тойота Королла","Toyota Corolla"],
+  ["Дайхатсу Мира","Daihatsu Mira"],
+  ["Рено Логан","Renault Logan"],
+  ["Лада Веста","Lada Vesta"],
+  ["Киа Рио","Kia Rio"],
+  ["Ниссан Блюберд","Nissan Bluebird"],
+  ["Киа Сид","Kia Ceed"]
+ ];
+ const rename = db.prepare("UPDATE cars SET name=? WHERE name=? AND active=1");
+ db.transaction(() => {
+  for (const [oldName,newName] of names) rename.run(newName,oldName);
+  db.prepare("INSERT INTO app_settings(key,value) VALUES('topavto_english_names_v1','done')").run();
+ })();
+}
+
  const currencyMigration = db.prepare("SELECT value FROM app_settings WHERE key='currency_rub_migration_v1'").get();
  if (!currencyMigration) {
   const legacy = db.prepare("SELECT COUNT(*) count FROM cars WHERE price_per_day < 1000").get().count;
