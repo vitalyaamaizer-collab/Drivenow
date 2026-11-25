@@ -382,7 +382,7 @@ const awardLoyaltyForBooking=db.transaction(bookingId=>{
 
 
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
-const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,loyaltyPointsUsed:b.loyalty_points_used||0,loyaltyDiscount:b.loyalty_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
+const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,loyaltyPointsUsed:b.loyalty_points_used||0,loyaltyDiscount:b.loyalty_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,reviewStatus:b.review_status||"approved",customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
 const getBookingExtras=bookingId=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE booking_id=?").all(bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
@@ -508,8 +508,8 @@ app.post("/api/bookings",auth,(req,res)=>{
    return {...service,quantity,total};
   });
   const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-longRentalDiscount-discountAmount-loyaltyDiscount+extrasTotal;
-  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,loyalty_points_used,loyalty_discount,promo_code,extras_total,customer_name,customer_phone)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
+  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,loyalty_points_used,loyalty_discount,promo_code,extras_total,customer_name,customer_phone,review_status)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending')`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
   if(promo){
    const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
    if(!used.changes)throw new Error("PROMO_INVALID");
@@ -640,19 +640,27 @@ app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email,extras:getBookingExtras(b.id)}))});
 });
 app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
- const p=z.object({status:z.enum(["confirmed","cancelled","completed"])}).safeParse(req.body);
+ const p=z.object({status:z.enum(["pending_review","confirmed","cancelled","completed"])}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Недопустимый статус"});
  const id=Number(req.params.id),current=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
  if(!current)return res.status(404).json({error:"Заявка не найдена"});
  if(p.data.status==="confirmed"){
-  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(current.car_id,id,current.end_date,current.start_date);
+  const missing=missingApprovedDocuments(id);
+  if(missing.length)return res.status(409).json({error:"Нельзя подтвердить бронирование: сначала одобрите паспорт и водительское удостоверение",missingDocuments:missing});
+  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status='confirmed' AND review_status='approved' AND start_date<? AND end_date>? LIMIT 1").get(current.car_id,id,current.end_date,current.start_date);
   if(overlap)return res.status(409).json({error:"Нельзя подтвердить: автомобиль занят на эти даты"});
+  db.prepare("UPDATE bookings SET status='confirmed',review_status='approved' WHERE id=?").run(id);
+ }else if(p.data.status==="pending_review"){
+  db.prepare("UPDATE bookings SET review_status='pending' WHERE id=?").run(id);
+ }else{
+  db.prepare("UPDATE bookings SET status=? WHERE id=?").run(p.data.status,id);
  }
- db.prepare("UPDATE bookings SET status=? WHERE id=?").run(p.data.status,id);
  if(p.data.status==="cancelled"){releasePromoRedemption(id);restoreLoyaltyForBooking(id);}
  if(p.data.status==="completed")awardLoyaltyForBooking(id);
  writeAudit(req,"booking.status.update","booking",id,{status:p.data.status});
- res.json({ok:true,status:p.data.status});
+ if(p.data.status==="confirmed")notify(current.user_id,"Бронирование подтверждено","Документы проверены. Бронирование №"+id+" подтверждено администратором TopAvto.");
+ if(p.data.status==="cancelled")notify(current.user_id,"Бронирование отменено","Бронирование №"+id+" отменено администратором TopAvto.");
+ res.json({ok:true,status:p.data.status,reviewStatus:p.data.status==="confirmed"?"approved":p.data.status==="pending_review"?"pending":current.review_status});
 });
 // Stage 4: administration API
 const carSchema=z.object({
@@ -817,7 +825,7 @@ app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
  const bookingId=Number(req.params.id);
  const b=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=? AND b.user_id=?").get(bookingId,req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
- if(b.status!=="confirmed")return res.status(409).json({error:"Оплатить можно только подтверждённое бронирование"});
+ if(b.status!=="confirmed"||b.review_status!=="approved")return res.status(409).json({error:"Оплата станет доступна после проверки документов и подтверждения бронирования администратором"});
  if(requireApprovedDocuments()){const missing=missingApprovedDocuments(bookingId);if(missing.length)return res.status(409).json({error:"Перед оплатой дождитесь проверки паспорта и водительского удостоверения",missingDocuments:missing});}
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId);
  if(paid)return res.status(409).json({error:"Это бронирование уже оплачено"});

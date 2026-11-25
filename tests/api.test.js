@@ -262,6 +262,12 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(overview.body.bookings.total, 1);
   const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
 
+  assert.equal(booking.body.booking.reviewStatus, "pending", "new bookings must await administrator review");
+  const prematureApproval = await call(`/api/admin/bookings/${booking.body.booking.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "confirmed" })
+  });
+  assert.equal(prematureApproval.response.status, 409, "admin cannot confirm before both documents are approved");
+
   const promo = await call("/api/admin/promos", {
     method: "POST",
     headers: { Authorization: `Bearer ${adminLogin.body.token}` },
@@ -715,6 +721,12 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     });
     assert.equal(approved.response.status, 200);
   }
+  const confirmEarnBooking = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "confirmed" })
+  });
+  assert.equal(confirmEarnBooking.response.status, 200);
+  assert.equal(confirmEarnBooking.body.reviewStatus, "approved");
+
   const checkoutAfterApproval = await call(`/api/bookings/${earnBooking.body.booking.id}/checkout`, {
     method: "POST", headers: authHeaders, body: JSON.stringify({})
   });
@@ -750,6 +762,11 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     });
     assert.equal(approved.response.status, 200);
   }
+  const confirmRefundBooking = await call(`/api/admin/bookings/${refundBooking.body.booking.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "confirmed" })
+  });
+  assert.equal(confirmRefundBooking.response.status, 200);
+
   const refundCheckout = await call(`/api/bookings/${refundBooking.body.booking.id}/checkout`, {
     method: "POST", headers: authHeaders, body: JSON.stringify({})
   });

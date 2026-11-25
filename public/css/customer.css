@@ -51,3 +51,4 @@ img,video,canvas,svg{max-width:100%}
 
 /* CSP-safe image fallbacks */
 .image-fallback-opacity{opacity:0}.image-fallback-hidden{visibility:hidden}
+\n/* Booking awaiting administrator review */\n.status.pending{background:#fff4df;color:#98620a}\n

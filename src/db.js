@@ -310,6 +310,9 @@ if (!englishFleetNamesMigration) {
  
  // Promo campaigns and one-time booking redemptions.
  const bookingColumns = db.pragma("table_info(bookings)");
+ if (!bookingColumns.some(column => column.name === "review_status")) {
+  db.exec("ALTER TABLE bookings ADD COLUMN review_status TEXT NOT NULL DEFAULT 'approved' CHECK(review_status IN ('pending','approved','rejected'))");
+ }
  if (!bookingColumns.some(column => column.name === "discount_amount")) {
   db.exec("ALTER TABLE bookings ADD COLUMN discount_amount INTEGER NOT NULL DEFAULT 0");
  }
