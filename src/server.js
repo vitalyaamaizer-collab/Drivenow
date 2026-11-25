@@ -565,7 +565,7 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
  if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером TopAvto."});
- db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);releasePromoRedemption(b.id);restoreLoyaltyForBooking(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
+ db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?)").run(b.id,b.review_status==="pending"?"pending_review":b.status,"cancelled","Отмена по запросу клиента",req.user.id,"customer");releasePromoRedemption(b.id);restoreLoyaltyForBooking(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
 });
 app.post("/api/bookings/:id/cancellation-request",auth,(req,res)=>{
  const p=z.object({reason:z.string().trim().min(3).max(500)}).safeParse(req.body);
@@ -812,6 +812,7 @@ const expirePendingBookingHolds=()=>{
  for(const row of expired){
   const changed=db.prepare("UPDATE bookings SET status='cancelled' WHERE id=? AND status='confirmed' AND review_status='pending' AND created_at<=datetime('now','-4 hours')").run(row.id);
   if(!changed.changes)continue;
+  db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,NULL,?)").run(row.id,"pending_review","cancelled","Истёк четырёхчасовой срок временного резерва","system");
   releasePromoRedemption(row.id);
   restoreLoyaltyForBooking(row.id);
   notify(row.userId,"Временный резерв снят","Прошло 4 часа с момента отправки заявки №"+row.id+". Автомобиль освобождён. Вы можете оформить новую заявку, если он ещё доступен.");
