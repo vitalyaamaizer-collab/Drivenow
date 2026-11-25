@@ -1219,8 +1219,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(inspectionActHtml.includes("Подпись клиента"));
   assert.ok(inspectionActHtml.includes("Царапина"));
   assert.ok(inspectionActHtml.includes("Вмятина"));
-  const customerCannotOpenAct=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/handover`,{headers:authHeaders});
-  assert.equal(customerCannotOpenAct.status,403);
+  const customerSessionForAct=await call("/api/auth/login",{method:"POST",body:JSON.stringify({phone:"+7 999 000-00-00",password:"new-customer-password-456"})});
+  assert.equal(customerSessionForAct.response.status,200);
+  const customerCannotOpenAct=await call(`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/handover`,{headers:{Authorization:`Bearer ${customerSessionForAct.body.token}`}});
+  assert.equal(customerCannotOpenAct.response.status,403);
   const duplicateInspection=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection`,{method:"POST",headers:adminHeaders,body:inspectionForm});
   assert.equal(duplicateInspection.status,409);
 
