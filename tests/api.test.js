@@ -1070,6 +1070,10 @@ test("TopAvto customer, admin and operations interfaces contain no inline style 
     assert.doesNotMatch(script, /\sstyle\s*=/i, `${file} must not generate inline style attributes`);
     assert.doesNotMatch(script, /\.style\.(?:cssText|display|height|width|opacity|margin|padding|color|background|border)/i, `${file} must use CSS classes instead of inline style mutation`);
   }
+  const actionDispatcher = await readFile(new URL("../public/js/csp-actions.js", import.meta.url), "utf8");
+  assert.doesNotMatch(actionDispatcher, /\.style\./i, "delegated image fallbacks must use CSS classes");
+  assert.ok(actionDispatcher.includes("image-fallback-opacity"), "opacity fallback class must be applied");
+  assert.ok(actionDispatcher.includes("image-fallback-hidden"), "visibility fallback class must be applied");
   const server = await readFile(new URL("../src/server.js", import.meta.url), "utf8");
   assert.ok(server.includes('<link rel="stylesheet" href="/css/contract.css">'), "contract must use an external stylesheet");
   assert.doesNotMatch(server, /<style\b/i, "server-generated contract must not contain inline styles");
