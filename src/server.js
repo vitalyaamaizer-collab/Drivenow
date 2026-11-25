@@ -71,13 +71,15 @@ app.post("/api/admin/tariffs",auth,admin,(req,res)=>{
  if(!p.success)return res.status(400).json({error:"Минимальный срок должен быть от 2 до 365 дней, скидка — от 1 до 90%"});
  if(db.prepare("SELECT id FROM rental_discount_rules WHERE min_days=?").get(p.data.minDays))return res.status(409).json({error:"Правило для такого срока уже существует"});
  const r=db.prepare("INSERT INTO rental_discount_rules(min_days,discount_percent,active) VALUES(?,?,?)").run(p.data.minDays,p.data.discountPercent,p.data.active?1:0);
- res.status(201).json({id:Number(r.lastInsertRowid)});
+ const ruleId=Number(r.lastInsertRowid);writeAudit(req,"tariff.create","rental_discount_rule",ruleId,{minDays:p.data.minDays,discountPercent:p.data.discountPercent});
+ res.status(201).json({id:ruleId});
 });
 app.patch("/api/admin/tariffs/:id",auth,admin,(req,res)=>{
  const p=z.object({active:z.boolean()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите статус правила"});
  const r=db.prepare("UPDATE rental_discount_rules SET active=? WHERE id=?").run(p.data.active?1:0,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Правило не найдено"});
+ writeAudit(req,"tariff.active.update","rental_discount_rule",req.params.id,{active:p.data.active});
  res.json({ok:true,active:p.data.active});
 });
 app.get("/api/admin/extras",auth,admin,(req,res)=>{
@@ -97,13 +99,15 @@ app.post("/api/admin/extras",auth,admin,(req,res)=>{
  if(db.prepare("SELECT id FROM extra_services WHERE code=? COLLATE NOCASE").get(p.data.code))return res.status(409).json({error:"Услуга с таким кодом уже существует"});
  const r=db.prepare("INSERT INTO extra_services(code,name,description,price_type,price,active) VALUES(?,?,?,?,?,?)")
   .run(p.data.code,p.data.name,p.data.description,p.data.priceType,p.data.price,p.data.active?1:0);
- res.status(201).json({id:Number(r.lastInsertRowid),code:p.data.code});
+ const extraId=Number(r.lastInsertRowid);writeAudit(req,"extra.create","extra_service",extraId,{code:p.data.code,priceType:p.data.priceType,price:p.data.price});
+ res.status(201).json({id:extraId,code:p.data.code});
 });
 app.patch("/api/admin/extras/:id",auth,admin,(req,res)=>{
  const p=z.object({active:z.boolean()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите статус услуги"});
  const r=db.prepare("UPDATE extra_services SET active=? WHERE id=?").run(p.data.active?1:0,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Услуга не найдена"});
+ writeAudit(req,"extra.active.update","extra_service",req.params.id,{active:p.data.active});
  res.json({ok:true,active:p.data.active});
 });
 app.get("/api/admin/promos",auth,admin,(req,res)=>{
@@ -124,13 +128,15 @@ app.post("/api/admin/promos",auth,admin,(req,res)=>{
  if(db.prepare("SELECT id FROM promo_codes WHERE code=? COLLATE NOCASE").get(p.data.code))return res.status(409).json({error:"Такой промокод уже существует"});
  const r=db.prepare("INSERT INTO promo_codes(code,discount_type,discount_value,max_uses,starts_at,ends_at,active) VALUES(?,?,?,?,?,?,?)")
   .run(p.data.code,p.data.discountType,p.data.discountValue,p.data.maxUses,p.data.startsAt,p.data.endsAt,p.data.active?1:0);
- res.status(201).json({id:Number(r.lastInsertRowid),code:p.data.code});
+ const promoId=Number(r.lastInsertRowid);writeAudit(req,"promo.create","promo",promoId,{code:p.data.code,discountType:p.data.discountType,discountValue:p.data.discountValue,maxUses:p.data.maxUses});
+ res.status(201).json({id:promoId,code:p.data.code});
 });
 app.patch("/api/admin/promos/:id",auth,admin,(req,res)=>{
  const p=z.object({active:z.boolean()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите статус промокода"});
  const r=db.prepare("UPDATE promo_codes SET active=? WHERE id=?").run(p.data.active?1:0,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Промокод не найден"});
+ writeAudit(req,"promo.active.update","promo",req.params.id,{active:p.data.active});
  res.json({ok:true,active:p.data.active});
 });
 app.get("/api/admin/audit",auth,admin,(req,res)=>{
@@ -153,13 +159,15 @@ app.post("/api/admin/staff",auth,admin,(req,res)=>{
  if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль и роль сотрудника"});
  if(db.prepare("SELECT id FROM users WHERE email=?").get(p.data.email))return res.status(409).json({error:"Пользователь с таким email уже существует"});
  const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role) VALUES(?,?,?,?, 'customer', ?)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
- res.status(201).json({staff:{id:Number(r.lastInsertRowid),name:p.data.name,email:p.data.email,phone:p.data.phone,staffRole:p.data.staffRole}});
+ const staffId=Number(r.lastInsertRowid);writeAudit(req,"staff.create","staff",staffId,{staffRole:p.data.staffRole});
+ res.status(201).json({staff:{id:staffId,name:p.data.name,email:p.data.email,phone:p.data.phone,staffRole:p.data.staffRole}});
 });
 app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
  const p=z.object({staffRole:z.enum(["manager","operator","mechanic","accountant"]).nullable()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Недопустимая роль сотрудника"});
  const r=db.prepare("UPDATE users SET staff_role=? WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Сотрудник не найден"});
+ writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole});
  res.json({ok:true,staffRole:p.data.staffRole});
 });
 
@@ -307,6 +315,7 @@ app.post("/api/bookings",auth,(req,res)=>{
  });
  try{
   const result=tx();
+  writeAudit(req,"booking.create","booking",result.booking.id,{carId,startDate,endDate,days,totalPrice:result.booking.total_price,discountAmount:result.booking.discount_amount,longRentalDiscount:result.booking.long_rental_discount,extrasTotal:result.booking.extras_total});
   notifyAdmin(`Новая бронь TopAvto №${result.booking.id}: ${result.booking.car_name}, ${result.booking.start_date} — ${result.booking.end_date}, ${result.booking.total_price} ₽.`);
   if(result.attachedCount)notify(req.user.id,"Документы приложены","Сохранённые документы из профиля автоматически добавлены к бронированию №"+result.booking.id+" и отправлены на проверку.");
   res.status(201).json({booking:bookingOut(result.booking),documentsAttached:result.attachedCount});
@@ -329,7 +338,7 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
  if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером TopAvto."});
- db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);releasePromoRedemption(b.id);res.json({ok:true,status:"cancelled"});
+ db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);releasePromoRedemption(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
 });
 app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  const rows=db.prepare("SELECT b.*,c.name car_name,u.email user_email FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC").all();
@@ -346,6 +355,7 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
  }
  db.prepare("UPDATE bookings SET status=? WHERE id=?").run(p.data.status,id);
  if(p.data.status==="cancelled")releasePromoRedemption(id);
+ writeAudit(req,"booking.status.update","booking",id,{status:p.data.status});
  res.json({ok:true,status:p.data.status});
 });
 // Stage 4: administration API
@@ -587,7 +597,7 @@ app.post("/api/admin/bookings/:id/penalties",auth,financeAccess,(req,res)=>{
  if(!p.success)return res.status(400).json({error:"Укажите причину и сумму штрафа"});const id=Number(req.params.id),b=db.prepare("SELECT user_id FROM bookings WHERE id=?").get(id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});const r=db.prepare("INSERT INTO penalties(booking_id,reason,amount) VALUES(?,?,?)").run(id,p.data.reason,p.data.amount);
  notify(b.user_id,"Дополнительный платёж",`По бронированию №${id} добавлено начисление: ${p.data.reason}. Сумма: ${p.data.amount}.`);
- notifyAdmin("TopAvto: по бронированию №"+id+" добавлено дополнительное начисление "+p.data.amount+" ₽.");res.status(201).json({id:Number(r.lastInsertRowid)});
+ notifyAdmin("TopAvto: по бронированию №"+id+" добавлено дополнительное начисление "+p.data.amount+" ₽.");const penaltyId=Number(r.lastInsertRowid);writeAudit(req,"penalty.create","penalty",penaltyId,{bookingId:id,amount:p.data.amount});res.status(201).json({id:penaltyId});
 });
 app.get("/api/admin/payments",auth,financeAccess,(req,res)=>{
  const rows=db.prepare(`SELECT p.id,p.booking_id bookingId,p.provider,p.amount,p.currency,p.status,p.provider_order_id providerOrderId,p.created_at createdAt,p.paid_at paidAt,b.customer_name customerName,b.customer_phone customerPhone,c.name carName,u.email userEmail FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC LIMIT 500`).all();
@@ -617,7 +627,8 @@ app.post("/api/admin/expenses",auth,financeAccess,(req,res)=>{
  if(!db.prepare("SELECT id FROM cars WHERE id=?").get(p.data.carId))return res.status(404).json({error:"Автомобиль не найден"});
  const r=db.prepare("INSERT INTO vehicle_expenses(car_id,category,expense_date,amount,description,created_by) VALUES(?,?,?,?,?,?)")
   .run(p.data.carId,p.data.category,p.data.expenseDate,p.data.amount,p.data.description,req.user.id);
- res.status(201).json({id:Number(r.lastInsertRowid)});
+ const expenseId=Number(r.lastInsertRowid);writeAudit(req,"expense.create","vehicle_expense",expenseId,{carId:p.data.carId,category:p.data.category,expenseDate:p.data.expenseDate,amount:p.data.amount});
+ res.status(201).json({id:expenseId});
 });
 app.get("/api/admin/fleet-profitability",auth,financeAccess,(req,res)=>{
  const from=String(req.query.from||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
@@ -661,7 +672,8 @@ app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
  }
  const r=db.prepare("INSERT INTO vehicle_maintenance(car_id,maintenance_type,description,due_date,end_date,blocks_booking,odometer_km,cost) VALUES(?,?,?,?,?,?,?,?)")
   .run(p.data.carId,p.data.type,p.data.description,p.data.dueDate,endDate,p.data.blocksBooking?1:0,p.data.odometerKm??null,p.data.cost);
- res.status(201).json({id:Number(r.lastInsertRowid)});
+ const maintenanceId=Number(r.lastInsertRowid);writeAudit(req,"maintenance.create","vehicle_maintenance",maintenanceId,{carId:p.data.carId,type:p.data.type,dueDate:p.data.dueDate,endDate,blocksBooking:p.data.blocksBooking,cost:p.data.cost});
+ res.status(201).json({id:maintenanceId});
 });
 app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
  const p=z.object({status:z.enum(["planned","completed","cancelled"])}).safeParse(req.body);
@@ -674,6 +686,7 @@ app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
  }
  const completedAt=p.data.status==="completed"?"CURRENT_TIMESTAMP":"NULL";
  db.prepare(`UPDATE vehicle_maintenance SET status=?,completed_at=${completedAt} WHERE id=?`).run(p.data.status,id);
+ writeAudit(req,"maintenance.status.update","vehicle_maintenance",id,{status:p.data.status});
  res.json({ok:true,status:p.data.status});
 });
 app.post("/api/bookings/:id/signature",auth,(req,res)=>{
