@@ -441,4 +441,46 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
   assert.equal(JSON.stringify(auditLog.body.events).includes("operator@example.test"), false);
   assert.equal((await call("/api/admin/audit", { headers: operator.headers })).response.status, 403);
+
+  const malformedAuth = await call("/api/admin/audit", { headers: { Authorization: "Bearer not-a-valid-token" } });
+  assert.equal(malformedAuth.response.status, 401);
+
+  const invalidPromo = await call("/api/admin/promos", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ code: "<script>alert(1)</script>", discountType: "percent", discountValue: 10, active: true })
+  });
+  assert.equal(invalidPromo.response.status, 400);
+
+  const concurrentPromo = await call("/api/admin/promos", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ code: "ONCEONLY", discountType: "fixed", discountValue: 500, maxUses: 1, active: true })
+  });
+  assert.equal(concurrentPromo.response.status, 201);
+  const promoAttempts = await Promise.all([5, 6].map((index, offset) => call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId: cars.body.cars[index].id,
+      startDate: dateOffset(80 + offset * 5),
+      endDate: dateOffset(83 + offset * 5),
+      customerName: "Тестовый клиент", customerPhone: "+79990000000", promoCode: "ONCEONLY"
+    })
+  })));
+  assert.deepEqual(promoAttempts.map(x => x.response.status).sort(), [201, 400]);
+  const oneUseStatus = await call("/api/admin/promos", { headers: adminHeaders });
+  assert.equal(oneUseStatus.body.promos.find(x => x.code === "ONCEONLY").usedCount, 1);
+
+  const samePeriod = { carId: cars.body.cars[7].id, startDate: dateOffset(90), endDate: dateOffset(93), customerName: "Тестовый клиент", customerPhone: "+79990000000" };
+  const simultaneousBookings = await Promise.all([1, 2].map(() => call("/api/bookings", {
+    method: "POST", headers: authHeaders, body: JSON.stringify(samePeriod)
+  })));
+  assert.deepEqual(simultaneousBookings.map(x => x.response.status).sort(), [201, 409]);
+
+  const loadStarted = Date.now();
+  const parallelCars = await Promise.all(Array.from({ length: 40 }, () => call("/api/cars")));
+  assert.ok(parallelCars.every(x => x.response.status === 200));
+  assert.ok(Date.now() - loadStarted < 15000);
+
 });
