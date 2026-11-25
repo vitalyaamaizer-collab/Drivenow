@@ -657,4 +657,29 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(parallelCars.every(x => x.response.status === 200));
   assert.ok(Date.now() - loadStarted < 15000);
 
+
+  const changedPassword = await call("/api/auth/change-password", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ currentPassword: "customer-password-123", newPassword: "new-customer-password-456" })
+  });
+  assert.equal(changedPassword.response.status, 200);
+  assert.equal((await call("/api/auth/me", { headers: authHeaders })).response.status, 401);
+  const newSession = await call("/api/auth/me", {
+    headers: { Authorization: `Bearer ${changedPassword.body.token}` }
+  });
+  assert.equal(newSession.response.status, 200);
+  const newLogin = await call("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: "client@example.test", password: "new-customer-password-456", remember: false })
+  });
+  assert.equal(newLogin.response.status, 200);
+
+  const adminPasswordChange = await call("/api/auth/change-password", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ currentPassword: "test-admin-password-123", newPassword: "new-admin-password-456789" })
+  });
+  assert.equal(adminPasswordChange.response.status, 403);
+
 });
