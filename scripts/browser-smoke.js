@@ -109,7 +109,7 @@ try {
   await staff.locator("#inspectionSigner").fill("Тестовый менеджер");
   await staff.locator("#inspectionSignature").fill("Тестовый менеджер");
   await staff.locator("#inspectionSubmit").click();
-  await staff.locator("#inspectionDialog:not(.open)").waitFor({timeout:10000});
+  await staff.locator("#inspectionDialog.open").waitFor({state:"hidden",timeout:10000});
   await staff.locator("#operationRows").getByText("handover").waitFor({timeout:10000});
   const refreshedCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await refreshedCard.getByRole("button",{name:"Оформить возврат"}).click();
@@ -118,7 +118,7 @@ try {
   await staff.locator("#inspectionSigner").fill("Тестовый менеджер");
   await staff.locator("#inspectionSignature").fill("Тестовый менеджер");
   await staff.locator("#inspectionSubmit").click();
-  await staff.locator("#inspectionDialog:not(.open)").waitFor({timeout:10000});
+  await staff.locator("#inspectionDialog.open").waitFor({state:"hidden",timeout:10000});
   const completedCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await completedCard.getByText("completed").waitFor({timeout:10000});
   await completedCard.getByText("return").waitFor({timeout:10000});
