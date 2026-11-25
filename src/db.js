@@ -526,6 +526,25 @@ if (!englishFleetNamesMigration) {
  }
  db.exec("CREATE INDEX IF NOT EXISTS idx_users_staff_active ON users(staff_role,is_active)");
 
+ // Security deposits are tracked separately from rental revenue and payment provider charges.
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS booking_deposits (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id INTEGER NOT NULL UNIQUE REFERENCES bookings(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  amount INTEGER NOT NULL CHECK(amount>0),
+  status TEXT NOT NULL DEFAULT 'awaiting' CHECK(status IN ('awaiting','held','returned','retained')),
+  note TEXT NOT NULL DEFAULT '',
+  created_by INTEGER REFERENCES users(id),
+  received_at TEXT,
+  resolved_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT
+ );
+ CREATE INDEX IF NOT EXISTS idx_booking_deposits_status ON booking_deposits(status,created_at DESC);
+ CREATE INDEX IF NOT EXISTS idx_booking_deposits_user ON booking_deposits(user_id,created_at DESC);
+ `);
+
  // Manual refund ledger: records requests and evidence without calling a payment provider.
  db.exec(`
  CREATE TABLE IF NOT EXISTS payment_refunds (
