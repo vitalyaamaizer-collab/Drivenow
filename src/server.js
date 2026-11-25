@@ -48,7 +48,8 @@ app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
 const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
 const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
 const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30)});
-const isDateOnly=s=>{if(typeof s!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;};\nconst diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
+const isDateOnly=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;};
+const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
 const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
 
@@ -105,7 +106,8 @@ app.get("/api/cars/:id/availability",(req,res)=>{
 app.post("/api/bookings",auth,(req,res)=>{
  const p=booking.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте данные бронирования"});
  const {carId,startDate,endDate,customerName,customerPhone}=p.data,days=diff(startDate,endDate),today=new Date().toISOString().slice(0,10);
- if(!isDateOnly(startDate)||!isDateOnly(endDate))return res.status(400).json({error:"Укажите существующие календарные даты"});\n if(days<1)return res.status(400).json({error:"Дата окончания должна быть позже даты начала"});
+ if(!isDateOnly(startDate)||!isDateOnly(endDate))return res.status(400).json({error:"Укажите существующие календарные даты"});
+ if(days<1)return res.status(400).json({error:"Дата окончания должна быть позже даты начала"});
  if(startDate<today)return res.status(400).json({error:"Нельзя выбрать прошедшую дату"});
  const car=db.prepare("SELECT * FROM cars WHERE id=? AND active=1").get(carId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
