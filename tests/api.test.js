@@ -848,6 +848,46 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(refundLedger.body.refunds.some(r => r.id === firstRefund.body.id && r.status === "processed"));
   assert.ok(refundLedger.body.refunds.some(r => r.id === finalRefund.body.id && r.status === "processed"));
 
+  const handoverPhotos = new FormData();
+  handoverPhotos.append("eventType", "handover");
+  handoverPhotos.append("odometerKm", "45000");
+  handoverPhotos.append("fuelLevel", "80");
+  handoverPhotos.append("conditionNotes", "Осмотр с двумя фотографиями");
+  handoverPhotos.append("signedBy", "Тестовый сотрудник");
+  handoverPhotos.append("signatureText", "Тестовый сотрудник");
+  const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0X8AAAAASUVORK5CYII=", "base64");
+  handoverPhotos.append("photos", new Blob([tinyPng], { type: "image/png" }), "front.png");
+  handoverPhotos.append("photos", new Blob([tinyPng], { type: "image/png" }), "side.png");
+  const savedHandover = await fetch(base + `/api/admin/bookings/${earnBooking.body.booking.id}/inspection`, {
+    method: "POST", headers: adminHeaders, body: handoverPhotos
+  });
+  assert.equal(savedHandover.status, 201);
+  const operationsAfterPhotos = await call("/api/admin/operations", { headers: adminHeaders });
+  const inspectedBooking = operationsAfterPhotos.body.operations.find(row => row.bookingId === earnBooking.body.booking.id);
+  const handoverEvent = inspectedBooking.events.find(event => event.type === "handover");
+  assert.equal(handoverEvent.photos.length, 2);
+  const protectedPhoto = await fetch(base + `/api/admin/vehicle-events/${handoverEvent.id}/photos/${handoverEvent.photos[0].id}`, { headers: adminHeaders });
+  assert.equal(protectedPhoto.status, 200);
+  assert.match(protectedPhoto.headers.get("content-type"), /image\/png/);
+  const anonymousPhoto = await fetch(base + `/api/admin/vehicle-events/${handoverEvent.id}/photos/${handoverEvent.photos[0].id}`);
+  assert.equal(anonymousPhoto.status, 401);
+
+  const returnPhotos = new FormData();
+  returnPhotos.append("eventType", "return");
+  returnPhotos.append("odometerKm", "45020");
+  returnPhotos.append("fuelLevel", "65");
+  returnPhotos.append("conditionNotes", "Осмотр при возврате");
+  returnPhotos.append("signedBy", "Тестовый сотрудник");
+  returnPhotos.append("signatureText", "Тестовый сотрудник");
+  returnPhotos.append("photos", new Blob([tinyPng], { type: "image/png" }), "return.png");
+  const savedReturn = await fetch(base + `/api/admin/bookings/${earnBooking.body.booking.id}/inspection`, {
+    method: "POST", headers: adminHeaders, body: returnPhotos
+  });
+  assert.equal(savedReturn.status, 201);
+  const operationsAfterReturn = await call("/api/admin/operations", { headers: adminHeaders });
+  const returnEvent = operationsAfterReturn.body.operations.find(row => row.bookingId === earnBooking.body.booking.id).events.find(event => event.type === "return");
+  assert.equal(returnEvent.photos.length, 1);
+
   const completedEarnBooking = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed" })
   });
