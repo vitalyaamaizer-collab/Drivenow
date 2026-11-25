@@ -48,6 +48,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       ...process.env,
       NODE_ENV: "development",
       PORT: String(port),
+      AUTH_RATE_LIMIT: "100",
       DATABASE_FILE: path.join(directory, "test.sqlite"),
       PRIVATE_UPLOADS_DIR: path.join(directory, "uploads"),
       JWT_SECRET: "test-only-secret-that-is-longer-than-thirty-two-characters",
