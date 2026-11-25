@@ -1,44 +1,44 @@
 <!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#b51f3b"><title>TopAvto — Администрирование</title>
 <link rel="stylesheet" href="/css/admin.css"></head><body>
-<div id="loginView" class="login"><div class="login-brand"><img src="./logo-topavto.webp" alt="TopAvto Прокат"><span>АДМИНИСТРИРОВАНИЕ</span></div><h1>Вход для администратора</h1><p>Используйте учётную запись с ролью admin.</p><form id="loginForm"><label>Email</label><input id="email" type="email" autocomplete="username" required placeholder="admin@example.com"><label>Пароль</label><input id="password" type="password" autocomplete="current-password" required placeholder="Ваш пароль"><label class="admin-inline-1"><input id="remember" type="checkbox" checked class="admin-inline-2"> Оставаться в системе на этом устройстве (30 дней)</label><div class="error" id="loginError"></div><button class="btn primary">Войти в панель</button></form></div>
-<div id="app" class="shell hidden"><aside class="side"><div class="brand"><img src="./logo-topavto.webp" alt="TopAvto Прокат"></div><small>Рабочее пространство</small><nav class="nav"><button class="active" data-tab="overview">▦　Обзор</button><button data-tab="bookings">▤　Бронирования</button><button data-tab="cars">▣　Автопарк</button><button data-tab="customers">♙　Клиенты</button><button data-tab="documents">▧　Документы</button><button data-tab="staff">♧　Сотрудники</button><button data-tab="promos">％　Промокоды</button><button data-tab="extras">＋　Доп. услуги</button><button data-tab="tariffs">↗　Тарифы</button><button data-tab="audit">☷　Журнал действий</button><button data-tab="loyalty">★　Лояльность</button></nav><div class="side-foot">TopAvto Admin<br>Панель управления</div></aside><main class="main"><header class="top"><strong id="pageTitle">Обзор</strong><div class="top-right"><span id="adminEmail"></span><div class="avatar">A</div><a href="/operations.html" class="admin-inline-3"><button class="btn small">Операции автопарка</button></a><button class="btn small" data-action="downloadBackup" data-action-args='[]'>Скачать бэкап</button><button class="btn small" id="logout">Выйти</button></div></header><div class="content">
-<section id="overviewTab"><div class="heading"><div><h1>Добро пожаловать 👋</h1><div class="sub">Сводка по работе сервиса</div></div><button class="btn" data-action="loadOverview" data-action-args='[]'>↻ Обновить</button></div><div class="cards" id="metrics"></div><div class="panel"><div class="panel-head"><h3>Выручка по месяцам</h3><span class="sub">Последние 6 месяцев</span></div><div class="chart" id="chart"></div></div><div class="panel"><div class="panel-head"><h3>Последние бронирования</h3><button class="btn small" data-go="bookings">Все заявки →</button></div><div class="table-wrap" id="recent"></div></div></section>
-<section id="bookingsTab" class="hidden"><div class="heading"><div><h1>Бронирования</h1><div class="sub">Управление заявками и их статусами</div></div><button class="btn" data-action="loadBookings" data-action-args='[]'>↻ Обновить</button></div><div class="panel"><div class="toolbar"><input class="field search" id="bookingSearch" placeholder="Поиск по клиенту, авто или email"><select class="field" id="bookingStatus"><option value="">Все статусы</option><option value="confirmed">Подтверждено</option><option value="completed">Завершено</option><option value="cancelled">Отменено</option></select></div><div class="table-wrap" id="bookingsTable"></div></div></section>
-<section id="carsTab" class="hidden"><div class="heading"><div><h1>Автопарк</h1><div class="sub">Добавление, изменение и публикация автомобилей</div></div><button class="btn primary" id="addCar">＋ Добавить авто</button></div><div class="panel form-box" id="carFormBox"><div class="panel-head"><h3 id="carFormTitle">Новый автомобиль</h3><button class="btn small" id="closeCarForm">Закрыть</button></div><form id="carForm"><input type="hidden" id="carId"><div class="form-grid"><label>Название<input id="carName" required minlength="2"></label><label>Год выпуска<input id="carYear" type="number" min="1990" max="2100" required></label><label>Класс<input id="carClass" required placeholder="Эконом / Комфорт / Бизнес"></label><label>Цена за день<input id="carPrice" type="number" min="1" required></label><label>Коробка передач<input id="carTransmission" required value="Автомат"></label><label>Топливо / расход<input id="carFuel" required placeholder="6.5 л/100 км"></label><label>Количество мест<input id="carSeats" type="number" min="1" max="12" value="5" required></label><label>URL изображения<input id="carImage" type="url" required placeholder="https://..."></label><label class="admin-inline-4"><span><input id="carActive" type="checkbox" checked class="admin-inline-5"> Активен в каталоге</span></label></div><div class="error" id="carError"></div><div class="admin-inline-6"><button class="btn primary">Сохранить автомобиль</button><button type="button" class="btn" id="cancelCar">Отмена</button></div></form></div><div class="panel"><div class="toolbar"><input class="field search" id="carSearch" placeholder="Найти автомобиль"></div><div class="table-wrap" id="carsTable"></div></div></section>
-<section id="customersTab" class="hidden"><div class="heading"><div><h1>Клиенты</h1><div class="sub">Зарегистрированные пользователи и история активности</div></div><button class="btn" data-action="loadCustomers" data-action-args='[]'>↻ Обновить</button></div><div class="panel"><div class="toolbar"><input class="field search" id="customerSearch" placeholder="Имя, email или телефон"></div><div class="table-wrap" id="customersTable"></div></div></section>
-<section id="documentsTab" class="hidden">
- <div class="heading"><div><h1>Проверка документов</h1><div class="sub">Паспорт и водительское удостоверение по бронированиям</div></div><button class="btn" data-action="loadDocuments" data-action-args='[]'>↻ Обновить</button></div>
- <div class="panel">
-  <label class="admin-inline-7"><input id="requireApprovedDocuments" type="checkbox" class="admin-inline-8"><span><b>Требовать одобрение документов перед оплатой и выдачей</b><br><span class="sub">Если включено, у бронирования должны быть одобрены и паспорт, и водительское удостоверение. По умолчанию выключено.</span></span></label>
-  <div class="sub" id="documentRequirementMessage" aria-live="polite"></div>
+<div id="loginView" class="login">><div class="login-brand">><img src="./logo-topavto.webp" alt="TopAvto Прокат"><span>АДМИНИСТРИРОВАНИЕ</span></div><h1>Вход для администратора</h1><p>Используйте учётную запись с ролью admin.</p><form id="loginForm"><label>Email</label><input id="email" type="email" autocomplete="username" required placeholder="admin@example.com"><label>Пароль</label><input id="password" type="password" autocomplete="current-password" required placeholder="Ваш пароль"><label class="admin-inline-1">><input id="remember" type="checkbox" checked class="admin-inline-2">> Оставаться в системе на этом устройстве (30 дней)</label><div class="error"> id="loginError"></div><button class="btn primary">>Войти в панель</button></form></div>
+<div id="app" class="shell hidden">><aside class="side">><div class="brand">><img src="./logo-topavto.webp" alt="TopAvto Прокат"></div><small>Рабочее пространство</small><nav class="nav">><button class="active"> data-tab="overview">▦　Обзор</button><button data-tab="bookings">▤　Бронирования</button><button data-tab="cars">▣　Автопарк</button><button data-tab="customers">♙　Клиенты</button><button data-tab="documents">▧　Документы</button><button data-tab="staff">♧　Сотрудники</button><button data-tab="promos">％　Промокоды</button><button data-tab="extras">＋　Доп. услуги</button><button data-tab="tariffs">↗　Тарифы</button><button data-tab="audit">☷　Журнал действий</button><button data-tab="loyalty">★　Лояльность</button></nav><div class="side-foot">>TopAvto Admin<br>Панель управления</div></aside><main class="main">><header class="top">><strong id="pageTitle">Обзор</strong><div class="top-right">><span id="adminEmail"></span><div class="avatar">>A</div><a href="/operations.html" class="admin-inline-3">><button class="btn small">>Операции автопарка</button></a><button class="btn small"> data-action="downloadBackup" data-action-args='[]'>Скачать бэкап</button><button class="btn small"> id="logout">Выйти</button></div></header><div class="content">>
+<section id="overviewTab"><div class="heading">><div><h1>Добро пожаловать 👋</h1><div class="sub">>Сводка по работе сервиса</div></div><button class="btn"> data-action="loadOverview" data-action-args='[]'>↻ Обновить</button></div><div class="cards"> id="metrics"></div><div class="panel">><div class="panel-head">><h3>Выручка по месяцам</h3><span class="sub">>Последние 6 месяцев</span></div><div class="chart"> id="chart"></div></div><div class="panel">><div class="panel-head">><h3>Последние бронирования</h3><button class="btn small"> data-go="bookings">Все заявки →</button></div><div class="table-wrap"> id="recent"></div></div></section>
+<section id="bookingsTab" class="hidden">><div class="heading">><div><h1>Бронирования</h1><div class="sub">>Управление заявками и их статусами</div></div><button class="btn"> data-action="loadBookings" data-action-args='[]'>↻ Обновить</button></div><div class="panel">><div class="toolbar">><input class="field search"> id="bookingSearch" placeholder="Поиск по клиенту, авто или email"><select class="field"> id="bookingStatus"><option value="">Все статусы</option><option value="confirmed">Подтверждено</option><option value="completed">Завершено</option><option value="cancelled">Отменено</option></select></div><div class="table-wrap"> id="bookingsTable"></div></div></section>
+<section id="carsTab" class="hidden">><div class="heading">><div><h1>Автопарк</h1><div class="sub">>Добавление, изменение и публикация автомобилей</div></div><button class="btn primary"> id="addCar">＋ Добавить авто</button></div><div class="panel form-box"> id="carFormBox"><div class="panel-head">><h3 id="carFormTitle">Новый автомобиль</h3><button class="btn small"> id="closeCarForm">Закрыть</button></div><form id="carForm"><input type="hidden" id="carId"><div class="form-grid">><label>Название<input id="carName" required minlength="2"></label><label>Год выпуска<input id="carYear" type="number" min="1990" max="2100" required></label><label>Класс<input id="carClass" required placeholder="Эконом / Комфорт / Бизнес"></label><label>Цена за день<input id="carPrice" type="number" min="1" required></label><label>Коробка передач<input id="carTransmission" required value="Автомат"></label><label>Топливо / расход<input id="carFuel" required placeholder="6.5 л/100 км"></label><label>Количество мест<input id="carSeats" type="number" min="1" max="12" value="5" required></label><label>URL изображения<input id="carImage" type="url" required placeholder="https://..."></label><label class="admin-inline-4">><span><input id="carActive" type="checkbox" checked class="admin-inline-5">> Активен в каталоге</span></label></div><div class="error"> id="carError"></div><div class="admin-inline-6">><button class="btn primary">>Сохранить автомобиль</button><button type="button" class="btn"> id="cancelCar">Отмена</button></div></form></div><div class="panel">><div class="toolbar">><input class="field search"> id="carSearch" placeholder="Найти автомобиль"></div><div class="table-wrap"> id="carsTable"></div></div></section>
+<section id="customersTab" class="hidden">><div class="heading">><div><h1>Клиенты</h1><div class="sub">>Зарегистрированные пользователи и история активности</div></div><button class="btn"> data-action="loadCustomers" data-action-args='[]'>↻ Обновить</button></div><div class="panel">><div class="toolbar">><input class="field search"> id="customerSearch" placeholder="Имя, email или телефон"></div><div class="table-wrap"> id="customersTable"></div></div></section>
+<section id="documentsTab" class="hidden">>
+ <div class="heading">><div><h1>Проверка документов</h1><div class="sub">>Паспорт и водительское удостоверение по бронированиям</div></div><button class="btn"> data-action="loadDocuments" data-action-args='[]'>↻ Обновить</button></div>
+ <div class="panel">>
+  <label class="admin-inline-7">><input id="requireApprovedDocuments" type="checkbox" class="admin-inline-8">><span><b>Требовать одобрение документов перед оплатой и выдачей</b><br><span class="sub">>Если включено, у бронирования должны быть одобрены и паспорт, и водительское удостоверение. По умолчанию выключено.</span></span></label>
+  <div class="sub"> id="documentRequirementMessage" aria-live="polite"></div>
  </div>
- <div class="panel"><div class="toolbar"><select id="documentStatus" class="field"><option value="">Все статусы</option><option value="pending">Ожидают проверки</option><option value="approved">Одобрены</option><option value="rejected">Отклонены</option></select></div><div class="table-wrap" id="documentsTable"></div></div>
+ <div class="panel">><div class="toolbar">><select id="documentStatus" class="field">><option value="">Все статусы</option><option value="pending">Ожидают проверки</option><option value="approved">Одобрены</option><option value="rejected">Отклонены</option></select></div><div class="table-wrap"> id="documentsTable"></div></div>
 </section>
-<section id="staffTab" class="hidden">
- <div class="heading"><div><h1>Сотрудники и доступы</h1><div class="sub">Создавайте рабочие аккаунты и назначайте доступ только к нужным разделам</div></div><button class="btn" data-action="loadStaff" data-action-args='[]'>↻ Обновить</button></div>
- <div class="panel form-box">
-  <div class="panel-head"><h3>Добавить сотрудника</h3></div>
+<section id="staffTab" class="hidden">>
+ <div class="heading">><div><h1>Сотрудники и доступы</h1><div class="sub">>Создавайте рабочие аккаунты и назначайте доступ только к нужным разделам</div></div><button class="btn"> data-action="loadStaff" data-action-args='[]'>↻ Обновить</button></div>
+ <div class="panel form-box">>
+  <div class="panel-head">><h3>Добавить сотрудника</h3></div>
   <form id="staffForm">
-   <div class="form-grid">
+   <div class="form-grid">>
     <label>ФИО<input id="staffName" required minlength="2" maxlength="80"></label>
     <label>Email<input id="staffEmail" type="email" required maxlength="160"></label>
     <label>Телефон<input id="staffPhone" maxlength="30"></label>
     <label>Временный пароль (не менее 12 символов)<input id="staffPassword" type="password" required minlength="12" maxlength="100" autocomplete="new-password"></label>
     <label>Роль<select id="staffRole" required><option value="manager">Менеджер</option><option value="operator">Оператор</option><option value="mechanic">Механик</option><option value="accountant">Бухгалтер</option></select></label>
    </div>
-   <div class="actions"><button class="btn primary" type="submit">Создать аккаунт</button><span class="sub" id="staffMessage" aria-live="polite"></span></div>
+   <div class="actions">><button class="btn primary"> type="submit">Создать аккаунт</button><span class="sub"> id="staffMessage" aria-live="polite"></span></div>
   </form>
  </div>
- <div class="panel"><div class="panel-head"><h3>Список сотрудников</h3></div><div class="table-wrap" id="staffRows"></div></div>
- <p class="sub">Сотрудникам нужно передать их логин и временный пароль безопасным способом. Автоматическая отправка паролей по email не используется.</p>
+ <div class="panel">><div class="panel-head">><h3>Список сотрудников</h3></div><div class="table-wrap"> id="staffRows"></div></div>
+ <p class="sub">>Сотрудникам нужно передать их логин и временный пароль безопасным способом. Автоматическая отправка паролей по email не используется.</p>
 </section>
-<section id="promosTab" class="hidden">
- <div class="heading"><div><h1>Промокоды и скидки</h1><div class="sub">Создавайте кампании со скидкой в процентах или рублях и ограничивайте число применений</div></div><button class="btn" data-action="loadPromos" data-action-args='[]'>↻ Обновить</button></div>
- <div class="panel form-box">
-  <div class="panel-head"><h3>Новый промокод</h3></div>
+<section id="promosTab" class="hidden">>
+ <div class="heading">><div><h1>Промокоды и скидки</h1><div class="sub">>Создавайте кампании со скидкой в процентах или рублях и ограничивайте число применений</div></div><button class="btn"> data-action="loadPromos" data-action-args='[]'>↻ Обновить</button></div>
+ <div class="panel form-box">>
+  <div class="panel-head">><h3>Новый промокод</h3></div>
   <form id="promoForm">
-   <div class="form-grid">
+   <div class="form-grid">>
     <label>Код<input id="promoCodeAdmin" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_-]+" placeholder="WELCOME10"></label>
     <label>Тип скидки<select id="promoDiscountType"><option value="percent">Процент</option><option value="fixed">Фиксированная сумма, ₽</option></select></label>
     <label>Размер скидки<input id="promoDiscountValue" type="number" min="1" max="1000000" step="1" required></label>
@@ -46,71 +46,71 @@
     <label>Действует с<input id="promoStartsAt" type="date"></label>
     <label>Действует по<input id="promoEndsAt" type="date"></label>
    </div>
-   <div class="actions"><button class="btn primary" type="submit">Создать промокод</button><span class="sub" id="promoMessage" aria-live="polite"></span></div>
+   <div class="actions">><button class="btn primary"> type="submit">Создать промокод</button><span class="sub"> id="promoMessage" aria-live="polite"></span></div>
   </form>
  </div>
- <div class="panel"><div class="panel-head"><h3>Кампании</h3></div><div class="table-wrap" id="promoRows"></div></div>
+ <div class="panel">><div class="panel-head">><h3>Кампании</h3></div><div class="table-wrap"> id="promoRows"></div></div>
 </section>
-<section id="extrasTab" class="hidden">
- <div class="heading"><div><h1>Дополнительные услуги</h1><div class="sub">Настройте опции аренды и их стоимость — за сутки или разово</div></div><button class="btn" data-action="loadExtras" data-action-args='[]'>↻ Обновить</button></div>
- <div class="panel form-box">
-  <div class="panel-head"><h3>Добавить услугу</h3></div>
+<section id="extrasTab" class="hidden">>
+ <div class="heading">><div><h1>Дополнительные услуги</h1><div class="sub">>Настройте опции аренды и их стоимость — за сутки или разово</div></div><button class="btn"> data-action="loadExtras" data-action-args='[]'>↻ Обновить</button></div>
+ <div class="panel form-box">>
+  <div class="panel-head">><h3>Добавить услугу</h3></div>
   <form id="extraForm">
-   <div class="form-grid">
+   <div class="form-grid">>
     <label>Код<input id="extraCode" required minlength="2" maxlength="32" pattern="[A-Za-z0-9_-]+" placeholder="CHILD_SEAT"></label>
     <label>Название<input id="extraName" required minlength="2" maxlength="80" placeholder="Детское кресло"></label>
     <label>Тип тарифа<select id="extraPriceType"><option value="daily">За сутки аренды</option><option value="fixed">Разово за бронирование</option></select></label>
     <label>Стоимость, ₽<input id="extraPrice" type="number" min="0" max="1000000" step="1" required></label>
    </div>
    <label>Описание<input id="extraDescription" maxlength="300" placeholder="Краткое описание для клиента"></label>
-   <div class="actions"><button class="btn primary" type="submit">Добавить услугу</button><span class="sub" id="extraMessage" aria-live="polite"></span></div>
+   <div class="actions">><button class="btn primary"> type="submit">Добавить услугу</button><span class="sub"> id="extraMessage" aria-live="polite"></span></div>
   </form>
  </div>
- <div class="panel"><div class="panel-head"><h3>Каталог услуг</h3></div><div class="table-wrap" id="extraRows"></div></div>
+ <div class="panel">><div class="panel-head">><h3>Каталог услуг</h3></div><div class="table-wrap"> id="extraRows"></div></div>
 </section>
-<section id="tariffsTab" class="hidden">
- <div class="heading"><div><h1>Тарифы длительной аренды</h1><div class="sub">Автоматические скидки для длительных бронирований. Применяется самое выгодное подходящее правило</div></div><button class="btn" data-action="loadTariffs" data-action-args='[]'>↻ Обновить</button></div>
- <div class="panel form-box">
-  <div class="panel-head"><h3>Добавить правило</h3></div>
+<section id="tariffsTab" class="hidden">>
+ <div class="heading">><div><h1>Тарифы длительной аренды</h1><div class="sub">>Автоматические скидки для длительных бронирований. Применяется самое выгодное подходящее правило</div></div><button class="btn"> data-action="loadTariffs" data-action-args='[]'>↻ Обновить</button></div>
+ <div class="panel form-box">>
+  <div class="panel-head">><h3>Добавить правило</h3></div>
   <form id="tariffForm">
-   <div class="form-grid">
+   <div class="form-grid">>
     <label>От скольких суток<input id="tariffMinDays" type="number" min="2" max="365" step="1" required></label>
     <label>Скидка, %<input id="tariffDiscountPercent" type="number" min="1" max="90" step="1" required></label>
    </div>
-   <div class="actions"><button class="btn primary" type="submit">Добавить тариф</button><span class="sub" id="tariffMessage" aria-live="polite"></span></div>
+   <div class="actions">><button class="btn primary"> type="submit">Добавить тариф</button><span class="sub"> id="tariffMessage" aria-live="polite"></span></div>
   </form>
  </div>
- <div class="panel"><div class="panel-head"><h3>Правила скидок</h3></div><div class="table-wrap" id="tariffRows"></div></div>
- <p class="sub">Скидка за длительность применяется к стоимости аренды до промокода. Дополнительные услуги в скидку не входят.</p>
+ <div class="panel">><div class="panel-head">><h3>Правила скидок</h3></div><div class="table-wrap"> id="tariffRows"></div></div>
+ <p class="sub">>Скидка за длительность применяется к стоимости аренды до промокода. Дополнительные услуги в скидку не входят.</p>
 </section>
-<section id="auditTab" class="hidden">
- <div class="heading"><div><h1>Журнал действий</h1><div class="sub">История изменений сотрудников и ключевых операций в системе</div></div><button class="btn" data-action="loadAudit" data-action-args='[]'>↻ Обновить</button></div>
- <div class="panel">
-  <div class="notice">Журнал не хранит пароли, паспортные данные, телефоны, email клиентов или содержимое документов. Отображаются только технические события и безопасные метаданные.</div>
-  <div class="row" class="admin-inline-9">
-   <label class="field">С даты<input id="auditFrom" type="date"></label>
-   <label class="field">По дату<input id="auditTo" type="date"></label>
-   <label class="field">Роль<select id="auditRole"><option value="">Все роли</option><option value="admin">Администратор</option><option value="manager">Менеджер</option><option value="operator">Оператор</option><option value="mechanic">Механик</option><option value="accountant">Бухгалтер</option><option value="customer">Клиент</option><option value="system">Система</option></select></label>
-   <label class="field">Действие<input id="auditAction" maxlength="100" placeholder="Например, booking.cancel"></label>
-   <label class="field">Тип объекта<input id="auditEntityType" maxlength="100" placeholder="booking, payment…"></label>
-   <label class="field">Поиск<input id="auditSearch" maxlength="120" placeholder="Текст, ID, действие"></label>
-   <button class="btn primary" type="button" data-action="loadAudit" data-action-args='[]'>Применить</button>
-   <button class="btn" type="button" data-action="exportAuditCsv" data-action-args='[]'>Экспорт CSV</button>
+<section id="auditTab" class="hidden">>
+ <div class="heading">><div><h1>Журнал действий</h1><div class="sub">>История изменений сотрудников и ключевых операций в системе</div></div><button class="btn"> data-action="loadAudit" data-action-args='[]'>↻ Обновить</button></div>
+ <div class="panel">>
+  <div class="notice">>Журнал не хранит пароли, паспортные данные, телефоны, email клиентов или содержимое документов. Отображаются только технические события и безопасные метаданные.</div>
+  <div class="row"> class="admin-inline-9">
+   <label class="field">>С даты<input id="auditFrom" type="date"></label>
+   <label class="field">>По дату<input id="auditTo" type="date"></label>
+   <label class="field">>Роль<select id="auditRole"><option value="">Все роли</option><option value="admin">Администратор</option><option value="manager">Менеджер</option><option value="operator">Оператор</option><option value="mechanic">Механик</option><option value="accountant">Бухгалтер</option><option value="customer">Клиент</option><option value="system">Система</option></select></label>
+   <label class="field">>Действие<input id="auditAction" maxlength="100" placeholder="Например, booking.cancel"></label>
+   <label class="field">>Тип объекта<input id="auditEntityType" maxlength="100" placeholder="booking, payment…"></label>
+   <label class="field">>Поиск<input id="auditSearch" maxlength="120" placeholder="Текст, ID, действие"></label>
+   <button class="btn primary"> type="button" data-action="loadAudit" data-action-args='[]'>Применить</button>
+   <button class="btn"> type="button" data-action="exportAuditCsv" data-action-args='[]'>Экспорт CSV</button>
   </div>
-  <div class="sub" id="auditSummary" aria-live="polite"></div>
-  <div class="table-wrap" id="auditRows"></div>
+  <div class="sub"> id="auditSummary" aria-live="polite"></div>
+  <div class="table-wrap"> id="auditRows"></div>
  </div>
 </section>
-<section id="loyaltyTab" class="hidden">
- <div class="heading"><div><h1>Программа лояльности</h1><div class="sub">Настройте начисление и списание баллов. Значение 0 отключает соответствующую функцию</div></div><button class="btn" data-action="loadLoyaltySettings" data-action-args='[]'>↻ Обновить</button></div>
- <div class="panel form-box">
-  <div class="notice">1 бонусный балл равен 1 ₽. Баллы начисляются только после оплаты и завершения аренды. Списание ограничивается процентом от стоимости аренды; дополнительные услуги не входят в базу для лимита.</div>
+<section id="loyaltyTab" class="hidden">>
+ <div class="heading">><div><h1>Программа лояльности</h1><div class="sub">>Настройте начисление и списание баллов. Значение 0 отключает соответствующую функцию</div></div><button class="btn"> data-action="loadLoyaltySettings" data-action-args='[]'>↻ Обновить</button></div>
+ <div class="panel form-box">>
+  <div class="notice">>1 бонусный балл равен 1 ₽. Баллы начисляются только после оплаты и завершения аренды. Списание ограничивается процентом от стоимости аренды; дополнительные услуги не входят в базу для лимита.</div>
   <form id="loyaltySettingsForm">
-   <div class="form-grid">
+   <div class="form-grid">>
     <label>Кэшбэк за завершённую оплаченную аренду, %<input id="loyaltyEarnPercent" type="number" min="0" max="20" step="1" required></label>
     <label>Максимальная доля списания от аренды, %<input id="loyaltyMaxRedeemPercent" type="number" min="0" max="50" step="1" required></label>
    </div>
-   <div class="actions"><button class="btn primary" type="submit">Сохранить настройки</button><span class="sub" id="loyaltySettingsMessage" aria-live="polite"></span></div>
+   <div class="actions">><button class="btn primary"> type="submit">Сохранить настройки</button><span class="sub"> id="loyaltySettingsMessage" aria-live="polite"></span></div>
   </form>
  </div>
 </section>
