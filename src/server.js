@@ -174,12 +174,15 @@ const carSchema=z.object({
  seats:z.number().int().min(1).max(12), imageUrl:z.string().url().max(1000), active:z.boolean().optional().default(true)
 });
 app.get("/api/admin/overview",auth,admin,(req,res)=>{
- const totals=db.prepare(`SELECT COUNT(*) total, SUM(status='confirmed') active, SUM(status='completed') completed, SUM(status='cancelled') cancelled, COALESCE(SUM(CASE WHEN status IN ('confirmed','completed') THEN total_price ELSE 0 END),0) revenue FROM bookings`).get();
+ const totals=db.prepare(`SELECT COUNT(*) total, SUM(status='confirmed') active, SUM(status='completed') completed, SUM(status='cancelled') cancelled, COALESCE(SUM(CASE WHEN status IN ('confirmed','completed') THEN total_price ELSE 0 END),0) bookedRevenue FROM bookings`).get();
+ const paid=db.prepare("SELECT COALESCE(SUM(amount),0) paidRevenue FROM payments WHERE status='paid'").get();
  const customers=db.prepare("SELECT COUNT(*) count FROM users WHERE role='customer'").get().count;
  const cars=db.prepare("SELECT COUNT(*) total,SUM(active=1) active FROM cars").get();
+ const occupied=db.prepare(`SELECT COALESCE(SUM(MAX(0,julianday(MIN(end_date,date('now','+1 day')))-julianday(MAX(start_date,date('now','-29 days'))))),0) bookedDays FROM bookings WHERE status IN ('confirmed','completed') AND start_date<date('now','+1 day') AND end_date>date('now','-29 days')`).get().bookedDays;
+ const fleetSize=Number(cars.active||0),utilization=fleetSize?Math.min(100,Math.round(occupied/(fleetSize*30)*100)):0;
  const recent=db.prepare("SELECT b.id,b.start_date startDate,b.end_date endDate,b.total_price totalPrice,b.status,b.customer_name customerName,c.name carName FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 6").all();
- const monthly=db.prepare(`SELECT strftime('%Y-%m',created_at) month,COUNT(*) bookings,COALESCE(SUM(CASE WHEN status IN ('confirmed','completed') THEN total_price ELSE 0 END),0) revenue FROM bookings WHERE created_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',created_at) ORDER BY month`).all();
- res.json({bookings:totals,customers,cars,recent,monthly});
+ const monthly=db.prepare(`SELECT strftime('%Y-%m',paid_at) month,COUNT(*) bookings,COALESCE(SUM(amount),0) revenue FROM payments WHERE status='paid' AND paid_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',paid_at) ORDER BY month`).all();
+ res.json({bookings:{...totals,...paid},customers,cars,utilization,recent,monthly});
 });
 app.get("/api/admin/cars",auth,admin,(_,res)=>res.json({cars:db.prepare("SELECT * FROM cars ORDER BY id DESC").all().map(c=>({...carOut(c),active:!!c.active}))}));
 app.post("/api/admin/cars",auth,admin,(req,res)=>{
