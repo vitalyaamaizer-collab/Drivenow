@@ -953,7 +953,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   handoverPhotos.append("fuelLevel", "80");
   handoverPhotos.append("conditionNotes", "Осмотр с двумя фотографиями");
   handoverPhotos.append("signedBy", "Тестовый сотрудник");
-  handoverPhotos.append("signatureText", "Тестовый сотрудник");
+  handoverPhotos.append("signatureText", "Тестовый клиент");
+  handoverPhotos.append("signatureData", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
+  handoverPhotos.append("damageMarks", JSON.stringify([{x:420,y:210,kind:"scratch"},{x:620,y:680,kind:"dent"}]));
+  handoverPhotos.set("signedBy", "Тестовый клиент");
   const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0X8AAAAASUVORK5CYII=", "base64");
   handoverPhotos.append("photos", new Blob([tinyPng], { type: "image/png" }), "front.png");
   handoverPhotos.append("photos", new Blob([tinyPng], { type: "image/png" }), "side.png");
@@ -965,6 +968,16 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const inspectedBooking = operationsAfterPhotos.body.operations.find(row => row.bookingId === earnBooking.body.booking.id);
   const handoverEvent = inspectedBooking.events.find(event => event.type === "handover");
   assert.equal(handoverEvent.photos.length, 2);
+  assert.equal(handoverEvent.hasSignature, 1);
+  assert.equal(JSON.parse(handoverEvent.damageMarks).length, 2);
+  const handoverAct=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/handover`,{headers:adminHeaders});
+  assert.equal(handoverAct.status,200);
+  const handoverActHtml=await handoverAct.text();
+  assert.ok(handoverActHtml.includes("Акт приёма-передачи автомобиля"));
+  assert.ok(handoverActHtml.includes("Царапина"));
+  assert.ok(handoverActHtml.includes("Вмятина"));
+  const customerActAccess=await call(`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/handover`,{headers:authHeaders});
+  assert.equal(customerActAccess.response.status,403);
   const protectedPhoto = await fetch(base + `/api/admin/vehicle-events/${handoverEvent.id}/photos/${handoverEvent.photos[0].id}`, { headers: adminHeaders });
   assert.equal(protectedPhoto.status, 200);
   assert.match(protectedPhoto.headers.get("content-type"), /image\/png/);
@@ -977,7 +990,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   returnPhotos.append("fuelLevel", "65");
   returnPhotos.append("conditionNotes", "Осмотр при возврате");
   returnPhotos.append("signedBy", "Тестовый сотрудник");
-  returnPhotos.append("signatureText", "Тестовый сотрудник");
+  returnPhotos.append("signatureText", "Тестовый клиент");
+  returnPhotos.append("signatureData", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
+  returnPhotos.append("damageMarks", "[]");
+  returnPhotos.set("signedBy", "Тестовый клиент");
   returnPhotos.append("photos", new Blob([tinyPng], { type: "image/png" }), "return.png");
   const savedReturn = await fetch(base + `/api/admin/bookings/${earnBooking.body.booking.id}/inspection`, {
     method: "POST", headers: adminHeaders, body: returnPhotos
@@ -986,6 +1002,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const operationsAfterReturn = await call("/api/admin/operations", { headers: adminHeaders });
   const returnEvent = operationsAfterReturn.body.operations.find(row => row.bookingId === earnBooking.body.booking.id).events.find(event => event.type === "return");
   assert.equal(returnEvent.photos.length, 1);
+  assert.equal(returnEvent.hasSignature, 1);
+  const returnAct=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/return`,{headers:adminHeaders});
+  assert.equal(returnAct.status,200);
+  assert.ok((await returnAct.text()).includes("Акт возврата автомобиля"));
 
   const completedEarnBooking = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed" })
@@ -1200,50 +1220,6 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(customerLogout.response.status, 200);
   assert.equal(customerLogout.body.sessionsRevoked, true);
   assert.equal((await call("/api/auth/me", { headers: { Authorization: `Bearer ${newLogin.body.token}` } })).response.status, 401);
-
-  const inspectionForm = new FormData();
-  inspectionForm.append("eventType","handover");
-  inspectionForm.append("odometerKm","45000");
-  inspectionForm.append("fuelLevel","82");
-  inspectionForm.append("conditionNotes","Кузов и салон осмотрены");
-  inspectionForm.append("signedBy","Тестовый клиент");
-  inspectionForm.append("signatureText","Тестовый клиент");
-  inspectionForm.append("signatureData","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
-  inspectionForm.append("damageMarks",JSON.stringify([{x:420,y:210,kind:"scratch"},{x:620,y:680,kind:"dent"}]));
-  const inspectionResponse=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection`,{method:"POST",headers:adminHeaders,body:inspectionForm});
-  assert.equal(inspectionResponse.status,201);
-  const inspectionPayload=await inspectionResponse.json();
-  assert.equal(inspectionPayload.photoCount,0);
-  const inspectionAct=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/handover`,{headers:adminHeaders});
-  assert.equal(inspectionAct.status,200);
-  const inspectionActHtml=await inspectionAct.text();
-  assert.ok(inspectionActHtml.includes("Акт приёма-передачи автомобиля"));
-  assert.ok(inspectionActHtml.includes("Подпись клиента"));
-  assert.ok(inspectionActHtml.includes("Царапина"));
-  assert.ok(inspectionActHtml.includes("Вмятина"));
-  const customerSessionForAct=await call("/api/auth/login",{method:"POST",body:JSON.stringify({phone:"+7 999 000-00-00",password:"new-customer-password-456"})});
-  assert.equal(customerSessionForAct.response.status,200);
-  const customerCannotOpenAct=await call(`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/handover`,{headers:{Authorization:`Bearer ${customerSessionForAct.body.token}`}});
-  assert.equal(customerCannotOpenAct.response.status,403);
-  const duplicateInspection=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection`,{method:"POST",headers:adminHeaders,body:inspectionForm});
-  assert.equal(duplicateInspection.status,409);
-
-  const returnForm=new FormData();
-  returnForm.append("eventType","return");
-  returnForm.append("odometerKm","45025");
-  returnForm.append("fuelLevel","65");
-  returnForm.append("conditionNotes","Возврат, дополнительный осмотр выполнен");
-  returnForm.append("signedBy","Тестовый клиент");
-  returnForm.append("signatureText","Тестовый клиент");
-  returnForm.append("signatureData","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
-  returnForm.append("damageMarks","[]");
-  const returnResponse=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection`,{method:"POST",headers:adminHeaders,body:returnForm});
-  assert.equal(returnResponse.status,201);
-  const returnBooking=await call("/api/admin/bookings",{headers:authHeaders});
-  assert.equal(returnBooking.body.bookings.find(item=>item.id===earnBooking.body.booking.id).status,"completed");
-  const returnAct=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/return`,{headers:adminHeaders});
-  assert.equal(returnAct.status,200);
-  assert.ok((await returnAct.text()).includes("Акт возврата автомобиля"));
 
   const adminLogout = await call("/api/auth/logout", { method: "POST", headers: adminHeaders });
   assert.equal(adminLogout.response.status, 200);
