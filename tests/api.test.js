@@ -5,6 +5,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import net from "node:net";
+import { createServer } from "node:http";
+import crypto from "node:crypto";
 
 async function freePort() {
   const server = net.createServer();
@@ -23,6 +25,22 @@ function dateOffset(days) {
 test("API smoke: registration, auth, availability, booking conflicts and admin access", { timeout: 30000 }, async t => {
   const directory = await mkdtemp(path.join(tmpdir(), "topavto-api-test-"));
   const port = await freePort();
+  const tbankPort = await freePort();
+  const mockPaymentId = "900001";
+  const tbankServer = createServer((req,res)=>{
+    let body="";
+    req.on("data",chunk=>{body+=chunk.toString()});
+    req.on("end",()=>{
+      if(req.url==="/v2/Init"){
+        res.writeHead(200,{"Content-Type":"application/json"});
+        res.end(JSON.stringify({Success:true,PaymentURL:"https://payments.example.test/checkout",PaymentId:mockPaymentId}));
+      }else{
+        res.writeHead(404,{"Content-Type":"application/json"});
+        res.end(JSON.stringify({Success:false}));
+      }
+    });
+  });
+  await new Promise((resolve,reject)=>tbankServer.listen(tbankPort,"127.0.0.1",resolve).once("error",reject));
   const base = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, ["src/server.js"], {
     cwd: process.cwd(),
@@ -34,7 +52,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       PRIVATE_UPLOADS_DIR: path.join(directory, "uploads"),
       JWT_SECRET: "test-only-secret-that-is-longer-than-thirty-two-characters",
       ADMIN_EMAIL: "admin@example.test",
-      ADMIN_PASSWORD: "test-admin-password-123"
+      ADMIN_PASSWORD: "test-admin-password-123",
+      TBANK_TERMINAL_KEY: "test-terminal",
+      TBANK_PASSWORD: "test-password",
+      TBANK_API_URL: `http://127.0.0.1:${tbankPort}`
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
@@ -48,6 +69,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       else server.once("exit", resolve);
       setTimeout(resolve, 1500);
     });
+    await new Promise(resolve=>tbankServer.close(resolve));
     await rm(directory, { recursive: true, force: true });
   });
 
