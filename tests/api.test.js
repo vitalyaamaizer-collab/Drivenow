@@ -859,7 +859,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.deepEqual([...depositCsvBytes.subarray(0, 3)], [0xef, 0xbb, 0xbf], "CSV export includes UTF-8 BOM for spreadsheet compatibility");
   const depositCsv = depositCsvBytes.toString("utf8");
   assert.match(depositCsv, /ID залога/);
-  assert.match(depositCsv, /Залог при выдаче/);
+  assert.match(depositCsv, /Залог возвращён при возврате авто/);
   const summaryCsvResponse = await fetch(base + "/api/admin/finance-export/summary?from=" + dateOffset(-2) + "&to=" + dateOffset(60), {
     headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin }
   });
