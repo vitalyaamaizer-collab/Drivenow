@@ -498,3 +498,20 @@ if (!englishFleetNamesMigration) {
  CREATE INDEX IF NOT EXISTS idx_payment_refunds_payment ON payment_refunds(payment_id,status);
  CREATE INDEX IF NOT EXISTS idx_payment_refunds_status ON payment_refunds(status,created_at DESC);
  `);
+
+ // Paid bookings can be cancelled by customer request, with a separate finance review.
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS booking_cancellation_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id INTEGER NOT NULL REFERENCES bookings(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'requested' CHECK(status IN ('requested','approved','rejected')),
+  reviewed_by INTEGER REFERENCES users(id),
+  review_note TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT
+ );
+ CREATE INDEX IF NOT EXISTS idx_booking_cancellation_requests_status ON booking_cancellation_requests(status,created_at DESC);
+ CREATE UNIQUE INDEX IF NOT EXISTS idx_booking_cancellation_requests_pending ON booking_cancellation_requests(booking_id) WHERE status='requested';
+ `);
