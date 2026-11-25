@@ -120,11 +120,15 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(malformedCspReport.status, 400, "CSP report endpoint must reject malformed payloads");
 
   const call = async (url, options = {}) => {
-    const response = await fetch(base + url, {
-      ...options,
-      headers: { "Content-Type": "application/json", ...(options.headers || {}) }
-    });
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    if (typeof headers.Authorization === "string" && headers.Authorization.startsWith("Bearer drivenow_")) {
+      headers.Cookie = headers.Authorization.slice(7);
+      delete headers.Authorization;
+    }
+    const response = await fetch(base + url, { ...options, headers });
     const body = await response.json().catch(() => ({}));
+    const setCookie = response.headers.get("set-cookie");
+    if (setCookie) body.token = setCookie.split(";")[0]; // test-only cookie handle, not an API token
     return { response, body };
   };
 
@@ -170,7 +174,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const carId = cars.body.cars[0].id;
   const startDate = dateOffset(10);
   const endDate = dateOffset(13);
-  const authHeaders = { Authorization: `Bearer ${customerToken}` };
+  const authHeaders = { Cookie: customerToken };
 
   const forgedPdf = new FormData();
   forgedPdf.append("document", new Blob(["this is not a PDF"], { type: "application/pdf" }), "passport.pdf");
@@ -235,7 +239,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(overview.response.status, 200);
   assert.equal(overview.body.bookings.total, 1);
-  const adminHeaders = { Authorization: `Bearer ${adminLogin.body.token}` };
+  const adminHeaders = { Cookie: adminLogin.body.token };
 
   const promo = await call("/api/admin/promos", {
     method: "POST",
