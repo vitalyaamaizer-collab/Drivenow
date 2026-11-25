@@ -162,3 +162,9 @@ html{width:100%;max-width:100%;overflow-x:hidden;-webkit-text-size-adjust:100%;}
 
 /* CSP-safe image fallbacks */
 .image-fallback-opacity{opacity:0}.image-fallback-hidden{visibility:hidden}
+
+/* Booking calendar */
+#calendarTab .filters-row label{display:grid;gap:6px;min-width:150px;color:var(--muted);font-size:12px}
+#calendarTab .filters-row .field{min-width:150px}
+.pill.pending{background:#fff4df;color:#98620a}
+@media(max-width:650px){#calendarTab .filters-row label,#calendarTab .filters-row .field{width:100%;min-width:0}}
