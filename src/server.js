@@ -647,7 +647,7 @@ app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  const rows=db.prepare("SELECT b.*,c.name car_name,u.email user_email FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC").all();
  res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email,extras:getBookingExtras(b.id)}))});
 });
-app.get("/api/admin/calendar",auth,admin,(req,res)=>{
+app.get("/api/admin/calendar",auth,fleetReadAccess,(req,res)=>{
  const from=String(req.query.from||""),to=String(req.query.to||""),carId=req.query.carId?Number(req.query.carId):null;
  if(!isDateOnly(from)||!isDateOnly(to)||from>=to||diff(from,to)>120|| (carId!==null&&(!Number.isSafeInteger(carId)||carId<1))){
   return res.status(400).json({error:"Укажите корректный период календаря (до 120 дней) и автомобиль"});
