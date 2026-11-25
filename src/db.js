@@ -466,3 +466,9 @@ if (!englishFleetNamesMigration) {
  if (!tokenVersionColumns.some(column => column.name === "token_version")) {
   db.exec("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0");
  }
+
+ // Newly created staff accounts must replace their temporary password before using operations.
+ const mustChangePasswordColumns = db.pragma("table_info(users)");
+ if (!mustChangePasswordColumns.some(column => column.name === "must_change_password")) {
+  db.exec("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK(must_change_password IN (0,1))");
+ }
