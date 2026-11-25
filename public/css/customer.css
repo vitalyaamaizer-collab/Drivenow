@@ -51,3 +51,6 @@ img,video,canvas,svg{max-width:100%}
 
 /* CSP-safe image fallbacks */
 .image-fallback-opacity{opacity:0}.image-fallback-hidden{visibility:hidden}
+
+/* Customer inspection acknowledgement */
+.inspection-acts{margin-top:12px;padding-top:10px;border-top:1px solid #e5e7eb;min-width:0}.inspection-act-card{border:1px solid #e5e7eb;border-radius:12px;padding:12px;margin:9px 0;min-width:0;overflow:hidden}.inspection-act-card h4{margin:0 0 8px;font-size:14px}.customer-signature-pad{display:block;width:100%;max-width:100%;height:130px;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:10px;background:#fff;touch-action:none}.inspection-act-card .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
