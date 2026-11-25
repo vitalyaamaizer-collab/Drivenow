@@ -24,3 +24,27 @@ img,video,canvas,svg{max-width:100%}
 /* TopAvto brand system */
 .top{background:#fff;border-bottom:1px solid #ededed}.brand img{width:184px}.user-pill{background:#b51f3b;color:#fff;border-radius:10px}.chip.active,.btn{background:#b51f3b;border-color:#b51f3b}.btn.light{background:#fff;color:#151515;border-color:#dedede}.nav button.active{color:#b51f3b}.price{color:#b51f3b}.total{background:#f9e9ec}.total strong{color:#b51f3b}.switch button.active{color:#b51f3b}
 @media(max-width:380px){.brand img{width:152px}}
+
+/* CSP-safe extracted component styles */
+.customer-notice{padding:12px 0;border-bottom:1px solid var(--line)}.customer-notice.is-read{opacity:.7}.customer-notice.is-unread{opacity:1}.is-hidden{display:none}
+.customer-style-1{border:0;border-top:1px solid var(--line);margin:20px 0}
+.customer-style-2{display:flex;justify-content:space-between;align-items:center}
+.customer-style-3{margin:0 0 12px}
+.customer-style-4{font-size:13px;color:var(--muted)}
+.customer-style-5{font-size:30px;font-weight:800}
+.customer-style-6{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.customer-style-7{padding:12px 0;border-bottom:1px solid var(--line)}
+.customer-style-8{display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}
+.customer-style-9{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.customer-style-10{cursor:pointer}
+.customer-style-11{display:flex;justify-content:space-between;gap:8px}
+.customer-style-12{margin:6px 0;color:var(--muted);font-size:13px;line-height:1.5}
+.customer-style-13{height:160px;border-radius:14px;overflow:hidden}
+.customer-style-14{display:flex;gap:8px}
+.customer-style-15{padding:10px 12px;background:#f1f5fb;border-radius:10px;margin-top:10px}
+.customer-style-16{display:flex;align-items:flex-start;gap:9px;padding:8px 0;border-bottom:1px solid #e8edf4}
+.customer-style-17{width:auto;margin-top:3px}
+.customer-style-18{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.customer-style-19{margin-top:12px;padding:12px;background:var(--soft,#f4f6fa);border-radius:12px}
+.customer-style-20{display:flex;gap:8px;flex-wrap:wrap}
+.customer-style-21{font:16px Arial;padding:24px}
