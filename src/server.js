@@ -579,6 +579,10 @@ app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
  const car=db.prepare("SELECT id FROM cars WHERE id=?").get(p.data.carId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const endDate=p.data.endDate||p.data.dueDate;
+ if(p.data.blocksBooking){
+  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(p.data.carId,endDate,p.data.dueDate);
+  if(overlap)return res.status(409).json({error:"Период ТО пересекается с подтверждённой бронью"});
+ }
  const r=db.prepare("INSERT INTO vehicle_maintenance(car_id,maintenance_type,description,due_date,end_date,blocks_booking,odometer_km,cost) VALUES(?,?,?,?,?,?,?,?)")
   .run(p.data.carId,p.data.type,p.data.description,p.data.dueDate,endDate,p.data.blocksBooking?1:0,p.data.odometerKm??null,p.data.cost);
  res.status(201).json({id:Number(r.lastInsertRowid)});
