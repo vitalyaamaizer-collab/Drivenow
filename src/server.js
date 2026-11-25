@@ -228,14 +228,14 @@ app.get("/api/admin/audit/export",auth,admin,(req,res)=>{
  const events=db.prepare("SELECT actor_user_id actorUserId,actor_role actorRole,action,entity_type entityType,entity_id entityId,details_json detailsJson,created_at createdAt FROM audit_logs"+where+" ORDER BY id DESC LIMIT 5000").all(...values);
  const cell=value=>{
   let text=String(value??"");
-  if(/^[\\s]*[=+\\-@]/.test(text))text="'"+text;
+  if(/^\s*[=+\-@]/.test(text))text="'"+text;
   return '"'+text.replace(/"/g,'""')+'"';
  };
  const lines=[["Дата","ID сотрудника","Роль","Действие","Тип объекта","ID объекта","Детали"],...events.map(e=>[e.createdAt,e.actorUserId,e.actorRole,e.action,e.entityType,e.entityId,e.detailsJson||"{}"])]
   .map(row=>row.map(cell).join(";"));
  res.setHeader("Content-Type","text/csv; charset=utf-8");
  res.setHeader("Content-Disposition",'attachment; filename="topavto-audit.csv"');
- res.send("\\uFEFF"+lines.join("\\r\\n"));
+ res.send("\uFEFF"+lines.join("\r\n"));
 });
 app.get("/api/admin/staff",auth,admin,(req,res)=>{
  const staff=db.prepare("SELECT id,name,email,phone,staff_role staffRole,is_active isActive,created_at createdAt FROM users WHERE staff_role IS NOT NULL ORDER BY name")
