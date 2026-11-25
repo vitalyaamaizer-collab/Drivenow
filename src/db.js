@@ -173,6 +173,16 @@ CREATE INDEX IF NOT EXISTS idx_vehicle_events_booking ON vehicle_events(booking_
 CREATE INDEX IF NOT EXISTS idx_penalties_booking ON penalties(booking_id);
 `);
 
+// Extend inspection records additively; existing events remain readable and printable.
+const vehicleEventColumns = db.pragma("table_info(vehicle_events)");
+if (!vehicleEventColumns.some(column => column.name === "signature_data")) {
+ db.exec("ALTER TABLE vehicle_events ADD COLUMN signature_data TEXT NOT NULL DEFAULT ''");
+}
+if (!vehicleEventColumns.some(column => column.name === "damage_marks_json")) {
+ db.exec("ALTER TABLE vehicle_events ADD COLUMN damage_marks_json TEXT NOT NULL DEFAULT '[]'");
+}
+
+
 
 // Stage 8 uses the safe additive payment migration defined above.
 

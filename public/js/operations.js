@@ -69,8 +69,33 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(b.classList
 };
 $('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch{}finally{location.href='/operations.html'}};$('calendarLoad').onclick=loadCalendar;
 async function loadCalendar(){try{let d=await api(`/admin/calendar?from=${$('from').value}&to=${$('to').value}`);$('calendarRows').innerHTML=d.items.length?`<div class="ops-js-style-2"><table><thead><tr><th>Авто</th><th>Клиент</th><th>Период</th><th>Статус</th><th>Оплата</th><th>Сумма</th></tr></thead><tbody>${d.items.map(x=>`<tr><td>${esc(x.carName)} (#${x.carId})</td><td>${esc(x.customerName)}<br><small>${esc(x.customerPhone)}</small></td><td>${esc(x.startDate)} — ${esc(x.endDate)}</td><td>${esc(x.status)}</td><td>${esc(x.paymentStatus)}</td><td>${money(x.totalPrice)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">На этот период бронирований нет.</p>'}catch(e){$('calendarRows').textContent=e.message}}
-async function loadOperations(){try{let d=await api('/admin/operations');$('operationRows').innerHTML=d.operations.map(x=>{let types=x.events.map(e=>e.type);return `<article class="item"><h3>#${x.bookingId} · ${esc(x.carName)}</h3><div>${esc(x.customerName)} · ${x.startDate} — ${x.endDate}</div><p><span class="pill">${esc(x.bookingStatus)}</span> ${types.map(esc).join(' / ')||'Осмотры не проведены'}</p>${x.events.map(e=>`<p class="muted">${esc(e.type)}: ${e.km} км · топливо ${e.fuel}% · ${esc(e.notes)}</p>${e.photos?.length?'<div class="inspection-photo-gallery">'+e.photos.map(photo=>'<a href="/api/admin/vehicle-events/'+e.id+'/photos/'+photo.id+'" target="_blank" rel="noopener"><img class="inspection-photo-thumb" src="/api/admin/vehicle-events/'+e.id+'/photos/'+photo.id+'" alt="Фото осмотра"></a>').join('')+'</div>':e.legacyPhoto?'<div class="inspection-photo-gallery"><a href="/api/admin/vehicle-events/'+e.id+'/photos/legacy" target="_blank" rel="noopener"><img class="inspection-photo-thumb" src="/api/admin/vehicle-events/'+e.id+'/photos/legacy" alt="Фото осмотра"></a></div>':''}`).join('')}<div class="actions">${!types.includes('handover')?`<button class="btn primary" data-action="inspect" data-action-event="click" data-action-args='[${x.bookingId},"handover"]'>Оформить выдачу</button>`:''}${types.includes('handover')&&!types.includes('return')?`<button class="btn primary" data-action="inspect" data-action-event="click" data-action-args='[${x.bookingId},"return"]'>Оформить возврат</button>`:''}${['admin','manager','accountant'].includes(currentRole)?`<button class="btn" data-action="addPenalty" data-action-event="click" data-action-args='[${x.bookingId}]'>Добавить начисление</button>`:''}</div></article>`}).join('')||'<p>Нет бронирований.</p>'}catch(e){$('operationRows').textContent=e.message}}
-let inspectionBookingId=null,inspectionEventType=null,inspectionPreviewUrls=[];
+async function loadOperations(){try{let d=await api('/admin/operations');$('operationRows').innerHTML=d.operations.map(x=>{let types=x.events.map(e=>e.type);return `<article class="item"><h3>#${x.bookingId} · ${esc(x.carName)}</h3><div>${esc(x.customerName)} · ${x.startDate} — ${x.endDate}</div><p><span class="pill">${esc(x.bookingStatus)}</span> ${types.map(esc).join(' / ')||'Осмотры не проведены'}</p>${x.events.map(e=>`<div class="inspection-event"><p class="muted">${e.type==='handover'?'Выдача':'Возврат'}: ${e.km} км · топливо ${e.fuel}% · ${esc(e.notes)}</p><p class="muted">Подпись клиента: ${e.hasSignature?'сохранена':'нет'} · отметок повреждений: ${(JSON.parse(e.damageMarks||'[]')).length}</p><a class="btn small" href="/api/admin/bookings/${x.bookingId}/inspection-act/${e.type}" target="_blank" rel="noopener">Открыть акт / PDF</a>${e.photos?.length?'<div class="inspection-photo-gallery">'+e.photos.map(photo=>'<a href="/api/admin/vehicle-events/'+e.id+'/photos/'+photo.id+'" target="_blank" rel="noopener"><img class="inspection-photo-thumb" src="/api/admin/vehicle-events/'+e.id+'/photos/'+photo.id+'" alt="Фото осмотра"></a>').join('')+'</div>':e.legacyPhoto?'<div class="inspection-photo-gallery"><a href="/api/admin/vehicle-events/'+e.id+'/photos/legacy" target="_blank" rel="noopener"><img class="inspection-photo-thumb" src="/api/admin/vehicle-events/'+e.id+'/photos/legacy" alt="Фото осмотра"></a></div>':''}</div>`).join('')}<div class="actions">${!types.includes('handover')?`<button class="btn primary" data-action="inspect" data-action-event="click" data-action-args='[${x.bookingId},"handover"]'>Оформить выдачу</button>`:''}${types.includes('handover')&&!types.includes('return')?`<button class="btn primary" data-action="inspect" data-action-event="click" data-action-args='[${x.bookingId},"return"]'>Оформить возврат</button>`:''}${['admin','manager','accountant'].includes(currentRole)?`<button class="btn" data-action="addPenalty" data-action-event="click" data-action-args='[${x.bookingId}]'>Добавить начисление</button>`:''}</div></article>`}).join('')||'<p>Нет бронирований.</p>'}catch(e){$('operationRows').textContent=e.message}}
+let inspectionBookingId=null,inspectionEventType=null,inspectionPreviewUrls=[],inspectionDamageMarks=[],signatureDrawing=false,signatureHasInk=false;
+const signatureCanvas=$('inspectionSignatureCanvas'),signatureContext=signatureCanvas.getContext('2d');
+function clearSignature(){signatureContext.clearRect(0,0,signatureCanvas.width,signatureCanvas.height);signatureHasInk=false;}
+function signaturePoint(event){const rect=signatureCanvas.getBoundingClientRect();return{x:(event.clientX-rect.left)*signatureCanvas.width/rect.width,y:(event.clientY-rect.top)*signatureCanvas.height/rect.height};}
+signatureCanvas.addEventListener('pointerdown',event=>{event.preventDefault();signatureCanvas.setPointerCapture(event.pointerId);const point=signaturePoint(event);signatureContext.beginPath();signatureContext.moveTo(point.x,point.y);signatureDrawing=true;signatureHasInk=true;});
+signatureCanvas.addEventListener('pointermove',event=>{if(!signatureDrawing)return;const point=signaturePoint(event);signatureContext.lineWidth=4;signatureContext.lineCap='round';signatureContext.lineJoin='round';signatureContext.strokeStyle='#172033';signatureContext.lineTo(point.x,point.y);signatureContext.stroke();});
+for(const eventName of ['pointerup','pointercancel','lostpointercapture'])signatureCanvas.addEventListener(eventName,()=>{signatureDrawing=false;});
+$('clearInspectionSignature').addEventListener('click',clearSignature);
+function renderDamageMarks(){
+ const group=$('damageMarkers'),list=$('damageMarkList');group.replaceChildren();list.replaceChildren();
+ const labels={scratch:'Царапина',dent:'Вмятина',chip:'Скол',crack:'Трещина'};
+ inspectionDamageMarks.forEach((mark,index)=>{
+  const ns='http://www.w3.org/2000/svg',circle=document.createElementNS(ns,'circle'),label=document.createElementNS(ns,'text');
+  circle.setAttribute('cx',String(mark.x*0.3));circle.setAttribute('cy',String(mark.y*0.5));circle.setAttribute('r','11');circle.setAttribute('fill','#b51f3b');circle.setAttribute('stroke','#fff');circle.setAttribute('stroke-width','2');
+  label.setAttribute('x',String(mark.x*0.3));label.setAttribute('y',String(mark.y*0.5+4));label.setAttribute('text-anchor','middle');label.setAttribute('fill','#fff');label.setAttribute('font-size','12');label.setAttribute('font-weight','700');label.textContent=String(index+1);
+  group.append(circle,label);
+  const item=document.createElement('li');item.textContent=labels[mark.kind]+' №'+(index+1);list.append(item);
+ });
+ $('damageMarkCount').textContent='Отметок: '+inspectionDamageMarks.length;
+}
+$('damageMap').addEventListener('click',event=>{
+ if(inspectionDamageMarks.length>=30){$('inspectionError').textContent='Можно добавить не более 30 отметок.';return;}
+ const rect=$('damageMap').getBoundingClientRect(),x=Math.round(Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width))*1000),y=Math.round(Math.max(0,Math.min(1,(event.clientY-rect.top)/rect.height))*1000);
+ inspectionDamageMarks.push({x,y,kind:$('damageKind').value});renderDamageMarks();$('inspectionError').textContent='';
+});
+$('clearDamageMarks').addEventListener('click',()=>{inspectionDamageMarks=[];renderDamageMarks();});
 function clearInspectionPhotoPreview(){inspectionPreviewUrls.forEach(url=>URL.revokeObjectURL(url));inspectionPreviewUrls=[];$('inspectionPhotoPreview').replaceChildren();}
 $('inspectionPhoto').addEventListener('change',()=>{
  clearInspectionPhotoPreview();const files=Array.from($('inspectionPhoto').files||[]),total=files.reduce((sum,file)=>sum+file.size,0);
@@ -78,12 +103,12 @@ $('inspectionPhoto').addEventListener('change',()=>{
  $('inspectionError').textContent='';
  files.forEach(file=>{const url=URL.createObjectURL(file);inspectionPreviewUrls.push(url);const item=document.createElement('div');item.className='inspection-photo-preview-item';const image=document.createElement('img');image.src=url;image.alt=file.name;const caption=document.createElement('span');caption.textContent=file.name;item.append(image,caption);$('inspectionPhotoPreview').append(item);});
 });
-function closeInspection(){ $('inspectionDialog').classList.remove('open');$('inspectionForm').reset();$('inspectionError').textContent='';clearInspectionPhotoPreview();inspectionBookingId=null;inspectionEventType=null; }
+function closeInspection(){ $('inspectionDialog').classList.remove('open');$('inspectionForm').reset();$('inspectionError').textContent='';clearInspectionPhotoPreview();clearSignature();inspectionDamageMarks=[];renderDamageMarks();inspectionBookingId=null;inspectionEventType=null; }
 window.inspect=(id,type)=>{
  inspectionBookingId=id;inspectionEventType=type;
  $('inspectionTitle').textContent=type==='handover'?'Осмотр перед выдачей':'Осмотр при возврате';
  $('inspectionSubtitle').textContent=type==='handover'?'Зафиксируйте состояние автомобиля до передачи клиенту.':'Зафиксируйте состояние автомобиля после возврата клиентом.';
- $('inspectionFuel').value='100';$('inspectionNotes').value='Без замечаний';
+ $('inspectionFuel').value='100';$('inspectionNotes').value='Без замечаний';$('inspectionSigner').value='';$('inspectionSignature').value='';clearSignature();inspectionDamageMarks=[];renderDamageMarks();
  $('inspectionDialog').classList.add('open');$('inspectionKm').focus();
 };
 $('inspectionClose').onclick=closeInspection;
@@ -91,9 +116,10 @@ $('inspectionDialog').addEventListener('click',e=>{if(e.target===$('inspectionDi
 $('inspectionForm').addEventListener('submit',async e=>{
  e.preventDefault();const km=Number($('inspectionKm').value),fuel=Number($('inspectionFuel').value),signer=$('inspectionSigner').value.trim(),signature=$('inspectionSignature').value.trim(),photos=Array.from($('inspectionPhoto').files||[]);
  if(!Number.isSafeInteger(km)||km<0||!Number.isInteger(fuel)||fuel<0||fuel>100){$('inspectionError').textContent='Проверьте пробег и уровень топлива.';return}
- if(signer.length<2||signature!==signer){$('inspectionError').textContent='Повторное ФИО должно полностью совпадать.';return}
+ if(signer.length<2||signature!==signer){$('inspectionError').textContent='Повторное ФИО клиента должно полностью совпадать.';return}
+ if(!signatureHasInk){$('inspectionError').textContent='Попросите клиента поставить подпись пальцем или стилусом.';return}
  if(photos.length>8||photos.reduce((sum,file)=>sum+file.size,0)>32*1024*1024||photos.some(file=>!['image/jpeg','image/png'].includes(file.type)||file.size>8*1024*1024)){$('inspectionError').textContent='Проверьте количество, формат и размер фотографий.';return}
- const form=new FormData();form.append('eventType',inspectionEventType);form.append('odometerKm',String(km));form.append('fuelLevel',String(fuel));form.append('conditionNotes',$('inspectionNotes').value);form.append('signedBy',signer);form.append('signatureText',signature);photos.forEach(photo=>form.append('photos',photo));
+ const form=new FormData();form.append('eventType',inspectionEventType);form.append('odometerKm',String(km));form.append('fuelLevel',String(fuel));form.append('conditionNotes',$('inspectionNotes').value);form.append('signedBy',signer);form.append('signatureText',signature);form.append('signatureData',signatureCanvas.toDataURL('image/png'));form.append('damageMarks',JSON.stringify(inspectionDamageMarks));photos.forEach(photo=>form.append('photos',photo));
  const button=$('inspectionSubmit');button.disabled=true;button.textContent='Сохраняем…';$('inspectionError').textContent='';
  try{await api(`/admin/bookings/${inspectionBookingId}/inspection`,{method:'POST',body:form});closeInspection();await loadOperations();alert('Осмотр сохранён.');}
  catch(error){$('inspectionError').textContent=error.message;}

@@ -786,6 +786,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   handoverForm.append("conditionNotes", "Документы ещё не одобрены");
   handoverForm.append("signedBy", "Тестовый сотрудник");
   handoverForm.append("signatureText", "Тестовый сотрудник");
+  handoverForm.append("signatureData", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
+  handoverForm.append("damageMarks", "[]");
   const blockedHandover = await fetch(base + `/api/admin/bookings/${earnBooking.body.booking.id}/inspection`, {
     method: "POST", headers: adminHeaders, body: handoverForm
   });
@@ -951,7 +953,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   handoverPhotos.append("fuelLevel", "80");
   handoverPhotos.append("conditionNotes", "Осмотр с двумя фотографиями");
   handoverPhotos.append("signedBy", "Тестовый сотрудник");
-  handoverPhotos.append("signatureText", "Тестовый сотрудник");
+  handoverPhotos.append("signatureText", "Тестовый клиент");
+  handoverPhotos.append("signatureData", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
+  handoverPhotos.append("damageMarks", JSON.stringify([{x:420,y:210,kind:"scratch"},{x:620,y:680,kind:"dent"}]));
+  handoverPhotos.set("signedBy", "Тестовый клиент");
   const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0X8AAAAASUVORK5CYII=", "base64");
   handoverPhotos.append("photos", new Blob([tinyPng], { type: "image/png" }), "front.png");
   handoverPhotos.append("photos", new Blob([tinyPng], { type: "image/png" }), "side.png");
@@ -963,6 +968,16 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const inspectedBooking = operationsAfterPhotos.body.operations.find(row => row.bookingId === earnBooking.body.booking.id);
   const handoverEvent = inspectedBooking.events.find(event => event.type === "handover");
   assert.equal(handoverEvent.photos.length, 2);
+  assert.equal(handoverEvent.hasSignature, 1);
+  assert.equal(JSON.parse(handoverEvent.damageMarks).length, 2);
+  const handoverAct=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/handover`,{headers:adminHeaders});
+  assert.equal(handoverAct.status,200);
+  const handoverActHtml=await handoverAct.text();
+  assert.ok(handoverActHtml.includes("Акт приёма-передачи автомобиля"));
+  assert.ok(handoverActHtml.includes("Царапина"));
+  assert.ok(handoverActHtml.includes("Вмятина"));
+  const customerActAccess=await call(`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/handover`,{headers:authHeaders});
+  assert.equal(customerActAccess.response.status,403);
   const protectedPhoto = await fetch(base + `/api/admin/vehicle-events/${handoverEvent.id}/photos/${handoverEvent.photos[0].id}`, { headers: adminHeaders });
   assert.equal(protectedPhoto.status, 200);
   assert.match(protectedPhoto.headers.get("content-type"), /image\/png/);
@@ -975,7 +990,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   returnPhotos.append("fuelLevel", "65");
   returnPhotos.append("conditionNotes", "Осмотр при возврате");
   returnPhotos.append("signedBy", "Тестовый сотрудник");
-  returnPhotos.append("signatureText", "Тестовый сотрудник");
+  returnPhotos.append("signatureText", "Тестовый клиент");
+  returnPhotos.append("signatureData", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
+  returnPhotos.append("damageMarks", "[]");
+  returnPhotos.set("signedBy", "Тестовый клиент");
   returnPhotos.append("photos", new Blob([tinyPng], { type: "image/png" }), "return.png");
   const savedReturn = await fetch(base + `/api/admin/bookings/${earnBooking.body.booking.id}/inspection`, {
     method: "POST", headers: adminHeaders, body: returnPhotos
@@ -984,6 +1002,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const operationsAfterReturn = await call("/api/admin/operations", { headers: adminHeaders });
   const returnEvent = operationsAfterReturn.body.operations.find(row => row.bookingId === earnBooking.body.booking.id).events.find(event => event.type === "return");
   assert.equal(returnEvent.photos.length, 1);
+  assert.equal(returnEvent.hasSignature, 1);
+  const returnAct=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/return`,{headers:adminHeaders});
+  assert.equal(returnAct.status,200);
+  assert.ok((await returnAct.text()).includes("Акт возврата автомобиля"));
 
   const completedEarnBooking = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed" })
@@ -1219,6 +1241,12 @@ test("TopAvto pages load JavaScript from external same-origin files", async () =
     const jsPath = new URL(`../public/js/${script}`, import.meta.url);
     const js = await readFile(jsPath, "utf8");
     assert.ok(js.trim().length > 0, `${script} should not be empty`);
+    if (page === "operations.html") {
+      assert.ok(html.includes('id="inspectionSignatureCanvas"'), "operations must capture a drawn customer signature");
+      assert.ok(html.includes('id="damageMap"'), "operations must include a vehicle damage map");
+      assert.ok(js.includes("signatureData") && js.includes("damageMarks"), "operations must submit signature and damage marks");
+      assert.ok(js.includes("inspection-act"), "operations must provide printable inspection acts");
+    }
     if (page === "admin.html") {
       assert.ok(html.includes('id="customerDetail"'), "admin must include the customer CRM detail workspace");
       assert.ok(html.includes('id="customerSegment"'), "admin must expose customer segmentation");
