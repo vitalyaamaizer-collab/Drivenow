@@ -18,7 +18,25 @@ import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } fr
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
 const app=express(), PORT=Number(process.env.PORT||3000), here=path.dirname(fileURLToPath(import.meta.url));
-app.use(helmet({contentSecurityPolicy:false}));
+app.use(helmet({
+ contentSecurityPolicy:{
+  reportOnly:true,
+  directives:{
+   defaultSrc:["'self'"],
+   baseUri:["'self'"],
+   connectSrc:["'self'","https:"],
+   fontSrc:["'self'","data:","https:"],
+   formAction:["'self'"],
+   frameAncestors:["'none'"],
+   imgSrc:["'self'","data:","blob:","https:"],
+   objectSrc:["'none'"],
+   scriptSrc:["'self'"],
+   styleSrc:["'self'","'unsafe-inline'"],
+   workerSrc:["'self'","blob:"],
+   upgradeInsecureRequests:null
+  }
+ }
+}));
 app.use(cors({origin:process.env.CORS_ORIGIN?.split(",")||true}));
 app.use(express.json({limit:"30kb",verify:(req,res,buf)=>{req.rawBody=Buffer.from(buf);}}));
 app.use("/api",(req,res,next)=>{
