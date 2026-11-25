@@ -8,7 +8,7 @@ function showApp(user){me=user;$('loginView').classList.add('hidden');$('app').c
 async function boot(){try{const d=await api('/admin/session');if(d.user.role!=='admin')throw Error('Эта учётная запись не является администратором');showApp(d.user);await loadOverview()}catch(e){$('loginView').classList.remove('hidden');$('app').classList.add('hidden');$('loginError').textContent=e.message}}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value,remember:$('remember').checked})});if(d.user.role!=='admin')throw Error('Недостаточно прав: требуется роль admin');showApp(d.user);await loadOverview()}catch(err){$('loginError').textContent=err.message}});
 $('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}finally{location.reload()}};
-function activate(tab){document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['overview','calendar','bookings','cars','customers','documents','staff','promos','extras','tariffs','audit','loyalty'].forEach(t=>$(t+'Tab').classList.toggle('hidden',t!==tab));$('pageTitle').textContent=({overview:'Обзор',calendar:'Календарь автопарка',bookings:'Бронирования',cars:'Автопарк',customers:'Клиенты',documents:'Документы',staff:'Сотрудники',promos:'Промокоды',extras:'Дополнительные услуги',tariffs:'Тарифы',audit:'Журнал действий',loyalty:'Лояльность'})[tab];({overview:loadOverview,calendar:loadFleetCalendar,bookings:loadBookings,cars:loadCars,customers:loadCustomers,documents:loadDocuments,staff:loadStaff,promos:loadPromos,extras:loadExtras,tariffs:loadTariffs,audit:loadAudit,loyalty:loadLoyaltySettings})[tab]()}
+function activate(tab){document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['overview','finance','calendar','bookings','cars','customers','documents','staff','promos','extras','tariffs','audit','loyalty'].forEach(t=>$(t+'Tab').classList.toggle('hidden',t!==tab));$('pageTitle').textContent=({overview:'Обзор',finance:'Финансы',calendar:'Календарь автопарка',bookings:'Бронирования',cars:'Автопарк',customers:'Клиенты',documents:'Документы',staff:'Сотрудники',promos:'Промокоды',extras:'Дополнительные услуги',tariffs:'Тарифы',audit:'Журнал действий',loyalty:'Лояльность'})[tab];({overview:loadOverview,finance:loadFinance,calendar:loadFleetCalendar,bookings:loadBookings,cars:loadCars,customers:loadCustomers,documents:loadDocuments,staff:loadStaff,promos:loadPromos,extras:loadExtras,tariffs:loadTariffs,audit:loadAudit,loyalty:loadLoyaltySettings})[tab]()}
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>activate(b.dataset.tab));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>activate(b.dataset.go));
 function table(headers,rows){return rows.length?`<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`:'<div class="empty">Пока нет данных</div>'}
 async function loadOverview(){try{const d=await api('/admin/overview'),b=d.bookings;$('metrics').innerHTML=[['Бронирования',b.total||0,`${b.active||0} активных`],['Оплачено',money(b.paidRevenue),'Фактически полученные платежи'],['Потенциальная выручка',money(b.bookedRevenue),'Подтверждённые и завершённые аренды'],['Загрузка автопарка',(d.utilization||0)+'%','Занятость за последние 30 дней'],['Клиенты',d.customers,'Зарегистрировано'],['Автомобили',d.cars.active||0,`из ${d.cars.total} в базе`]].map(x=>`<div class="metric"><div class="metric-label">${x[0]}</div><div class="metric-value">${x[1]}</div><div class="metric-note">${x[2]}</div></div>`).join('');const max=Math.max(1,...d.monthly.map(x=>x.revenue));$('chart').innerHTML=d.monthly.length?d.monthly.map(x=>`<div class="bar-col"><div class="bar-track" title="${money(x.revenue)}"><div class="bar bar-height-${Math.min(100,Math.max(2,Math.round(x.revenue/max*100)))}"></div></div><div class="bar-label">${esc(x.month.slice(5))}/${esc(x.month.slice(2,4))}</div></div>`).join(''):'<div class="empty">Нет данных за выбранный период</div>';$('recent').innerHTML=table(['№','Автомобиль','Клиент','Даты','Сумма','Статус'],d.recent.map(x=>`<tr><td>#${x.id}</td><td>${esc(x.carName)}</td><td>${esc(x.customerName)}</td><td>${date(x.startDate)} — ${date(x.endDate)}</td><td>${money(x.totalPrice)}</td><td>${status(x.status)}</td></tr>`))}catch(e){alert(e.message)}}
@@ -208,4 +208,80 @@ window.closeCustomerDetails=()=>{$('customerDetail').classList.add('hidden');doc
 $('customerOfferForm').addEventListener('submit',async e=>{e.preventDefault();const id=$('customerOfferId').value;$('customerOfferResult').textContent='Отправляем…';try{await api('/admin/customers/'+id+'/offer',{method:'POST',body:JSON.stringify({title:$('customerOfferTitle').value.trim(),message:$('customerOfferMessage').value.trim()})});$('customerOfferForm').reset();$('customerOfferId').value=id;$('customerOfferResult').textContent='Предложение отправлено в кабинет клиента'}catch(err){$('customerOfferResult').textContent=err.message}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('customerDetail').classList.contains('hidden'))window.closeCustomerDetails()});
 let searchTimer;$('customerSearch').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(loadCustomers,250)};$('customerSegment').onchange=loadCustomers;
+
+function financeDateRange(){
+ const now=new Date(),iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+ if(!$('financeFrom').value){const first=new Date(now.getFullYear(),now.getMonth(),1);$('financeFrom').value=iso(first)}
+ if(!$('financeTo').value)$('financeTo').value=iso(now);
+ return {from:$('financeFrom').value,to:$('financeTo').value};
+}
+const financeStatus=s=>({pending:'Ожидает оплаты',paid:'Оплачено',failed:'Ошибка',refunded:'Возвращено',requested:'Запрошен',approved:'Согласован',rejected:'Отклонён',processed:'Выполнен',awaiting:'Ожидает внесения',held:'На удержании',returned:'Возвращён',retained:'Удержан',unpaid:'Не оплачен',waived:'Списан'}[s]||s);
+async function loadFinance(){
+ try{
+  const range=financeDateRange(),query=new URLSearchParams(range).toString();
+  const [summary,payments,refunds,penalties,expenses,profitability,deposits,bookingData,carData]=await Promise.all([
+   api('/admin/finance-summary?'+query),api('/admin/payments'),api('/admin/refunds'),api('/admin/penalties'),
+   api('/admin/expenses?'+query),api('/admin/fleet-profitability?'+query),api('/admin/deposits'),
+   api('/admin/bookings'),api('/admin/cars')
+  ]);
+  const x=summary,dep=x.deposits||{};
+  $('financeMetrics').innerHTML=[
+   ['Платежи',money(x.payments),'Поступления по аренде и услугам'],
+   ['Возвраты',money(x.refunds),'Фактически проведённые'],
+   ['Чистые поступления',money(x.netRevenue),'С учётом оплаченных начислений'],
+   ['Расходы',money(x.totalExpenses),'ТО и прочие расходы'],
+   ['Операционный результат',money(x.operatingResult),'Поступления минус расходы'],
+   ['Залоги на удержании',money(dep.held),'Отдельно от выручки']
+  ].map(v=>'<div class="metric"><div class="metric-label">'+v[0]+'</div><div class="metric-value">'+v[1]+'</div><div class="metric-note">'+v[2]+'</div></div>').join('');
+  $('financePayments').innerHTML=table(['№ платежа','Бронь','Клиент','Автомобиль','Провайдер','Сумма','Возвращено','Статус','Действие'],(payments.payments||[]).map(p=>'<tr><td>#'+p.id+'</td><td>#'+p.bookingId+'</td><td>'+esc(p.customerName)+'</td><td>'+esc(p.carName)+'</td><td>'+esc(p.provider)+'</td><td>'+money(p.amount)+'</td><td>'+money(p.refundedAmount)+'</td><td>'+financeStatus(p.status)+'</td><td>'+(p.refundableAmount>0&&p.status==='paid'?'<button class="btn small" data-action="requestPaymentRefund" data-action-event="click" data-action-args="['+p.id+']">Запросить возврат</button>':'—')+'</td></tr>'));
+  $('financeRefunds').innerHTML=table(['№','Платёж','Бронь','Клиент','Сумма','Причина','Статус','Действия'],(refunds.refunds||[]).map(r=>{
+   const actions=r.status==='requested'?'<button class="btn small" data-action="reviewRefund" data-action-event="click" data-action-args="['+r.id+',\'approved\']">Согласовать</button> <button class="btn small danger" data-action="reviewRefund" data-action-event="click" data-action-args="['+r.id+',\'rejected\']">Отклонить</button>':r.status==='approved'?'<button class="btn small primary" data-action="reviewRefund" data-action-event="click" data-action-args="['+r.id+',\'processed\']">Зафиксировать возврат</button>':'—';
+   return '<tr><td>#'+r.id+'</td><td>#'+r.paymentId+'</td><td>#'+r.bookingId+'</td><td>'+esc(r.customerName)+'</td><td>'+money(r.amount)+'</td><td>'+esc(r.reason)+'</td><td>'+financeStatus(r.status)+'</td><td>'+actions+'</td></tr>';
+  }));
+  const depositOptions=(bookingData.bookings||[]).filter(b=>b.status==='confirmed'&&b.reviewStatus==='approved');
+  $('depositBooking').innerHTML='<option value="">Выберите бронь</option>'+depositOptions.map(b=>'<option value="'+b.id+'">#'+b.id+' · '+esc(b.customerName)+' · '+esc(b.carName)+'</option>').join('');
+  $('financeDeposits').innerHTML=table(['№ залога','Бронь','Клиент','Автомобиль','Период','Сумма','Статус','Действие'],(deposits.deposits||[]).map(d=>{
+   let action='—';
+   if(d.status==='awaiting')action='<button class="btn small primary" data-action="updateDepositStatus" data-action-event="click" data-action-args="['+d.id+',\'held\']">Отметить полученным</button>';
+   if(d.status==='held')action='<button class="btn small" data-action="updateDepositStatus" data-action-event="click" data-action-args="['+d.id+',\'returned\']">Вернуть</button> <button class="btn small danger" data-action="updateDepositStatus" data-action-event="click" data-action-args="['+d.id+',\'retained\']">Удержать</button>';
+   return '<tr><td>#'+d.id+'</td><td>#'+d.bookingId+'</td><td>'+esc(d.customerName)+'</td><td>'+esc(d.carName)+'</td><td>'+date(d.startDate)+' — '+date(d.endDate)+'</td><td>'+money(d.amount)+'</td><td>'+financeStatus(d.status)+'</td><td>'+action+'</td></tr>';
+  }));
+  $('financePenalties').innerHTML=table(['№','Бронь','Клиент','Автомобиль','Причина','Сумма','Статус','Изменить'],(penalties.penalties||[]).map(p=>'<tr><td>#'+p.id+'</td><td>#'+p.booking_id+'</td><td>'+esc(p.customerName)+'</td><td>'+esc(p.carName)+'</td><td>'+esc(p.reason)+'</td><td>'+money(p.amount)+'</td><td>'+financeStatus(p.status)+'</td><td><select class="field" data-action="setPenaltyStatus" data-action-event="change" data-action-args="['+p.id+']" data-action-value="value"><option value="unpaid" '+(p.status==='unpaid'?'selected':'')+'>Не оплачен</option><option value="paid" '+(p.status==='paid'?'selected':'')+'>Оплачен</option><option value="waived" '+(p.status==='waived'?'selected':'')+'>Списан</option></select></td></tr>'));
+  const category={fuel:'Топливо',insurance:'Страхование',wash:'Мойка',tax:'Налог',parking:'Парковка',fine:'Штраф',other:'Другое'};
+  $('financeExpenses').innerHTML=table(['Дата','Автомобиль','Категория','Описание','Сумма'],(expenses.expenses||[]).map(e=>'<tr><td>'+date(e.expenseDate)+'</td><td>'+esc(e.carName)+'</td><td>'+category[e.category]+'</td><td>'+esc(e.description)+'</td><td>'+money(e.amount)+'</td></tr>'));
+  $('financeExpenseCar').innerHTML='<option value="">Выберите автомобиль</option>'+(carData.cars||[]).map(car=>'<option value="'+car.id+'">'+esc(car.name)+'</option>').join('');
+  $('financeProfitability').innerHTML=table(['Автомобиль','Оплаченная выручка','ТО','Прочие расходы','Всего расходов','Результат'],(profitability.items||[]).map(v=>'<tr><td>'+esc(v.carName)+'</td><td>'+money(v.paidRevenue)+'</td><td>'+money(v.maintenanceExpenses)+'</td><td>'+money(v.otherExpenses)+'</td><td>'+money(v.totalExpenses)+'</td><td><b>'+money(v.netProfit)+'</b></td></tr>'));
+ }catch(e){alert(e.message)}
+}
+window.requestPaymentRefund=async id=>{
+ const amount=Number(prompt('Сумма возврата, ₽:'));if(!Number.isInteger(amount)||amount<=0)return;
+ const reason=prompt('Причина возврата:');if(!reason||reason.trim().length<3)return alert('Укажите причину не короче 3 символов');
+ try{await api('/admin/payments/'+id+'/refunds',{method:'POST',body:JSON.stringify({amount,reason:reason.trim()})});alert('Запрос создан. Деньги не возвращаются автоматически — сначала требуется согласование и проведение у провайдера.');await loadFinance()}catch(e){alert(e.message)}
+};
+window.reviewRefund=async(id,status)=>{
+ let providerRefundId;
+ if(status==='processed'){providerRefundId=prompt('Введите ID фактически выполненной операции возврата у платёжного провайдера:');if(!providerRefundId)return}
+ if(!confirm(({approved:'Согласовать возврат?',rejected:'Отклонить запрос возврата?',processed:'Подтвердить, что возврат уже выполнен у провайдера?'}[status])))return;
+ try{await api('/admin/refunds/'+id+'/status',{method:'PATCH',body:JSON.stringify({status,...(providerRefundId?{providerRefundId}:{})})});await loadFinance()}catch(e){alert(e.message)}
+};
+window.updateDepositStatus=async(id,status)=>{
+ const note=['returned','retained'].includes(status)?prompt(status==='returned'?'Комментарий о возврате залога:':'Причина удержания залога:'):undefined;
+ if(['returned','retained'].includes(status)&&(!note||note.trim().length<3))return alert('Добавьте комментарий не короче 3 символов');
+ if(!confirm(({held:'Подтвердить фактическое получение залога?',returned:'Подтвердить фактический возврат залога?',retained:'Подтвердить удержание залога?'}[status])))return;
+ try{await api('/admin/deposits/'+id+'/status',{method:'PATCH',body:JSON.stringify({status,...(note?{note:note.trim()}:{})})});await loadFinance()}catch(e){alert(e.message)}
+};
+window.setPenaltyStatus=async(id,status)=>{
+ try{await api('/admin/penalties/'+id+'/status',{method:'PATCH',body:JSON.stringify({status})});await loadFinance()}catch(e){alert(e.message);await loadFinance()}
+};
+$('depositForm').addEventListener('submit',async e=>{
+ e.preventDefault();$('depositMessage').textContent='';
+ try{await api('/admin/bookings/'+$('depositBooking').value+'/deposit',{method:'POST',body:JSON.stringify({amount:Number($('depositAmount').value),note:$('depositNote').value.trim()})});$('depositForm').reset();$('depositMessage').textContent='Залог добавлен со статусом «Ожидает внесения»';await loadFinance()}catch(err){$('depositMessage').textContent=err.message}
+});
+$('financeExpenseForm').addEventListener('submit',async e=>{
+ e.preventDefault();$('financeExpenseMessage').textContent='';
+ const payload={carId:Number($('financeExpenseCar').value),category:$('financeExpenseCategory').value,expenseDate:$('financeExpenseDate').value,amount:Number($('financeExpenseAmount').value),description:$('financeExpenseDescription').value.trim()};
+ try{await api('/admin/expenses',{method:'POST',body:JSON.stringify(payload)});$('financeExpenseForm').reset();$('financeExpenseDate').value=new Date().toISOString().slice(0,10);$('financeExpenseMessage').textContent='Расход добавлен';await loadFinance()}catch(err){$('financeExpenseMessage').textContent=err.message}
+});
+
+$('financeFrom')?.addEventListener('change',loadFinance);$('financeTo')?.addEventListener('change',loadFinance);
 boot();
