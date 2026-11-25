@@ -210,7 +210,7 @@ window.reviewDocument=async(id,statusValue)=>{const note=statusValue==='rejected
 $('documentStatus').onchange=renderDocuments;
 async function downloadBackup(){
  try{
-  const response=await fetch('/api/admin/backup',{headers:{Authorization:'Bearer '+token}});
+  const response=await fetch('/api/admin/backup',{headers:{Authorization:'Bearer '+token,'X-TopAvto-Portal':'staff'}});
   if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'Не удалось создать резервную копию')}
   const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download='topavto-backup-'+new Date().toISOString().slice(0,10)+'.tar.gz';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
@@ -246,7 +246,7 @@ async function loadAudit(){
 }
 window.exportAuditCsv=async()=>{
  try{
-  const response=await fetch(API+'/admin/audit/export?'+auditParams().toString(),{headers:{Authorization:'Bearer '+token}});
+  const response=await fetch(API+'/admin/audit/export?'+auditParams().toString(),{headers:{Authorization:'Bearer '+token,'X-TopAvto-Portal':'staff'}});
   if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||'Не удалось экспортировать журнал')}
   const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download='topavto-audit-'+new Date().toISOString().slice(0,10)+'.csv';
