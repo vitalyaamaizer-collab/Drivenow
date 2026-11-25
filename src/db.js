@@ -290,3 +290,36 @@ if (!englishFleetNamesMigration) {
  if (!userColumns.some(column => column.name === "staff_role")) {
   db.exec("ALTER TABLE users ADD COLUMN staff_role TEXT CHECK(staff_role IS NULL OR staff_role IN ('manager','operator','mechanic','accountant'))");
  }
+
+ 
+ // Promo campaigns and one-time booking redemptions.
+ const bookingColumns = db.pragma("table_info(bookings)");
+ if (!bookingColumns.some(column => column.name === "discount_amount")) {
+  db.exec("ALTER TABLE bookings ADD COLUMN discount_amount INTEGER NOT NULL DEFAULT 0");
+ }
+ if (!bookingColumns.some(column => column.name === "promo_code")) {
+  db.exec("ALTER TABLE bookings ADD COLUMN promo_code TEXT");
+ }
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS promo_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  discount_type TEXT NOT NULL CHECK(discount_type IN ('percent','fixed')),
+  discount_value INTEGER NOT NULL CHECK(discount_value>0),
+  max_uses INTEGER,
+  used_count INTEGER NOT NULL DEFAULT 0,
+  starts_at TEXT,
+  ends_at TEXT,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE TABLE IF NOT EXISTS promo_redemptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  promo_code_id INTEGER NOT NULL REFERENCES promo_codes(id),
+  booking_id INTEGER NOT NULL UNIQUE REFERENCES bookings(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  discount_amount INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_promo_redemptions_code ON promo_redemptions(promo_code_id);
+ `);
