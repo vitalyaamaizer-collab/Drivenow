@@ -58,13 +58,13 @@ window.rejectBooking=async id=>{const reason=prompt('Укажите обязат
 window.showBookingHistory=async id=>{try{const d=await api('/admin/bookings/'+id+'/history');const labels={pending_review:'Ожидает проверки',pending:'Ожидает проверки',confirmed:'Подтверждено',completed:'Завершено',cancelled:'Отменено',rejected:'Отказано'};const lines=(d.history||[]).map(x=>new Date(x.createdAt.replace(' ','T')+'Z').toLocaleString('ru-RU')+' — '+(labels[x.toStatus]||x.toStatus)+' · '+(x.actorName||x.actorRole)+'\\n'+(x.reason||'')).join('\\n\\n');alert('История заявки №'+id+'\\n\\n'+(lines||'История пока пуста'))}catch(e){alert(e.message)}};
 $('bookingSearch').oninput=renderBookings;$('bookingStatus').onchange=renderBookings;
 async function loadCars(){try{cars=(await api('/admin/cars')).cars;renderCars()}catch(e){alert(e.message)}}
-function renderCars(){const q=$('carSearch').value.toLowerCase();$('carsTable').innerHTML=table(['Автомобиль','Класс','Цена / день','Трансмиссия','Статус','Действия'],cars.filter(c=>(c.name+' '+c.class).toLowerCase().includes(q)).map(c=>`<tr><td><div class="carname"><img src="${esc(c.imageUrl)}" data-image-fallback="visibility"><div><b>${esc(c.name)}</b><br><span class="sub">${c.year} · ${c.seats} мест</span></div></div></td><td>${esc(c.class)}</td><td>${money(c.pricePerDay)}</td><td>${esc(c.transmission)}</td><td>${c.active?'<span class="pill confirmed">Активен</span>':'<span class="pill">Скрыт</span>'}</td><td><div class="actions"><button class="btn small" data-action="editCar" data-action-event="click" data-action-args='[${c.id}]'>Изменить</button><button class="btn small danger" data-action="deleteCar" data-action-event="click" data-action-args='[${c.id}]'>Удалить</button></div></td></tr>`))}
+function renderCars(){const q=$('carSearch').value.toLowerCase();$('carsTable').innerHTML=table(['Автомобиль','Класс','1–6 дней / сутки','7–13 дней / сутки','От 14 дней / сутки','Трансмиссия','Статус','Действия'],cars.filter(c=>(c.name+' '+c.class).toLowerCase().includes(q)).map(c=>`<tr><td><div class="carname"><img src="${esc(c.imageUrl)}" data-image-fallback="visibility"><div><b>${esc(c.name)}</b><br><span class="sub">${c.year} · ${c.seats} мест</span></div></div></td><td>${esc(c.class)}</td><td>${money(c.pricePerDay)}</td><td>${c.price7To13?money(c.price7To13):'—'}</td><td>${c.price14Plus?money(c.price14Plus):'—'}</td><td>${esc(c.transmission)}</td><td>${c.active?'<span class="pill confirmed">Активен</span>':'<span class="pill">Скрыт</span>'}</td><td><div class="actions"><button class="btn small" data-action="editCar" data-action-event="click" data-action-args='[${c.id}]'>Изменить</button><button class="btn small danger" data-action="deleteCar" data-action-event="click" data-action-args='[${c.id}]'>Удалить</button></div></td></tr>`))}
 $('carSearch').oninput=renderCars;
 function resetCarForm(){ $('carForm').reset();$('carId').value='';$('carYear').value=new Date().getFullYear();$('carSeats').value=5;$('carTransmission').value='Автомат';$('carActive').checked=true;$('carFormTitle').textContent='Новый автомобиль';$('carError').textContent='';}
 function openCarForm(){ $('carFormBox').classList.add('open');$('carFormBox').scrollIntoView({behavior:'smooth',block:'start'}) }
 $('addCar').onclick=()=>{resetCarForm();openCarForm()};$('closeCarForm').onclick=$('cancelCar').onclick=()=> $('carFormBox').classList.remove('open');
-window.editCar=id=>{const c=cars.find(x=>x.id===id);if(!c)return;resetCarForm();$('carId').value=c.id;$('carName').value=c.name;$('carYear').value=c.year;$('carClass').value=c.class;$('carPrice').value=c.pricePerDay;$('carTransmission').value=c.transmission;$('carFuel').value=c.fuel;$('carSeats').value=c.seats;$('carImage').value=c.imageUrl;$('carActive').checked=c.active;$('carFormTitle').textContent='Редактировать автомобиль';openCarForm()};
-$('carForm').onsubmit=async e=>{e.preventDefault();const id=$('carId').value,payload={name:$('carName').value,year:+$('carYear').value,class:$('carClass').value,pricePerDay:+$('carPrice').value,transmission:$('carTransmission').value,fuel:$('carFuel').value,seats:+$('carSeats').value,imageUrl:$('carImage').value,active:$('carActive').checked};try{await api(id?`/admin/cars/${id}`:'/admin/cars',{method:id?'PUT':'POST',body:JSON.stringify(payload)});$('carFormBox').classList.remove('open');await loadCars()}catch(e){$('carError').textContent=e.message}};
+window.editCar=id=>{const c=cars.find(x=>x.id===id);if(!c)return;resetCarForm();$('carId').value=c.id;$('carName').value=c.name;$('carYear').value=c.year;$('carClass').value=c.class;$('carPrice').value=c.pricePerDay;$('carPrice7To13').value=c.price7To13||'';$('carPrice14Plus').value=c.price14Plus||'';$('carTransmission').value=c.transmission;$('carFuel').value=c.fuel;$('carSeats').value=c.seats;$('carImage').value=c.imageUrl;$('carActive').checked=c.active;$('carFormTitle').textContent='Редактировать автомобиль';openCarForm()};
+$('carForm').onsubmit=async e=>{e.preventDefault();const id=$('carId').value,payload={name:$('carName').value,year:+$('carYear').value,class:$('carClass').value,pricePerDay:+$('carPrice').value,price7To13:$('carPrice7To13').value?Number($('carPrice7To13').value):null,price14Plus:$('carPrice14Plus').value?Number($('carPrice14Plus').value):null,transmission:$('carTransmission').value,fuel:$('carFuel').value,seats:+$('carSeats').value,imageUrl:$('carImage').value,active:$('carActive').checked};try{await api(id?`/admin/cars/${id}`:'/admin/cars',{method:id?'PUT':'POST',body:JSON.stringify(payload)});$('carFormBox').classList.remove('open');await loadCars()}catch(e){$('carError').textContent=e.message}};
 window.deleteCar=async id=>{if(!confirm('Удалить автомобиль? Если у него есть активные брони, удаление будет запрещено.'))return;try{await api(`/admin/cars/${id}`,{method:'DELETE'});await loadCars()}catch(e){alert(e.message)}};
 async function loadDocuments(){
  try{
@@ -129,22 +129,7 @@ window.exportAuditCsv=async()=>{
   document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
  }catch(e){alert(e.message)}
 };
-async function loadTariffs(){
- try{
-  const d=await api('/admin/tariffs');
-  $('tariffRows').innerHTML=table(['Минимальный срок','Скидка','Статус'],(d.rules||[]).map(x=>`<tr><td>От ${x.minDays} суток</td><td><b>${x.discountPercent}%</b></td><td><label class="admin-js-style-2"><input type="checkbox" ${x.active?'checked':''} data-action="setTariffActive" data-action-event="change" data-action-args='[${x.id}]' data-action-value="checked"> ${x.active?'Активно':'Отключено'}</label></td></tr>`));
- }catch(e){$('tariffRows').textContent=e.message}
-}
-window.setTariffActive=async(id,active)=>{
- try{await api('/admin/tariffs/'+id,{method:'PATCH',body:JSON.stringify({active})});await loadTariffs()}
- catch(e){alert(e.message);await loadTariffs()}
-};
-$('tariffForm').onsubmit=async e=>{
- e.preventDefault();$('tariffMessage').textContent='';
- const payload={minDays:Number($('tariffMinDays').value),discountPercent:Number($('tariffDiscountPercent').value),active:true};
- try{await api('/admin/tariffs',{method:'POST',body:JSON.stringify(payload)});$('tariffForm').reset();$('tariffMessage').textContent='Тариф добавлен';await loadTariffs()}
- catch(err){$('tariffMessage').textContent=err.message}
-};
+async function loadTariffs(){const rows=$('tariffRows');if(rows)rows.innerHTML='<div class="notice">Цены на длительную аренду задаются в карточке каждого автомобиля. Процентные правила больше не применяются.</div>';}
 async function loadExtras(){
  try{
   const d=await api('/admin/extras');

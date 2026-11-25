@@ -70,6 +70,11 @@ CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,created_at);
 `);
 
+// Fixed long-rental daily prices are configured per vehicle. Existing bookings keep their stored totals.
+const rentalPriceColumns = new Set(db.prepare("PRAGMA table_info(cars)").all().map(column => column.name));
+if (!rentalPriceColumns.has("price_7_13")) db.exec("ALTER TABLE cars ADD COLUMN price_7_13 INTEGER CHECK(price_7_13 IS NULL OR price_7_13>0)");
+if (!rentalPriceColumns.has("price_14_plus")) db.exec("ALTER TABLE cars ADD COLUMN price_14_plus INTEGER CHECK(price_14_plus IS NULL OR price_14_plus>0)");
+
 // Phone/password authentication migration; user IDs and booking relations remain unchanged.
 const phoneUserColumns=new Set(db.prepare("PRAGMA table_info(users)").all().map(c=>c.name));
 if(!phoneUserColumns.has("phone_e164"))db.exec("ALTER TABLE users ADD COLUMN phone_e164 TEXT");
