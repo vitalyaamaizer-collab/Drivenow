@@ -855,8 +855,9 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(depositCsvResponse.status, 200);
   assert.match(depositCsvResponse.headers.get("content-type") || "", /text\/csv/);
-  const depositCsv = await depositCsvResponse.text();
-  assert.ok(depositCsv.startsWith("\uFEFF"), "CSV export includes UTF-8 BOM for spreadsheet compatibility");
+  const depositCsvBytes = Buffer.from(await depositCsvResponse.arrayBuffer());
+  assert.deepEqual([...depositCsvBytes.subarray(0, 3)], [0xef, 0xbb, 0xbf], "CSV export includes UTF-8 BOM for spreadsheet compatibility");
+  const depositCsv = depositCsvBytes.toString("utf8");
   assert.match(depositCsv, /ID залога/);
   assert.match(depositCsv, /Залог при выдаче/);
   const summaryCsvResponse = await fetch(base + "/api/admin/finance-export/summary?from=" + dateOffset(-2) + "&to=" + dateOffset(60), {
