@@ -64,6 +64,14 @@ const writeAudit=(req,action,entityType,entityId,details={})=>{
 };
 
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
+app.get("/api/admin/loyalty/settings",auth,admin,(req,res)=>res.json({settings:getLoyaltySettings()}));
+app.put("/api/admin/loyalty/settings",auth,admin,(req,res)=>{
+ const p=z.object({earnPercent:z.number().int().min(0).max(20),maxRedeemPercent:z.number().int().min(0).max(50)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Кэшбэк должен быть 0–20%, списание — 0–50%"});
+ db.prepare("UPDATE loyalty_settings SET earn_percent=?,max_redeem_percent=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").run(p.data.earnPercent,p.data.maxRedeemPercent);
+ writeAudit(req,"loyalty.settings.update","loyalty_settings","1",p.data);
+ res.json({ok:true,settings:getLoyaltySettings()});
+});
 app.get("/api/admin/tariffs",auth,admin,(req,res)=>{
  const rules=db.prepare("SELECT id,min_days minDays,discount_percent discountPercent,active,created_at createdAt FROM rental_discount_rules ORDER BY min_days DESC").all().map(x=>({...x,active:!!x.active}));
  res.json({rules});
@@ -196,7 +204,7 @@ app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
 
 const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
 const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
-const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30),promoCode:z.string().trim().max(32).optional().default(""),extras:z.array(z.object({serviceId:z.number().int().positive(),quantity:z.number().int().min(1).max(10).optional().default(1)})).max(10).optional().default([])});
+const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30),promoCode:z.string().trim().max(32).optional().default(""),extras:z.array(z.object({serviceId:z.number().int().positive(),quantity:z.number().int().min(1).max(10).optional().default(1)})).max(10).optional().default([]),loyaltyPoints:z.number().int().min(0).max(1000000).optional().default(0)});
 const isDateOnly=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;};
 const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
 const getActivePromo=code=>{
@@ -245,7 +253,7 @@ const awardLoyaltyForBooking=db.transaction(bookingId=>{
 
 
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
-const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
+const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,loyaltyPointsUsed:b.loyalty_points_used||0,loyaltyDiscount:b.loyalty_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
 const getBookingExtras=bookingId=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE booking_id=?").all(bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
@@ -304,6 +312,12 @@ app.get("/api/cars/:id/availability",(req,res)=>{
 app.get("/api/pricing/long-rental-rules",(_,res)=>{
  const rules=db.prepare("SELECT min_days minDays,discount_percent discountPercent FROM rental_discount_rules WHERE active=1 ORDER BY min_days").all();
  res.json({rules});
+});
+app.get("/api/loyalty",auth,(req,res)=>{
+ const user=db.prepare("SELECT loyalty_points loyaltyPoints FROM users WHERE id=?").get(req.user.id);
+ const settings=getLoyaltySettings();
+ const ledger=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,booking_id bookingId,created_at createdAt FROM loyalty_ledger WHERE user_id=? ORDER BY id DESC LIMIT 50").all(req.user.id);
+ res.json({balance:user?.loyaltyPoints||0,pointValueRub:1,settings,ledger});
 });
 app.get("/api/extras",(_,res)=>{
  const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price FROM extra_services WHERE active=1 ORDER BY name").all();
