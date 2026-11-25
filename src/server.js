@@ -582,6 +582,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  if(previous&&p.data.odometerKm<previous.odometer_km){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Пробег не может быть меньше предыдущего показания"});}
  db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text) VALUES(?,?,?,?,?,?,?,?,?)`)
  .run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,req.file?.filename||null,p.data.signedBy,p.data.signatureText);
+ writeAudit(req,"vehicle.inspection","booking",id,{eventType:p.data.eventType,odometerKm:p.data.odometerKm,fuelLevel:p.data.fuelLevel,photoAttached:!!req.file});
  if(p.data.eventType==="return")db.prepare("UPDATE bookings SET status='completed' WHERE id=? AND status='confirmed'").run(id);
  notify(b.user_id,p.data.eventType==="handover"?"Автомобиль выдан":"Автомобиль возвращён",`Менеджер зарегистрировал ${p.data.eventType==="handover"?"выдачу":"возврат"} автомобиля по бронированию №${id}.`);
  notifyAdmin("TopAvto: "+(p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".");
@@ -606,7 +607,7 @@ app.get("/api/admin/payments",auth,financeAccess,(req,res)=>{
 app.get("/api/admin/penalties",auth,financeAccess,(req,res)=>res.json({penalties:db.prepare(`SELECT p.*,b.user_id userId,b.customer_name customerName,c.name carName FROM penalties p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id ORDER BY p.created_at DESC`).all()}));
 app.patch("/api/admin/penalties/:id/status",auth,financeAccess,(req,res)=>{
  const p=z.object({status:z.enum(["paid","waived","unpaid"])}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Недопустимый статус"});
- const r=db.prepare("UPDATE penalties SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,Number(req.params.id));if(!r.changes)return res.status(404).json({error:"Начисление не найдено"});res.json({ok:true});
+ const r=db.prepare("UPDATE penalties SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,Number(req.params.id));if(!r.changes)return res.status(404).json({error:"Начисление не найдено"});writeAudit(req,"penalty.status.update","penalty",req.params.id,{status:p.data.status});res.json({ok:true});
 });
 app.get("/api/admin/expenses",auth,financeAccess,(req,res)=>{
  const from=String(req.query.from||new Date().toISOString().slice(0,10));
