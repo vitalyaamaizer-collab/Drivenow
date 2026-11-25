@@ -77,7 +77,8 @@ async function saveProfile(){
  const name=$("#profileName").value.trim(),phone=$("#profilePhone").value.trim();
  try{const d=await api("/profile",{method:"PATCH",body:JSON.stringify({name,phone})});user=d.user;updateHeader();toast("Профиль обновлён");renderProfile()}catch(e){toast(e.message)}
 }
-$("#changePasswordForm").onsubmit=async e=>{
+document.addEventListener("submit",async e=>{
+ if(e.target.id!=="changePasswordForm")return;
  e.preventDefault();$("#passwordChangeMessage").textContent="";
  const currentPassword=$("#currentPassword").value,newPassword=$("#newPassword").value,confirmPassword=$("#confirmNewPassword").value;
  if(newPassword!==confirmPassword){$("#passwordChangeMessage").textContent="Новые пароли не совпадают";return}
@@ -86,7 +87,7 @@ $("#changePasswordForm").onsubmit=async e=>{
   token=d.token;localStorage.setItem("drivenow_token",token);$("#changePasswordForm").reset();
   $("#passwordChangeMessage").textContent="Пароль изменён. Все предыдущие сессии завершены.";
  }catch(error){$("#passwordChangeMessage").textContent=error.message}
-};
+});
 async function loadLoyaltySummary(){
  const box=$("#loyaltySummary");if(!box||!user)return;
  try{
