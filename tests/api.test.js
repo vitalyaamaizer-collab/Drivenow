@@ -243,6 +243,38 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(inactiveExtraBooking.response.status, 400);
 
+  const weeklyRule = await call("/api/admin/tariffs", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ minDays: 7, discountPercent: 5, active: true })
+  });
+  assert.equal(weeklyRule.response.status, 201);
+  const biweeklyRule = await call("/api/admin/tariffs", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ minDays: 14, discountPercent: 10, active: true })
+  });
+  assert.equal(biweeklyRule.response.status, 201);
+
+  const publicRules = await call("/api/pricing/long-rental-rules");
+  assert.equal(publicRules.response.status, 200);
+  assert.equal(publicRules.body.rules.length, 2);
+
+  const longCarId = cars.body.cars[3].id;
+  const longStart = dateOffset(60), longEnd = dateOffset(74);
+  const longBooking = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId: longCarId, startDate: longStart, endDate: longEnd,
+      customerName: "Тестовый клиент", customerPhone: "+79990000000"
+    })
+  });
+  assert.equal(longBooking.response.status, 201);
+  const longSubtotal = 14 * cars.body.cars[3].pricePerDay;
+  assert.equal(longBooking.body.booking.longRentalDiscount, Math.round(longSubtotal * 0.1));
+  assert.equal(longBooking.body.booking.totalPrice, longSubtotal - Math.round(longSubtotal * 0.1));
+
   const temporaryCredential = "ci-only-staff-secret";
   const createStaff = async (name, email, staffRole) => {
     const created = await call("/api/admin/staff", {
