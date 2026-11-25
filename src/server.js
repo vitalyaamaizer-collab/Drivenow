@@ -40,9 +40,11 @@ function auth(req,res,next){
  if(!token)return res.status(401).json({error:"Войдите в аккаунт, чтобы продолжить"});
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
-  const u=db.prepare("SELECT id,name,email,phone,role,staff_role staffRole,token_version tokenVersion,must_change_password mustChangePassword FROM users WHERE id=?").get(p.sub);
+  const u=db.prepare("SELECT id,name,email,phone,role,staff_role staffRole,token_version tokenVersion,must_change_password mustChangePassword,is_active isActive FROM users WHERE id=?").get(p.sub);
   if(!u)return res.status(401).json({error:"Пользователь не найден"});
-  if((p.tokenVersion??0)!==u.tokenVersion)return res.status(401).json({error:"Пароль изменён. Войдите с новым паролем"});
+  if(!u.isActive)return res.status(403).json({error:"Учётная запись отключена. Обратитесь к администратору"});
+  if((p.tokenVersion??0)!==u.tokenVersion)return res.status(401).json({error:"Сессия отозвана. Войдите снова"});
+  u.isActive=!!u.isActive;
   if(u.mustChangePassword&&!["/api/auth/me","/api/auth/change-password"].includes(req.path))return res.status(403).json({error:"Сначала замените временный пароль на постоянный"});
   u.mustChangePassword=!!u.mustChangePassword;
   req.user=u;next();
@@ -198,7 +200,8 @@ app.get("/api/admin/audit",auth,admin,(req,res)=>{
  res.json({events:events.map(e=>({...e,details:JSON.parse(e.detailsJson||"{}"),detailsJson:undefined}))});
 });
 app.get("/api/admin/staff",auth,admin,(req,res)=>{
- const staff=db.prepare("SELECT id,name,email,phone,staff_role staffRole,created_at createdAt FROM users WHERE staff_role IS NOT NULL ORDER BY name").all();
+ const staff=db.prepare("SELECT id,name,email,phone,staff_role staffRole,is_active isActive,created_at createdAt FROM users WHERE staff_role IS NOT NULL ORDER BY name")
+  .all().map(user=>({...user,isActive:!!user.isActive}));
  res.json({staff});
 });
 app.post("/api/admin/staff",auth,admin,(req,res)=>{
@@ -218,10 +221,20 @@ app.post("/api/admin/staff",auth,admin,(req,res)=>{
 app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
  const p=z.object({staffRole:z.enum(["manager","operator","mechanic","accountant"]).nullable()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Недопустимая роль сотрудника"});
- const r=db.prepare("UPDATE users SET staff_role=? WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
+ const r=db.prepare("UPDATE users SET staff_role=?,token_version=token_version+1 WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Сотрудник не найден"});
- writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole});
- res.json({ok:true,staffRole:p.data.staffRole});
+ writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:true});
+ res.json({ok:true,staffRole:p.data.staffRole,sessionsRevoked:true});
+});
+app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
+ const p=z.object({active:z.boolean()}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите корректный статус учётной записи"});
+ const id=Number(req.params.id),staff=db.prepare("SELECT id,is_active isActive FROM users WHERE id=? AND staff_role IS NOT NULL AND role='customer'").get(id);
+ if(!staff)return res.status(404).json({error:"Сотрудник не найден"});
+ if(!!staff.isActive===p.data.active)return res.json({ok:true,active:p.data.active,unchanged:true});
+ db.prepare("UPDATE users SET is_active=?,token_version=token_version+1 WHERE id=?").run(p.data.active?1:0,id);
+ writeAudit(req,"staff.status.update","staff",id,{active:p.data.active,sessionsRevoked:true});
+ res.json({ok:true,active:p.data.active,sessionsRevoked:true});
 });
 
 const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
@@ -294,8 +307,8 @@ app.post("/api/auth/register",(req,res)=>{
 app.post("/api/auth/login",(req,res)=>{
  const p=login.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
  const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);
- if(!row||!bcrypt.compareSync(p.data.password,row.password_hash))return res.status(401).json({error:"Неверный email или пароль"});
- const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password};
+ if(!row||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный email или пароль"});
+ const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};
  const remember=p.data.remember,expiresIn=remember?"30d":"7d",token=sign(user,expiresIn);
  if(user.role==="admin")res.cookie("drivenow_admin_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/api/admin",maxAge:(remember?30:7)*24*60*60*1000});
  res.json({token,user});
