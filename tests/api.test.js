@@ -48,6 +48,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       ...process.env,
       NODE_ENV: "development",
       PORT: String(port),
+      AUTH_RATE_LIMIT: "100",
       DATABASE_FILE: path.join(directory, "test.sqlite"),
       PRIVATE_UPLOADS_DIR: path.join(directory, "uploads"),
       JWT_SECRET: "test-only-secret-that-is-longer-than-thirty-two-characters",
@@ -311,14 +312,38 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     });
     assert.equal(login.response.status, 200);
     assert.equal(login.body.user.staffRole, staffRole);
-    return { id: created.body.staff.id, headers: { Authorization: `Bearer ${login.body.token}` } };
+    assert.equal(login.body.user.mustChangePassword, true);
+    const temporaryHeaders = { Authorization: `Bearer ${login.body.token}` };
+    const roleEndpoint = staffRole === "mechanic" ? "/api/admin/maintenance" : staffRole === "accountant" ? "/api/admin/payments" : "/api/admin/calendar";
+    assert.equal((await call(roleEndpoint, { headers: temporaryHeaders })).response.status, 403);
+    const firstPasswordChange = await call("/api/auth/change-password", {
+      method: "POST",
+      headers: temporaryHeaders,
+      body: JSON.stringify({ currentPassword: temporaryCredential, newPassword: "staff-first-login-password-456" })
+    });
+    assert.equal(firstPasswordChange.response.status, 200);
+    assert.equal((await call("/api/auth/me", { headers: temporaryHeaders })).response.status, 401);
+    assert.equal(firstPasswordChange.body.user.mustChangePassword, false);
+    assert.equal(firstPasswordChange.body.user.mustChangePassword, false);
+    assert.equal(firstPasswordChange.body.user.staffRole, staffRole);
+    const permanentHeaders = { Authorization: `Bearer ${firstPasswordChange.body.token}` };
+    const permanentAccess = await call(roleEndpoint, { headers: permanentHeaders });
+    assert.equal(permanentAccess.response.status, 200, JSON.stringify(permanentAccess.body));
+    return { id: created.body.staff.id, headers: permanentHeaders };
   };
+
+  const weakStaffPassword = await call("/api/admin/staff", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ name: "Слабый пароль", email: "weak-staff@example.test", password: "short123", staffRole: "operator" })
+  });
+  assert.equal(weakStaffPassword.response.status, 400);
 
   const operator = await createStaff("Оператор тест", "operator@example.test", "operator");
   const staffPasswordChange = await call("/api/auth/change-password", {
     method: "POST",
     headers: operator.headers,
-    body: JSON.stringify({ currentPassword: temporaryCredential, newPassword: "operator-new-password-456" })
+    body: JSON.stringify({ currentPassword: "staff-first-login-password-456", newPassword: "operator-new-password-456" })
   });
   assert.equal(staffPasswordChange.response.status, 200);
   assert.equal((await call("/api/auth/me", { headers: operator.headers })).response.status, 401);

@@ -22,7 +22,7 @@ app.use(helmet({contentSecurityPolicy:false}));
 app.use(cors({origin:process.env.CORS_ORIGIN?.split(",")||true}));
 app.use(express.json({limit:"30kb",verify:(req,res,buf)=>{req.rawBody=Buffer.from(buf);}}));
 app.use("/api",rateLimit({windowMs:15*60*1000,limit:300,standardHeaders:"draft-7"}));
-app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:"draft-7"}));
+app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:Number(process.env.AUTH_RATE_LIMIT||20),standardHeaders:"draft-7"}));
 app.use(express.static(path.resolve(here,"../public")));
 
 const sign=(user,expiresIn="7d")=>jwt.sign({sub:user.id,role:user.role,email:user.email,tokenVersion:user.tokenVersion??0},process.env.JWT_SECRET,{expiresIn,issuer:"drivenow-api"});
@@ -40,9 +40,11 @@ function auth(req,res,next){
  if(!token)return res.status(401).json({error:"Войдите в аккаунт, чтобы продолжить"});
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
-  const u=db.prepare("SELECT id,name,email,phone,role,staff_role staffRole,token_version tokenVersion FROM users WHERE id=?").get(p.sub);
+  const u=db.prepare("SELECT id,name,email,phone,role,staff_role staffRole,token_version tokenVersion,must_change_password mustChangePassword FROM users WHERE id=?").get(p.sub);
   if(!u)return res.status(401).json({error:"Пользователь не найден"});
   if((p.tokenVersion??0)!==u.tokenVersion)return res.status(401).json({error:"Пароль изменён. Войдите с новым паролем"});
+  if(u.mustChangePassword&&!["/api/auth/me","/api/auth/change-password"].includes(req.path))return res.status(403).json({error:"Сначала замените временный пароль на постоянный"});
+  u.mustChangePassword=!!u.mustChangePassword;
   req.user=u;next();
  }catch{return res.status(401).json({error:"Сессия истекла. Войдите снова"});}
 }
@@ -184,13 +186,13 @@ app.post("/api/admin/staff",auth,admin,(req,res)=>{
  const p=z.object({
   name:z.string().trim().min(2).max(80),
   email:z.string().trim().email().max(160),
-  password:z.string().min(8).max(100),
+  password:z.string().min(12).max(100),
   phone:z.string().trim().max(30).optional().default(""),
   staffRole:z.enum(["manager","operator","mechanic","accountant"])
  }).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль и роль сотрудника"});
+ if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль (не менее 12 символов) и роль сотрудника"});
  if(db.prepare("SELECT id FROM users WHERE email=?").get(p.data.email))return res.status(409).json({error:"Пользователь с таким email уже существует"});
- const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role) VALUES(?,?,?,?, 'customer', ?)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
+ const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role,must_change_password) VALUES(?,?,?,?, 'customer', ?, 1)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
  const staffId=Number(r.lastInsertRowid);writeAudit(req,"staff.create","staff",staffId,{staffRole:p.data.staffRole});
  res.status(201).json({staff:{id:staffId,name:p.data.name,email:p.data.email,phone:p.data.phone,staffRole:p.data.staffRole}});
 });
@@ -274,7 +276,7 @@ app.post("/api/auth/login",(req,res)=>{
  const p=login.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
  const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);
  if(!row||!bcrypt.compareSync(p.data.password,row.password_hash))return res.status(401).json({error:"Неверный email или пароль"});
- const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0};
+ const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password};
  const remember=p.data.remember,expiresIn=remember?"30d":"7d",token=sign(user,expiresIn);
  if(user.role==="admin")res.cookie("drivenow_admin_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/api/admin",maxAge:(remember?30:7)*24*60*60*1000});
  res.json({token,user});
@@ -292,8 +294,8 @@ app.post("/api/auth/change-password",auth,(req,res)=>{
  if(!row||!bcrypt.compareSync(p.data.currentPassword,row.password_hash))return res.status(400).json({error:"Текущий пароль указан неверно"});
  if(p.data.currentPassword===p.data.newPassword)return res.status(400).json({error:"Новый пароль должен отличаться от текущего"});
  const nextVersion=row.token_version+1;
- db.prepare("UPDATE users SET password_hash=?,token_version=? WHERE id=?").run(bcrypt.hashSync(p.data.newPassword,12),nextVersion,req.user.id);
- const user={...req.user,tokenVersion:nextVersion},token=sign(user,"30d");
+ db.prepare("UPDATE users SET password_hash=?,token_version=?,must_change_password=0 WHERE id=?").run(bcrypt.hashSync(p.data.newPassword,12),nextVersion,req.user.id);
+ const user={...req.user,tokenVersion:nextVersion,mustChangePassword:false},token=sign(user,"30d");
  writeAudit(req,"auth.password.change","user",req.user.id,{sessionsRevoked:true});
  res.json({ok:true,token,user});
 });

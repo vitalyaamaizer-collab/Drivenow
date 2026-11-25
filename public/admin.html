@@ -69,7 +69,7 @@ html{width:100%;max-width:100%;overflow-x:hidden;-webkit-text-size-adjust:100%;}
     <label>ФИО<input id="staffName" required minlength="2" maxlength="80"></label>
     <label>Email<input id="staffEmail" type="email" required maxlength="160"></label>
     <label>Телефон<input id="staffPhone" maxlength="30"></label>
-    <label>Временный пароль<input id="staffPassword" type="password" required minlength="8" maxlength="100" autocomplete="new-password"></label>
+    <label>Временный пароль (не менее 12 символов)<input id="staffPassword" type="password" required minlength="12" maxlength="100" autocomplete="new-password"></label>
     <label>Роль<select id="staffRole" required><option value="manager">Менеджер</option><option value="operator">Оператор</option><option value="mechanic">Механик</option><option value="accountant">Бухгалтер</option></select></label>
    </div>
    <div class="actions"><button class="btn primary" type="submit">Создать аккаунт</button><span class="sub" id="staffMessage" aria-live="polite"></span></div>
