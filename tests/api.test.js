@@ -676,11 +676,35 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(revenueAfterPartialRefund.body.bookings.paidRevenue, revenueBeforeRefund.body.bookings.paidRevenue - 500);
 
   const finalRefundAmount = refundTotal - 500;
-  const finalRefund = await call(`/api/admin/payments/${paidPaymentId}/refunds`, {
-    method: "POST", headers: adminHeaders,
-    body: JSON.stringify({ amount: finalRefundAmount, reason: "Полный возврат оставшейся суммы" })
+  assert.equal((await call(`/api/bookings/${refundBooking.body.booking.id}/cancel`, {
+    method: "PATCH", headers: authHeaders, body: JSON.stringify({})
+  })).response.status, 409);
+  const cancellationRequest = await call(`/api/bookings/${refundBooking.body.booking.id}/cancellation-request`, {
+    method: "POST", headers: authHeaders,
+    body: JSON.stringify({ reason: "Изменились планы поездки" })
   });
-  assert.equal(finalRefund.response.status, 201);
+  assert.equal(cancellationRequest.response.status, 201);
+  const duplicateCancellationRequest = await call(`/api/bookings/${refundBooking.body.booking.id}/cancellation-request`, {
+    method: "POST", headers: authHeaders,
+    body: JSON.stringify({ reason: "Повторный запрос" })
+  });
+  assert.equal(duplicateCancellationRequest.response.status, 409);
+  const customerBookingsAfterRequest = await call("/api/bookings", { headers: authHeaders });
+  assert.equal(customerBookingsAfterRequest.body.bookings.find(b => b.id === refundBooking.body.booking.id).cancellationRequestStatus, "requested");
+  assert.equal((await call("/api/admin/cancellation-requests", { headers: mechanic.headers })).response.status, 403);
+  const adminCancellationRequests = await call("/api/admin/cancellation-requests", { headers: adminHeaders });
+  assert.equal(adminCancellationRequests.response.status, 200);
+  assert.ok(adminCancellationRequests.body.requests.some(r => r.id === cancellationRequest.body.id && r.status === "requested"));
+  const approvedCancellation = await call(`/api/admin/cancellation-requests/${cancellationRequest.body.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "approved", note: "Согласовано менеджером" })
+  });
+  assert.equal(approvedCancellation.response.status, 200);
+  assert.equal(approvedCancellation.body.refundAmount, finalRefundAmount);
+  assert.ok(approvedCancellation.body.refundRequestId);
+  const cancelledBooking = await call("/api/bookings", { headers: authHeaders });
+  assert.equal(cancelledBooking.body.bookings.find(b => b.id === refundBooking.body.booking.id).status, "cancelled");
+  assert.equal(cancelledBooking.body.bookings.find(b => b.id === refundBooking.body.booking.id).cancellationRequestStatus, "approved");
+  const finalRefund = { body: { id: approvedCancellation.body.refundRequestId } };
   assert.equal((await call(`/api/admin/refunds/${finalRefund.body.id}/status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "approved" })
   })).response.status, 200);

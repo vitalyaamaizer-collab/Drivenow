@@ -458,8 +458,10 @@ app.post("/api/bookings",auth,(req,res)=>{
  }
 });
 app.get("/api/bookings",auth,(req,res)=>{
- const rows=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.user_id=? ORDER BY b.created_at DESC").all(req.user.id);
- res.json({bookings:rows.map(b=>({...bookingOut(b),extras:getBookingExtras(b.id)}))});
+ const rows=db.prepare(`SELECT b.*,c.name car_name,
+  (SELECT cr.status FROM booking_cancellation_requests cr WHERE cr.booking_id=b.id ORDER BY cr.id DESC LIMIT 1) cancellationRequestStatus
+ FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.user_id=? ORDER BY b.created_at DESC`).all(req.user.id);
+ res.json({bookings:rows.map(b=>({...bookingOut(b),cancellationRequestStatus:b.cancellationRequestStatus||null,extras:getBookingExtras(b.id)}))});
 });
 app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  const b=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
@@ -468,6 +470,78 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
  if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером TopAvto."});
  db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);releasePromoRedemption(b.id);restoreLoyaltyForBooking(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
+});
+app.post("/api/bookings/:id/cancellation-request",auth,(req,res)=>{
+ const p=z.object({reason:z.string().trim().min(3).max(500)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите причину отмены (от 3 до 500 символов)"});
+ const booking=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
+ if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
+ if(booking.status!=="confirmed")return res.status(409).json({error:"Это бронирование уже нельзя отменить"});
+ const today=new Date().toISOString().slice(0,10);
+ if(booking.start_date<today)return res.status(409).json({error:"Запрос на отмену доступен до даты начала аренды"});
+ const payment=db.prepare("SELECT id,status FROM payments WHERE booking_id=? AND status IN ('paid','refunded') ORDER BY id DESC LIMIT 1").get(booking.id);
+ if(!payment)return res.status(409).json({error:"Для неоплаченного бронирования используйте обычную отмену"});
+ try{
+  const result=db.prepare("INSERT INTO booking_cancellation_requests(booking_id,user_id,reason) VALUES(?,?,?)").run(booking.id,req.user.id,p.data.reason);
+  const requestId=Number(result.lastInsertRowid);
+  writeAudit(req,"booking.cancellation_request.create","booking_cancellation_request",requestId,{bookingId:booking.id,paymentId:payment.id});
+  notifyAdmin("TopAvto: клиент запросил отмену оплаченного бронирования №"+booking.id+". Требуется решение менеджера.");
+  res.status(201).json({id:requestId,status:"requested"});
+ }catch(error){
+  if(String(error.message||"").includes("UNIQUE"))return res.status(409).json({error:"Запрос на отмену уже отправлен и ожидает решения"});
+  throw error;
+ }
+});
+app.get("/api/admin/cancellation-requests",auth,financeAccess,(req,res)=>{
+ const requests=db.prepare(`SELECT r.id,r.booking_id bookingId,r.user_id userId,r.reason,r.status,r.review_note reviewNote,r.created_at createdAt,r.updated_at updatedAt,
+  b.start_date startDate,b.end_date endDate,b.total_price totalPrice,b.status bookingStatus,
+  u.name customerName,u.email customerEmail,c.name carName,
+  p.id paymentId,p.amount paymentAmount,p.status paymentStatus
+ FROM booking_cancellation_requests r JOIN bookings b ON b.id=r.booking_id JOIN users u ON u.id=r.user_id JOIN cars c ON c.id=b.car_id
+ LEFT JOIN payments p ON p.id=(SELECT p2.id FROM payments p2 WHERE p2.booking_id=b.id ORDER BY p2.id DESC LIMIT 1)
+ ORDER BY r.created_at DESC,r.id DESC LIMIT 300`).all();
+ res.json({requests});
+});
+app.patch("/api/admin/cancellation-requests/:id/status",auth,financeAccess,(req,res)=>{
+ const p=z.object({status:z.enum(["approved","rejected"]),note:z.string().trim().max(500).optional().default("")}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Проверьте решение и комментарий"});
+ const id=Number(req.params.id),request=db.prepare("SELECT * FROM booking_cancellation_requests WHERE id=?").get(id);
+ if(!request)return res.status(404).json({error:"Запрос на отмену не найден"});
+ if(request.status!=="requested")return res.status(409).json({error:"По запросу уже принято решение"});
+ const booking=db.prepare("SELECT * FROM bookings WHERE id=?").get(request.booking_id);
+ if(!booking||booking.status!=="confirmed")return res.status(409).json({error:"Бронирование уже изменило статус"});
+ let refundRequestId=null,refundAmount=0;
+ if(p.data.status==="approved"){
+  const today=new Date().toISOString().slice(0,10);
+  if(booking.start_date<today)return res.status(409).json({error:"Дата начала аренды уже прошла"});
+  const payment=db.prepare("SELECT id,amount,status FROM payments WHERE booking_id=? AND status IN ('paid','refunded') ORDER BY id DESC LIMIT 1").get(booking.id);
+  try{
+   db.transaction(()=>{
+    db.prepare("UPDATE bookings SET status='cancelled' WHERE id=? AND status='confirmed'").run(booking.id);
+    db.prepare("UPDATE booking_cancellation_requests SET status='approved',reviewed_by=?,review_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='requested'").run(req.user.id,p.data.note,id);
+    if(payment?.status==="paid"){
+     const reserved=db.prepare("SELECT COALESCE(SUM(amount),0) amount FROM payment_refunds WHERE payment_id=? AND status IN ('requested','approved','processed')").get(payment.id).amount;
+     refundAmount=Math.max(0,payment.amount-Number(reserved||0));
+     if(refundAmount>0){
+      const result=db.prepare("INSERT INTO payment_refunds(payment_id,amount,reason,status,requested_by) VALUES(?,?,?,'requested',?)")
+       .run(payment.id,refundAmount,"Возврат после отмены бронирования №"+booking.id,request.user_id);
+      refundRequestId=Number(result.lastInsertRowid);
+     }
+    }else{
+     releasePromoRedemption(booking.id);
+     restoreLoyaltyForBooking(booking.id);
+    }
+   })();
+  }catch(error){throw error}
+ }else{
+  db.prepare("UPDATE booking_cancellation_requests SET status='rejected',reviewed_by=?,review_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='requested'").run(req.user.id,p.data.note,id);
+ }
+ const message=p.data.status==="approved"
+  ?(refundRequestId?"Бронирование отменено. Создан отдельный запрос на возврат; после согласования и фактической операции статус оплаты обновится.":"Бронирование отменено.")
+  :"Запрос на отмену бронирования отклонён.";
+ notify(request.user_id,p.data.status==="approved"?"Бронирование отменено":"Запрос на отмену",message);
+ writeAudit(req,"booking.cancellation_request.status","booking_cancellation_request",id,{status:p.data.status,bookingId:booking.id,refundRequestId,refundAmount,note:p.data.note});
+ res.json({ok:true,status:p.data.status,refundRequestId,refundAmount});
 });
 app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  const rows=db.prepare("SELECT b.*,c.name car_name,u.email user_email FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC").all();
@@ -848,7 +922,11 @@ app.patch("/api/admin/refunds/:id/status",auth,financeAccess,(req,res)=>{
    if(p.data.status==="processed"){
     const totals=db.prepare("SELECT COALESCE(SUM(amount),0) refunded FROM payment_refunds WHERE payment_id=? AND status='processed'").get(refund.payment_id);
     const payment=db.prepare("SELECT amount FROM payments WHERE id=?").get(refund.payment_id);
-    if(totals.refunded>=payment.amount)db.prepare("UPDATE payments SET status='refunded' WHERE id=? AND status='paid'").run(refund.payment_id);
+    if(totals.refunded>=payment.amount){
+     db.prepare("UPDATE payments SET status='refunded' WHERE id=? AND status='paid'").run(refund.payment_id);
+     const bookingId=db.prepare("SELECT booking_id bookingId FROM payments WHERE id=?").get(refund.payment_id)?.bookingId;
+     if(bookingId){releasePromoRedemption(bookingId);restoreLoyaltyForBooking(bookingId);}
+    }
    }
   })();
  }catch(error){
