@@ -64,6 +64,14 @@ const writeAudit=(req,action,entityType,entityId,details={})=>{
 };
 
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
+app.get("/api/admin/loyalty/settings",auth,admin,(req,res)=>res.json({settings:getLoyaltySettings()}));
+app.put("/api/admin/loyalty/settings",auth,admin,(req,res)=>{
+ const p=z.object({earnPercent:z.number().int().min(0).max(20),maxRedeemPercent:z.number().int().min(0).max(50)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Кэшбэк должен быть 0–20%, списание — 0–50%"});
+ db.prepare("UPDATE loyalty_settings SET earn_percent=?,max_redeem_percent=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").run(p.data.earnPercent,p.data.maxRedeemPercent);
+ writeAudit(req,"loyalty.settings.update","loyalty_settings","1",p.data);
+ res.json({ok:true,settings:getLoyaltySettings()});
+});
 app.get("/api/admin/tariffs",auth,admin,(req,res)=>{
  const rules=db.prepare("SELECT id,min_days minDays,discount_percent discountPercent,active,created_at createdAt FROM rental_discount_rules ORDER BY min_days DESC").all().map(x=>({...x,active:!!x.active}));
  res.json({rules});
@@ -196,7 +204,7 @@ app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
 
 const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
 const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
-const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30),promoCode:z.string().trim().max(32).optional().default(""),extras:z.array(z.object({serviceId:z.number().int().positive(),quantity:z.number().int().min(1).max(10).optional().default(1)})).max(10).optional().default([])});
+const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30),promoCode:z.string().trim().max(32).optional().default(""),extras:z.array(z.object({serviceId:z.number().int().positive(),quantity:z.number().int().min(1).max(10).optional().default(1)})).max(10).optional().default([]),loyaltyPoints:z.number().int().min(0).max(1000000).optional().default(0)});
 const isDateOnly=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;};
 const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
 const getActivePromo=code=>{
@@ -214,9 +222,38 @@ const releasePromoRedemption=db.transaction(bookingId=>{
  db.prepare("DELETE FROM promo_redemptions WHERE booking_id=?").run(bookingId);
  db.prepare("UPDATE promo_codes SET used_count=MAX(0,used_count-1) WHERE id=?").run(redemption.promo_code_id);
 });
+const getLoyaltySettings=()=>db.prepare("SELECT earn_percent earnPercent,max_redeem_percent maxRedeemPercent FROM loyalty_settings WHERE id=1").get()||{earnPercent:0,maxRedeemPercent:0};
+const restoreLoyaltyForBooking=db.transaction(bookingId=>{
+ if(db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId))return 0;
+ const redemption=db.prepare("SELECT user_id userId,points FROM loyalty_ledger WHERE booking_id=? AND event_type='redeem'").get(bookingId);
+ if(!redemption||db.prepare("SELECT id FROM loyalty_ledger WHERE booking_id=? AND event_type='refund'").get(bookingId))return 0;
+ const points=Math.abs(redemption.points),user=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(redemption.userId);
+ if(!user||points<=0)return 0;
+ const balance=user.loyalty_points+points;
+ db.prepare("UPDATE users SET loyalty_points=? WHERE id=?").run(balance,redemption.userId);
+ db.prepare("INSERT INTO loyalty_ledger(user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,'refund',?,?,?)").run(redemption.userId,bookingId,points,balance,points);
+ return points;
+});
+const awardLoyaltyForBooking=db.transaction(bookingId=>{
+ const booking=db.prepare("SELECT id,user_id userId,status,total_price totalPrice FROM bookings WHERE id=?").get(bookingId);
+ if(!booking||booking.status!=="completed")return 0;
+ if(!db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId))return 0;
+ if(db.prepare("SELECT id FROM loyalty_ledger WHERE booking_id=? AND event_type='earn'").get(bookingId))return 0;
+ const settings=getLoyaltySettings();
+ if(!settings.earnPercent)return 0;
+ const points=Math.floor(booking.totalPrice*settings.earnPercent/100);
+ if(points<=0)return 0;
+ const user=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(booking.userId);
+ if(!user)return 0;
+ const balance=user.loyalty_points+points;
+ db.prepare("UPDATE users SET loyalty_points=? WHERE id=?").run(balance,booking.userId);
+ db.prepare("INSERT INTO loyalty_ledger(user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,'earn',?,?,?)").run(booking.userId,bookingId,points,balance,booking.totalPrice);
+ return points;
+});
+
 
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
-const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
+const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,loyaltyPointsUsed:b.loyalty_points_used||0,loyaltyDiscount:b.loyalty_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
 const getBookingExtras=bookingId=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE booking_id=?").all(bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
@@ -276,6 +313,12 @@ app.get("/api/pricing/long-rental-rules",(_,res)=>{
  const rules=db.prepare("SELECT min_days minDays,discount_percent discountPercent FROM rental_discount_rules WHERE active=1 ORDER BY min_days").all();
  res.json({rules});
 });
+app.get("/api/loyalty",auth,(req,res)=>{
+ const user=db.prepare("SELECT loyalty_points loyaltyPoints FROM users WHERE id=?").get(req.user.id);
+ const settings=getLoyaltySettings();
+ const ledger=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,booking_id bookingId,created_at createdAt FROM loyalty_ledger WHERE user_id=? ORDER BY id DESC LIMIT 50").all(req.user.id);
+ res.json({balance:user?.loyaltyPoints||0,pointValueRub:1,settings,ledger});
+});
 app.get("/api/extras",(_,res)=>{
  const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price FROM extra_services WHERE active=1 ORDER BY name").all();
  res.json({extras});
@@ -309,6 +352,9 @@ app.post("/api/bookings",auth,(req,res)=>{
   const promo=promoCode?getActivePromo(promoCode):null;
   if(promoCode&&!promo)throw new Error("PROMO_INVALID");
   const subtotal=days*car.price_per_day,longRentalDiscount=getLongRentalDiscount(days,subtotal),discountAmount=calculatePromoDiscount(promo,subtotal-longRentalDiscount);
+  const loyaltySettings=getLoyaltySettings(),userPoints=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id)?.loyalty_points||0;
+  const maxRedeem=Math.floor(Math.max(0,subtotal-longRentalDiscount-discountAmount)*loyaltySettings.maxRedeemPercent/100),loyaltyPointsUsed=p.data.loyaltyPoints,loyaltyDiscount=loyaltyPointsUsed;
+  if(loyaltyPointsUsed>userPoints||loyaltyPointsUsed>maxRedeem)throw new Error("LOYALTY_INVALID");
   const extras=p.data.extras.map(item=>{
    const service=db.prepare("SELECT * FROM extra_services WHERE id=? AND active=1").get(item.serviceId);
    if(!service)throw new Error("EXTRA_INVALID");
@@ -316,13 +362,19 @@ app.post("/api/bookings",auth,(req,res)=>{
    const total=service.price_type==="daily"?service.price*days*quantity:service.price*quantity;
    return {...service,quantity,total};
   });
-  const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-longRentalDiscount-discountAmount+extrasTotal;
-  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,promo_code,extras_total,customer_name,customer_phone)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
+  const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-longRentalDiscount-discountAmount-loyaltyDiscount+extrasTotal;
+  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,loyalty_points_used,loyalty_discount,promo_code,extras_total,customer_name,customer_phone)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
   if(promo){
    const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
    if(!used.changes)throw new Error("PROMO_INVALID");
    db.prepare("INSERT INTO promo_redemptions(promo_code_id,booking_id,user_id,discount_amount) VALUES(?,?,?,?)").run(promo.id,id,req.user.id,discountAmount);
+  }
+  if(loyaltyPointsUsed>0){
+   const updated=db.prepare("UPDATE users SET loyalty_points=loyalty_points-? WHERE id=? AND loyalty_points>=?").run(loyaltyPointsUsed,req.user.id,loyaltyPointsUsed);
+   if(!updated.changes)throw new Error("LOYALTY_INVALID");
+   const balance=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id).loyalty_points;
+   db.prepare("INSERT INTO loyalty_ledger(user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,? ,'redeem',?,?,?)").run(req.user.id,id,-loyaltyPointsUsed,balance,loyaltyDiscount);
   }
   for(const extra of extras)db.prepare("INSERT INTO booking_extras(booking_id,service_id,service_name,price_type,price_each,quantity,total_price) VALUES(?,?,?,?,?,?,?)").run(id,extra.id,extra.name,extra.price_type,extra.price,extra.quantity,extra.total);
   const saved=db.prepare("SELECT * FROM profile_documents WHERE user_id=? ORDER BY document_type").all(req.user.id);
@@ -338,7 +390,7 @@ app.post("/api/bookings",auth,(req,res)=>{
  });
  try{
   const result=tx();
-  writeAudit(req,"booking.create","booking",result.booking.id,{carId,startDate,endDate,days,totalPrice:result.booking.total_price,discountAmount:result.booking.discount_amount,longRentalDiscount:result.booking.long_rental_discount,extrasTotal:result.booking.extras_total});
+  writeAudit(req,"booking.create","booking",result.booking.id,{carId,startDate,endDate,days,totalPrice:result.booking.total_price,discountAmount:result.booking.discount_amount,longRentalDiscount:result.booking.long_rental_discount,loyaltyPointsUsed:result.booking.loyalty_points_used,loyaltyDiscount:result.booking.loyalty_discount,extrasTotal:result.booking.extras_total});
   notifyAdmin(`Новая бронь TopAvto №${result.booking.id}: ${result.booking.car_name}, ${result.booking.start_date} — ${result.booking.end_date}, ${result.booking.total_price} ₽.`);
   if(result.attachedCount)notify(req.user.id,"Документы приложены","Сохранённые документы из профиля автоматически добавлены к бронированию №"+result.booking.id+" и отправлены на проверку.");
   res.status(201).json({booking:bookingOut(result.booking),documentsAttached:result.attachedCount});
@@ -348,6 +400,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   if(e.message==="CAR_MAINTENANCE_CONFLICT")return res.status(409).json({error:"Автомобиль будет недоступен из-за технического обслуживания"});
   if(e.message==="PROMO_INVALID")return res.status(400).json({error:"Промокод недействителен или уже исчерпан"});
   if(e.message==="EXTRA_INVALID")return res.status(400).json({error:"Одна из дополнительных услуг больше недоступна"});
+  if(e.message==="LOYALTY_INVALID")return res.status(400).json({error:"Недостаточно бонусных баллов или превышен лимит списания"});
   throw e;
  }
 });
@@ -361,7 +414,7 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
  if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером TopAvto."});
- db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);releasePromoRedemption(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
+ db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);releasePromoRedemption(b.id);restoreLoyaltyForBooking(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
 });
 app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  const rows=db.prepare("SELECT b.*,c.name car_name,u.email user_email FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC").all();
@@ -377,7 +430,8 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
   if(overlap)return res.status(409).json({error:"Нельзя подтвердить: автомобиль занят на эти даты"});
  }
  db.prepare("UPDATE bookings SET status=? WHERE id=?").run(p.data.status,id);
- if(p.data.status==="cancelled")releasePromoRedemption(id);
+ if(p.data.status==="cancelled"){releasePromoRedemption(id);restoreLoyaltyForBooking(id);}
+ if(p.data.status==="completed")awardLoyaltyForBooking(id);
  writeAudit(req,"booking.status.update","booking",id,{status:p.data.status});
  res.json({ok:true,status:p.data.status});
 });
@@ -419,7 +473,7 @@ app.delete("/api/admin/cars/:id",auth,admin,(req,res)=>{
  db.prepare("DELETE FROM cars WHERE id=?").run(id);res.json({ok:true});
 });
 app.get("/api/admin/customers",auth,admin,(req,res)=>{
- const q=String(req.query.search||'').slice(0,80);const rows=db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.created_at createdAt,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') THEN b.total_price ELSE 0 END),0) spent FROM users u LEFT JOIN bookings b ON b.user_id=u.id WHERE u.role='customer' AND (u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone,'') LIKE ?) GROUP BY u.id ORDER BY u.created_at DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`);
+ const q=String(req.query.search||'').slice(0,80);const rows=db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.loyalty_points loyaltyPoints,u.created_at createdAt,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') THEN b.total_price ELSE 0 END),0) spent FROM users u LEFT JOIN bookings b ON b.user_id=u.id WHERE u.role='customer' AND (u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone,'') LIKE ?) GROUP BY u.id ORDER BY u.created_at DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`);
  res.json({customers:rows});
 });
 // Stage 5: secure document workflow, payment status, contracts and notifications
@@ -445,6 +499,7 @@ app.post("/api/payments/tbank/notification",(req,res)=>{
  const status=String(payload.Status||"");
  if(payload.Success===true&&status==="CONFIRMED"&&payment.status!=="paid"){
   db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=?").run(payment.id);
+  awardLoyaltyForBooking(payment.booking_id);
   notify(payment.user_id,"Оплата получена","Бронирование №"+payment.booking_id+" оплачено через Т-Банк.");
   notifyAdmin("TopAvto: получена оплата по бронированию №"+payment.booking_id+" — "+payment.amount+" ₽.");
  }else if(payload.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(status)&&payment.status==="pending"){
