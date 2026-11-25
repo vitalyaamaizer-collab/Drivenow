@@ -327,6 +327,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     return { id: created.body.staff.id, headers: permanentHeaders };
   };
 
+  const weakStaffPassword = await call("/api/admin/staff", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ name: "Слабый пароль", email: "weak-staff@example.test", password: "short123", staffRole: "operator" })
+  });
+  assert.equal(weakStaffPassword.response.status, 400);
+
   const operator = await createStaff("Оператор тест", "operator@example.test", "operator");
   const staffPasswordChange = await call("/api/auth/change-password", {
     method: "POST",
