@@ -773,12 +773,13 @@ app.put("/api/admin/cars/:id",auth,admin,(req,res)=>{
  res.json({ok:true});
 });
 app.delete("/api/admin/cars/:id",auth,admin,(req,res)=>{
- const id=Number(req.params.id);const exists=db.prepare("SELECT id FROM cars WHERE id=?").get(id);if(!exists)return res.status(404).json({error:"Автомобиль не найден"});
+ const id=Number(req.params.id),car=db.prepare("SELECT id,active FROM cars WHERE id=?").get(id);
+ if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const used=db.prepare("SELECT COUNT(*) count FROM bookings WHERE car_id=? AND status='confirmed'").get(id).count;
- if(used)return res.status(409).json({error:"Есть активные бронирования. Сначала скройте автомобиль вместо удаления."});
- const history=db.prepare("SELECT COUNT(*) count FROM bookings WHERE car_id=?").get(id).count;
- if(history){db.prepare("UPDATE cars SET active=0 WHERE id=?").run(id);return res.json({ok:true,archived:true,message:"Автомобиль скрыт: сохранена история бронирований"});}
- db.prepare("DELETE FROM cars WHERE id=?").run(id);res.json({ok:true});
+ if(used)return res.status(409).json({error:"Есть активные бронирования. Сначала завершите или отмените их."});
+ db.prepare("UPDATE cars SET active=0,archived_at=COALESCE(archived_at,CURRENT_TIMESTAMP) WHERE id=?").run(id);
+ writeAudit(req,"car.archive","car",id,{});
+ res.json({ok:true,archived:true,message:"Автомобиль перемещён в архив. История и документы сохранены."});
 });
 app.get("/api/admin/customers",auth,admin,(req,res)=>{
  const q=String(req.query.search||"").trim().slice(0,80),segment=String(req.query.segment||"all");
@@ -1472,6 +1473,90 @@ app.get("/api/admin/finance-export/:type",auth,financeAccess,(req,res)=>{
   return sendFinanceCsv(res,type,period,["Тип проверки","ID записи","ID брони","Сумма","Проведено возвратов","Ожидает возврата","Проблема"],rows);
  }
  return res.status(404).json({error:"Неизвестный тип отчёта"});
+});
+
+const vehicleDocumentOut=row=>({...row,documentType:row.documentType,daysUntil:row.expiresOn?diff(new Date().toISOString().slice(0,10),row.expiresOn):null});
+app.get("/api/admin/cars/:id/profile",auth,fleetReadAccess,(req,res)=>{
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный автомобиль"});
+ const car=db.prepare("SELECT * FROM cars WHERE id=?").get(id);
+ if(!car)return res.status(404).json({error:"Автомобиль не найден"});
+ const today=new Date().toISOString().slice(0,10);
+ const booking=db.prepare("SELECT status,review_status reviewStatus,start_date startDate,end_date endDate,created_at createdAt FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<=? AND end_date>=? ORDER BY CASE review_status WHEN 'approved' THEN 0 ELSE 1 END LIMIT 1").get(id,today,today);
+ const maintenance=db.prepare("SELECT id,due_date dueDate,COALESCE(end_date,due_date) endDate FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<=? AND COALESCE(end_date,due_date)>=? LIMIT 1").get(id,today,today);
+ let fleetStatus="free";
+ if(!car.active)fleetStatus="archived";
+ else if(maintenance)fleetStatus="maintenance";
+ else if(booking?.reviewStatus==="approved")fleetStatus="rental";
+ else if(booking)fleetStatus="awaiting_review";
+ else if(db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND review_status='approved' AND start_date>? ORDER BY start_date LIMIT 1").get(id,today))fleetStatus="reserved";
+ const bookings=db.prepare("SELECT b.id,b.start_date startDate,b.end_date endDate,b.status,b.review_status reviewStatus,b.customer_name customerName,b.total_price totalPrice,b.created_at createdAt FROM bookings b WHERE b.car_id=? ORDER BY b.created_at DESC LIMIT 100").all(id);
+ const services=db.prepare("SELECT id,maintenance_type type,description,due_date dueDate,COALESCE(end_date,due_date) endDate,odometer_km odometerKm,cost,status,completed_at completedAt,created_at createdAt FROM vehicle_maintenance WHERE car_id=? ORDER BY COALESCE(completed_at,due_date) DESC,id DESC LIMIT 100").all(id);
+ const expenses=db.prepare("SELECT id,category,expense_date expenseDate,amount,description,created_at createdAt FROM vehicle_expenses WHERE car_id=? ORDER BY expense_date DESC,id DESC LIMIT 100").all(id);
+ const inspections=db.prepare("SELECT e.id,e.booking_id bookingId,e.event_type type,e.odometer_km odometerKm,e.fuel_level fuelLevel,e.condition_notes notes,e.signed_by signedBy,e.created_at createdAt,(SELECT COUNT(*) FROM vehicle_event_photos p WHERE p.vehicle_event_id=e.id) photoCount FROM vehicle_events e WHERE e.car_id=? ORDER BY e.created_at DESC LIMIT 100").all(id);
+ const incidents=db.prepare("SELECT i.id,i.booking_id bookingId,i.incident_type type,i.description,i.amount,i.charge_customer chargeCustomer,i.status,i.created_at createdAt FROM vehicle_incidents i WHERE i.car_id=? ORDER BY i.created_at DESC LIMIT 100").all(id).map(x=>({...x,chargeCustomer:!!x.chargeCustomer}));
+ const documents=db.prepare("SELECT id,document_type documentType,document_number documentNumber,issuer,issued_on issuedOn,expires_on expiresOn,notes,status,created_at createdAt FROM vehicle_documents WHERE car_id=? ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END,expires_on").all(id).map(vehicleDocumentOut);
+ const timeline=[
+  ...bookings.map(x=>({kind:"booking",id:x.id,date:x.createdAt,title:"Бронирование #"+x.id,description:x.customerName+" · "+x.startDate+" — "+x.endDate,amount:x.totalPrice,status:x.reviewStatus})),
+  ...services.map(x=>({kind:"maintenance",id:x.id,date:x.completedAt||x.dueDate,title:x.type,description:x.description,amount:x.cost,status:x.status,odometerKm:x.odometerKm})),
+  ...expenses.map(x=>({kind:"expense",id:x.id,date:x.expenseDate,title:x.category,description:x.description,amount:x.amount})),
+  ...inspections.map(x=>({kind:"inspection",id:x.id,date:x.createdAt,title:x.type==="handover"?"Выдача автомобиля":"Возврат автомобиля",description:"Бронь #"+x.bookingId+" · "+x.odometerKm+" км · "+x.fuelLevel+"% топлива · "+x.photoCount+" фото",odometerKm:x.odometerKm})),
+  ...incidents.map(x=>({kind:"incident",id:x.id,date:x.createdAt,title:x.type,description:x.description,amount:x.amount,status:x.status}))
+ ].sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,200);
+ const latestOdometer=inspections.reduce((max,x)=>Math.max(max,Number(x.odometerKm)||0),0);
+ res.json({car:{...car,active:!!car.active,fleetStatus,latestOdometer},summary:{bookings:bookings.length,maintenance:services.length,expenses:expenses.reduce((n,x)=>n+Number(x.amount),0),incidents:incidents.length,documents:documents.filter(x=>x.status==="active").length},documents,timeline,bookings,maintenance:services,expenses,inspections,incidents});
+});
+app.get("/api/admin/cars/:id/documents",auth,fleetReadAccess,(req,res)=>{
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный автомобиль"});
+ if(!db.prepare("SELECT id FROM cars WHERE id=?").get(id))return res.status(404).json({error:"Автомобиль не найден"});
+ const documents=db.prepare("SELECT id,car_id carId,document_type documentType,document_number documentNumber,issuer,issued_on issuedOn,expires_on expiresOn,notes,status,created_at createdAt FROM vehicle_documents WHERE car_id=? ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END,expires_on").all(id).map(vehicleDocumentOut);
+ res.json({documents});
+});
+app.post("/api/admin/cars/:id/documents",auth,fleetAccess,(req,res)=>{
+ const carId=Number(req.params.id);
+ if(!Number.isSafeInteger(carId)||carId<1)return res.status(400).json({error:"Некорректный автомобиль"});
+ if(!db.prepare("SELECT id FROM cars WHERE id=?").get(carId))return res.status(404).json({error:"Автомобиль не найден"});
+ const p=z.object({
+  documentType:z.enum(["osago","kasko","sts","pts","diagnostic_card","other"]),
+  documentNumber:z.string().trim().max(80).optional().default(""),
+  issuer:z.string().trim().max(120).optional().default(""),
+  issuedOn:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional().default(null),
+  expiresOn:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional().default(null),
+  notes:z.string().trim().max(500).optional().default("")
+ }).safeParse(req.body);
+ if(!p.success||(p.data.issuedOn&&!isDateOnly(p.data.issuedOn))||(p.data.expiresOn&&!isDateOnly(p.data.expiresOn))||(p.data.issuedOn&&p.data.expiresOn&&p.data.expiresOn<p.data.issuedOn))return res.status(400).json({error:"Проверьте тип документа, номер и даты"});
+ const d=p.data,r=db.prepare("INSERT INTO vehicle_documents(car_id,document_type,document_number,issuer,issued_on,expires_on,notes,created_by) VALUES(?,?,?,?,?,?,?,?)").run(carId,d.documentType,d.documentNumber,d.issuer,d.issuedOn,d.expiresOn,d.notes,req.user.id);
+ const id=Number(r.lastInsertRowid);writeAudit(req,"vehicle_document.create","vehicle_document",id,{carId,documentType:d.documentType,expiresOn:d.expiresOn});
+ res.status(201).json({id});
+});
+app.patch("/api/admin/vehicle-documents/:id/archive",auth,fleetAccess,(req,res)=>{
+ const id=Number(req.params.id),doc=db.prepare("SELECT id,car_id FROM vehicle_documents WHERE id=?").get(id);
+ if(!doc)return res.status(404).json({error:"Документ не найден"});
+ db.prepare("UPDATE vehicle_documents SET status='archived',updated_at=CURRENT_TIMESTAMP WHERE id=?").run(id);
+ writeAudit(req,"vehicle_document.archive","vehicle_document",id,{carId:doc.car_id});
+ res.json({ok:true});
+});
+app.get("/api/admin/vehicle-documents/alerts",auth,fleetAccess,(req,res)=>{
+ const withinDays=Number(req.query.withinDays??60);
+ if(!Number.isInteger(withinDays)||withinDays<1||withinDays>365)return res.status(400).json({error:"Период напоминаний должен быть от 1 до 365 дней"});
+ const today=new Date().toISOString().slice(0,10),untilDate=new Date(today+"T00:00:00Z");
+ untilDate.setUTCDate(untilDate.getUTCDate()+withinDays);const until=untilDate.toISOString().slice(0,10);
+ const rows=db.prepare(`SELECT d.id,d.car_id carId,c.name carName,d.document_type documentType,d.document_number documentNumber,d.expires_on expiresOn
+ FROM vehicle_documents d JOIN cars c ON c.id=d.car_id WHERE d.status='active' AND d.expires_on IS NOT NULL AND d.expires_on<=? ORDER BY d.expires_on,d.id`).all(until);
+ const alerts=rows.map(row=>({...row,daysUntil:diff(today,row.expiresOn),alertType:row.expiresOn<today?"overdue":diff(today,row.expiresOn)<=7?"due_7":"due_30"}));
+ const recipients=db.prepare("SELECT id FROM users WHERE role='customer' AND staff_role IN ('manager','mechanic') AND is_active=1").all();
+ const insertAlert=db.prepare("INSERT OR IGNORE INTO vehicle_document_alerts(vehicle_document_id,user_id,alert_type) VALUES(?,?,?)");
+ const insertNotification=db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)");
+ for(const alert of alerts)for(const recipient of recipients){const inserted=insertAlert.run(alert.id,recipient.id,alert.alertType);if(inserted.changes){const title=alert.alertType==="overdue"?"Истёк документ автомобиля":alert.alertType==="due_7"?"Документ автомобиля истекает через 7 дней":"Скоро истекает документ автомобиля";const timing=alert.daysUntil<0?"Истёк "+Math.abs(alert.daysUntil)+" дн. назад":"Осталось "+alert.daysUntil+" дн.";insertNotification.run(recipient.id,title,alert.carName+": "+alert.documentType+". "+timing+". Дата окончания: "+alert.expiresOn+".");}}
+ res.json({today,withinDays,alerts,counts:{overdue:alerts.filter(x=>x.alertType==="overdue").length,dueSoon:alerts.filter(x=>x.alertType!=="overdue").length}});
+});
+app.patch("/api/admin/cars/:id/restore",auth,admin,(req,res)=>{
+ const id=Number(req.params.id),car=db.prepare("SELECT id FROM cars WHERE id=?").get(id);
+ if(!car)return res.status(404).json({error:"Автомобиль не найден"});
+ db.prepare("UPDATE cars SET active=1,archived_at=NULL WHERE id=?").run(id);
+ writeAudit(req,"car.restore","car",id,{});
+ res.json({ok:true});
 });
 app.get("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
  const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.end_date endDate,m.blocks_booking blocksBooking,m.odometer_km odometerKm,m.cost,m.status,m.completed_at completedAt,m.created_at createdAt FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id ORDER BY CASE m.status WHEN 'planned' THEN 0 ELSE 1 END,m.due_date ASC,m.created_at DESC`).all().map(x=>({...x,blocksBooking:!!x.blocksBooking}));
