@@ -333,3 +333,35 @@ if (!englishFleetNamesMigration) {
  if (!maintenanceColumns.some(column => column.name === "blocks_booking")) {
   db.exec("ALTER TABLE vehicle_maintenance ADD COLUMN blocks_booking INTEGER NOT NULL DEFAULT 0 CHECK(blocks_booking IN (0,1))");
  }
+
+ 
+ // Optional rental services and immutable price snapshots per booking.
+ const bookingExtraColumns = db.pragma("table_info(bookings)");
+ if (!bookingExtraColumns.some(column => column.name === "extras_total")) {
+  db.exec("ALTER TABLE bookings ADD COLUMN extras_total INTEGER NOT NULL DEFAULT 0");
+ }
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS extra_services (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  price_type TEXT NOT NULL CHECK(price_type IN ('daily','fixed')),
+  price INTEGER NOT NULL CHECK(price>=0),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE TABLE IF NOT EXISTS booking_extras (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id INTEGER NOT NULL REFERENCES bookings(id),
+  service_id INTEGER NOT NULL REFERENCES extra_services(id),
+  service_name TEXT NOT NULL,
+  price_type TEXT NOT NULL CHECK(price_type IN ('daily','fixed')),
+  price_each INTEGER NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1 CHECK(quantity BETWEEN 1 AND 10),
+  total_price INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_booking_extras_booking ON booking_extras(booking_id);
+ CREATE INDEX IF NOT EXISTS idx_extra_services_active ON extra_services(active);
+ `);
