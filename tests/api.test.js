@@ -1046,7 +1046,7 @@ test("TopAvto pages use delegated actions without inline event handlers", async 
     assert.equal(tags.length, 2, `${page} should load the shared handler and page script`);
     assert.ok(html.indexOf('/js/csp-actions.js') < html.indexOf(`/js/${script}`), `${page} must load delegated actions first`);
     assert.ok(tags.every(tag => !tag[2].trim()), `${page} must not contain inline script code`);
-    assert.doesNotMatch(html, /\\son(?:click|change|error)\\s*=/i, `${page} must not contain inline event attributes`);
+    assert.doesNotMatch(html, /\\son[a-z][a-z0-9_-]*\\s*=/i, `${page} must not contain inline event attributes`);
   }
 
   const scripts = ["csp-actions.js", "customer.js", "admin.js", "operations.js", "print.js"];
@@ -1055,9 +1055,9 @@ test("TopAvto pages use delegated actions without inline event handlers", async 
     const js = await readFile(jsPath, "utf8");
     const syntax = spawnSync(process.execPath, ["--check", jsPath.pathname], { encoding: "utf8" });
     assert.equal(syntax.status, 0, `${script} syntax error: ${syntax.stderr}`);
-    assert.doesNotMatch(js, /\\son(?:click|change|error)\\s*=/i, `${script} must not generate inline event attributes`);
+    assert.doesNotMatch(js, /\\son[a-z][a-z0-9_-]*\\s*=/i, `${script} must not generate inline event attributes`);
   }
 
   const server = await readFile(new URL("../src/server.js", import.meta.url), "utf8");
-  assert.doesNotMatch(server, /\\son(?:click|change|error)\\s*=/i, "generated contract HTML must not contain inline event attributes");
+  assert.doesNotMatch(server, /\\son[a-z][a-z0-9_-]*\\s*=/i, "generated contract HTML must not contain inline event attributes");
 });
