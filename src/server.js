@@ -214,6 +214,35 @@ const releasePromoRedemption=db.transaction(bookingId=>{
  db.prepare("DELETE FROM promo_redemptions WHERE booking_id=?").run(bookingId);
  db.prepare("UPDATE promo_codes SET used_count=MAX(0,used_count-1) WHERE id=?").run(redemption.promo_code_id);
 });
+const getLoyaltySettings=()=>db.prepare("SELECT earn_percent earnPercent,max_redeem_percent maxRedeemPercent FROM loyalty_settings WHERE id=1").get()||{earnPercent:0,maxRedeemPercent:0};
+const restoreLoyaltyForBooking=db.transaction(bookingId=>{
+ if(db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId))return 0;
+ const redemption=db.prepare("SELECT user_id userId,points FROM loyalty_ledger WHERE booking_id=? AND event_type='redeem'").get(bookingId);
+ if(!redemption||db.prepare("SELECT id FROM loyalty_ledger WHERE booking_id=? AND event_type='refund'").get(bookingId))return 0;
+ const points=Math.abs(redemption.points),user=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(redemption.userId);
+ if(!user||points<=0)return 0;
+ const balance=user.loyalty_points+points;
+ db.prepare("UPDATE users SET loyalty_points=? WHERE id=?").run(balance,redemption.userId);
+ db.prepare("INSERT INTO loyalty_ledger(user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,'refund',?,?,?)").run(redemption.userId,bookingId,points,balance,points);
+ return points;
+});
+const awardLoyaltyForBooking=db.transaction(bookingId=>{
+ const booking=db.prepare("SELECT id,user_id userId,status,total_price totalPrice FROM bookings WHERE id=?").get(bookingId);
+ if(!booking||booking.status!=="completed")return 0;
+ if(!db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId))return 0;
+ if(db.prepare("SELECT id FROM loyalty_ledger WHERE booking_id=? AND event_type='earn'").get(bookingId))return 0;
+ const settings=getLoyaltySettings();
+ if(!settings.earnPercent)return 0;
+ const points=Math.floor(booking.totalPrice*settings.earnPercent/100);
+ if(points<=0)return 0;
+ const user=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(booking.userId);
+ if(!user)return 0;
+ const balance=user.loyalty_points+points;
+ db.prepare("UPDATE users SET loyalty_points=? WHERE id=?").run(balance,booking.userId);
+ db.prepare("INSERT INTO loyalty_ledger(user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,'earn',?,?,?)").run(booking.userId,bookingId,points,balance,booking.totalPrice);
+ return points;
+});
+
 
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
 const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
