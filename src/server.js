@@ -38,13 +38,48 @@ function auth(req,res,next){
  if(!token)return res.status(401).json({error:"Войдите в аккаунт, чтобы продолжить"});
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
-  const u=db.prepare("SELECT id,name,email,phone,role FROM users WHERE id=?").get(p.sub);
+  const u=db.prepare("SELECT id,name,email,phone,role,staff_role staffRole FROM users WHERE id=?").get(p.sub);
   if(!u)return res.status(401).json({error:"Пользователь не найден"});
   req.user=u;next();
  }catch{return res.status(401).json({error:"Сессия истекла. Войдите снова"});}
 }
 const admin=(req,res,next)=>req.user.role==="admin"?next():res.status(403).json({error:"Недостаточно прав"});
+const requireStaff=(...roles)=>(req,res,next)=>{
+ const role=req.user.role==="admin"?"admin":req.user.staffRole;
+ if(role==="admin"||roles.includes(role))return next();
+ return res.status(403).json({error:"Недостаточно прав для этой операции"});
+};
+const operationsAccess=requireStaff("manager","operator");
+const financeAccess=requireStaff("manager","accountant");
+const fleetAccess=requireStaff("manager","mechanic");
+const fleetReadAccess=requireStaff("manager","operator","mechanic","accountant");
+
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
+app.get("/api/admin/staff",auth,admin,(req,res)=>{
+ const staff=db.prepare("SELECT id,name,email,phone,staff_role staffRole,created_at createdAt FROM users WHERE staff_role IS NOT NULL ORDER BY name").all();
+ res.json({staff});
+});
+app.post("/api/admin/staff",auth,admin,(req,res)=>{
+ const p=z.object({
+  name:z.string().trim().min(2).max(80),
+  email:z.string().trim().email().max(160),
+  password:z.string().min(8).max(100),
+  phone:z.string().trim().max(30).optional().default(""),
+  staffRole:z.enum(["manager","operator","mechanic","accountant"])
+ }).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль и роль сотрудника"});
+ if(db.prepare("SELECT id FROM users WHERE email=?").get(p.data.email))return res.status(409).json({error:"Пользователь с таким email уже существует"});
+ const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role) VALUES(?,?,?,?, 'customer', ?)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
+ res.status(201).json({staff:{id:Number(r.lastInsertRowid),name:p.data.name,email:p.data.email,phone:p.data.phone,staffRole:p.data.staffRole}});
+});
+app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
+ const p=z.object({staffRole:z.enum(["manager","operator","mechanic","accountant"]).nullable()}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Недопустимая роль сотрудника"});
+ const r=db.prepare("UPDATE users SET staff_role=? WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
+ if(!r.changes)return res.status(404).json({error:"Сотрудник не найден"});
+ res.json({ok:true,staffRole:p.data.staffRole});
+});
+
 const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
 const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
 const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30)});
@@ -65,7 +100,7 @@ app.post("/api/auth/login",(req,res)=>{
  const p=login.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
  const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);
  if(!row||!bcrypt.compareSync(p.data.password,row.password_hash))return res.status(401).json({error:"Неверный email или пароль"});
- const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role};
+ const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_role||null};
  const remember=p.data.remember,expiresIn=remember?"30d":"7d",token=sign(user,expiresIn);
  if(user.role==="admin")res.cookie("drivenow_admin_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/api/admin",maxAge:(remember?30:7)*24*60*60*1000});
  res.json({token,user});
@@ -185,7 +220,7 @@ app.get("/api/admin/overview",auth,admin,(req,res)=>{
  const monthly=db.prepare(`SELECT strftime('%Y-%m',paid_at) month,COUNT(*) bookings,COALESCE(SUM(amount),0) revenue FROM payments WHERE status='paid' AND paid_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',paid_at) ORDER BY month`).all();
  res.json({bookings:{...totals,...paid},customers,cars,utilization,recent,monthly});
 });
-app.get("/api/admin/cars",auth,admin,(_,res)=>res.json({cars:db.prepare("SELECT * FROM cars ORDER BY id DESC").all().map(c=>({...carOut(c),active:!!c.active}))}));
+app.get("/api/admin/cars",auth,fleetReadAccess,(_,res)=>res.json({cars:db.prepare("SELECT * FROM cars ORDER BY id DESC").all().map(c=>({...carOut(c),active:!!c.active}))}));
 app.post("/api/admin/cars",auth,admin,(req,res)=>{
  const p=carSchema.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте поля автомобиля"});
  const c=p.data;const r=db.prepare(`INSERT INTO cars(name,year,class,price_per_day,transmission,fuel,seats,image_url,active) VALUES(?,?,?,?,?,?,?,?,?)`).run(c.name,c.year,c.class,c.pricePerDay,c.transmission,c.fuel,c.seats,c.imageUrl,c.active?1:0);
@@ -361,21 +396,21 @@ app.patch("/api/notifications/:id/read",auth,(req,res)=>{const r=db.prepare("UPD
 
 
 // Stage 6: fleet operations, vehicle calendar, handover/return inspections and penalties
-app.get("/api/admin/calendar",auth,admin,(req,res)=>{
+app.get("/api/admin/calendar",auth,operationsAccess,(req,res)=>{
  const from=String(req.query.from||new Date().toISOString().slice(0,10));
  const to=String(req.query.to||from.slice(0,7)+"-31");
  if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to))return res.status(400).json({error:"Укажите даты в формате YYYY-MM-DD"});
  const rows=db.prepare(`SELECT b.id bookingId,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.status,b.customer_name customerName,b.customer_phone customerPhone,b.total_price totalPrice,COALESCE((SELECT status FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1),'unpaid') paymentStatus FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.status<>'cancelled' AND b.start_date<=? AND b.end_date>=? ORDER BY b.start_date,c.name`).all(to,from);
  res.json({from,to,items:rows});
 });
-app.get("/api/admin/operations",auth,admin,(req,res)=>{
+app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{
  const rows=db.prepare(`SELECT b.id bookingId,b.start_date startDate,b.end_date endDate,b.status bookingStatus,b.customer_name customerName,c.name carName,c.id carId,
  (SELECT json_group_array(json_object('type',e.event_type,'km',e.odometer_km,'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at)) FROM vehicle_events e WHERE e.booking_id=b.id) events,
  (SELECT COUNT(*) FROM penalties p WHERE p.booking_id=b.id AND p.status='unpaid') unpaidPenalties
  FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 200`).all();
  res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]')}))});
 });
-app.post("/api/admin/bookings/:id/inspection",auth,admin,(req,res)=>upload.single("photo")(req,res,err=>{
+app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>upload.single("photo")(req,res,err=>{
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить фото"});
  const p=z.object({eventType:z.enum(["handover","return"]),odometerKm:z.number().int().min(0),fuelLevel:z.number().int().min(0).max(100),conditionNotes:z.string().max(2000).optional().default(""),signedBy:z.string().trim().min(2).max(100),signatureText:z.string().trim().min(2).max(120)}).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel)});
  if(!p.success){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Проверьте данные осмотра"});}
@@ -396,35 +431,35 @@ app.post("/api/admin/bookings/:id/inspection",auth,admin,(req,res)=>upload.singl
  notifyAdmin("TopAvto: "+(p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".");
  res.status(201).json({ok:true});
  }));
-app.get("/api/admin/inspections/:id/photo",auth,admin,(req,res)=>{
+app.get("/api/admin/inspections/:id/photo",auth,operationsAccess,(req,res)=>{
  const e=db.prepare("SELECT photo_name FROM vehicle_events WHERE id=?").get(Number(req.params.id));
  if(!e?.photo_name)return res.status(404).json({error:"Фото не найдено"});const f=path.join(privateDir,e.photo_name);
  if(!fs.existsSync(f))return res.status(404).json({error:"Файл не найден"});res.setHeader("Cache-Control","private, no-store");res.sendFile(f);
 });
-app.post("/api/admin/bookings/:id/penalties",auth,admin,(req,res)=>{
+app.post("/api/admin/bookings/:id/penalties",auth,financeAccess,(req,res)=>{
  const p=z.object({reason:z.string().trim().min(3).max(300),amount:z.number().int().positive().max(1000000)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите причину и сумму штрафа"});const id=Number(req.params.id),b=db.prepare("SELECT user_id FROM bookings WHERE id=?").get(id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});const r=db.prepare("INSERT INTO penalties(booking_id,reason,amount) VALUES(?,?,?)").run(id,p.data.reason,p.data.amount);
  notify(b.user_id,"Дополнительный платёж",`По бронированию №${id} добавлено начисление: ${p.data.reason}. Сумма: ${p.data.amount}.`);
  notifyAdmin("TopAvto: по бронированию №"+id+" добавлено дополнительное начисление "+p.data.amount+" ₽.");res.status(201).json({id:Number(r.lastInsertRowid)});
 });
-app.get("/api/admin/payments",auth,admin,(req,res)=>{
+app.get("/api/admin/payments",auth,financeAccess,(req,res)=>{
  const rows=db.prepare(`SELECT p.id,p.booking_id bookingId,p.provider,p.amount,p.currency,p.status,p.provider_order_id providerOrderId,p.created_at createdAt,p.paid_at paidAt,b.customer_name customerName,b.customer_phone customerPhone,c.name carName,u.email userEmail FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC LIMIT 500`).all();
  res.json({payments:rows});
 });
-app.get("/api/admin/penalties",auth,admin,(req,res)=>res.json({penalties:db.prepare(`SELECT p.*,b.user_id userId,b.customer_name customerName,c.name carName FROM penalties p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id ORDER BY p.created_at DESC`).all()}));
-app.patch("/api/admin/penalties/:id/status",auth,admin,(req,res)=>{
+app.get("/api/admin/penalties",auth,financeAccess,(req,res)=>res.json({penalties:db.prepare(`SELECT p.*,b.user_id userId,b.customer_name customerName,c.name carName FROM penalties p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id ORDER BY p.created_at DESC`).all()}));
+app.patch("/api/admin/penalties/:id/status",auth,financeAccess,(req,res)=>{
  const p=z.object({status:z.enum(["paid","waived","unpaid"])}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Недопустимый статус"});
  const r=db.prepare("UPDATE penalties SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,Number(req.params.id));if(!r.changes)return res.status(404).json({error:"Начисление не найдено"});res.json({ok:true});
 });
-app.get("/api/admin/expenses",auth,admin,(req,res)=>{
+app.get("/api/admin/expenses",auth,financeAccess,(req,res)=>{
  const from=String(req.query.from||new Date().toISOString().slice(0,10));
  const to=String(req.query.to||new Date().toISOString().slice(0,10));
  if(!isDateOnly(from)||!isDateOnly(to)||from>to)return res.status(400).json({error:"Укажите корректный период"});
  const expenses=db.prepare(`SELECT e.id,e.car_id carId,c.name carName,e.category,e.expense_date expenseDate,e.amount,e.description,e.created_at createdAt FROM vehicle_expenses e JOIN cars c ON c.id=e.car_id WHERE e.expense_date BETWEEN ? AND ? ORDER BY e.expense_date DESC,e.id DESC`).all(from,to);
  res.json({expenses});
 });
-app.post("/api/admin/expenses",auth,admin,(req,res)=>{
+app.post("/api/admin/expenses",auth,financeAccess,(req,res)=>{
  const p=z.object({
   carId:z.number().int().positive(),
   category:z.enum(["fuel","insurance","wash","tax","parking","fine","other"]),
@@ -438,7 +473,7 @@ app.post("/api/admin/expenses",auth,admin,(req,res)=>{
   .run(p.data.carId,p.data.category,p.data.expenseDate,p.data.amount,p.data.description,req.user.id);
  res.status(201).json({id:Number(r.lastInsertRowid)});
 });
-app.get("/api/admin/fleet-profitability",auth,admin,(req,res)=>{
+app.get("/api/admin/fleet-profitability",auth,financeAccess,(req,res)=>{
  const from=String(req.query.from||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
  const to=String(req.query.to||new Date().toISOString().slice(0,10));
  if(!isDateOnly(from)||!isDateOnly(to)||from>to)return res.status(400).json({error:"Укажите корректный период"});
@@ -455,11 +490,11 @@ app.get("/api/admin/fleet-profitability",auth,admin,(req,res)=>{
  const totals=rows.reduce((a,x)=>({paidRevenue:a.paidRevenue+x.paidRevenue,maintenanceExpenses:a.maintenanceExpenses+x.maintenanceExpenses,otherExpenses:a.otherExpenses+x.otherExpenses,totalExpenses:a.totalExpenses+x.totalExpenses,netProfit:a.netProfit+x.netProfit}),{paidRevenue:0,maintenanceExpenses:0,otherExpenses:0,totalExpenses:0,netProfit:0});
  res.json({from,to,items:rows,totals});
 });
-app.get("/api/admin/maintenance",auth,admin,(req,res)=>{
+app.get("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
  const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.odometer_km odometerKm,m.cost,m.status,m.completed_at completedAt,m.created_at createdAt FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id ORDER BY CASE m.status WHEN 'planned' THEN 0 ELSE 1 END,m.due_date ASC,m.created_at DESC`).all();
  res.json({maintenance:rows});
 });
-app.post("/api/admin/maintenance",auth,admin,(req,res)=>{
+app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
  const p=z.object({
   carId:z.number().int().positive(),
   type:z.string().trim().min(2).max(60),
@@ -475,7 +510,7 @@ app.post("/api/admin/maintenance",auth,admin,(req,res)=>{
   .run(p.data.carId,p.data.type,p.data.description,p.data.dueDate,p.data.odometerKm??null,p.data.cost);
  res.status(201).json({id:Number(r.lastInsertRowid)});
 });
-app.patch("/api/admin/maintenance/:id/status",auth,admin,(req,res)=>{
+app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
  const p=z.object({status:z.enum(["planned","completed","cancelled"])}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Недопустимый статус обслуживания"});
  const completedAt=p.data.status==="completed"?"CURRENT_TIMESTAMP":"NULL";
@@ -489,7 +524,7 @@ app.post("/api/bookings/:id/signature",auth,(req,res)=>{
  db.prepare(`INSERT INTO contract_signatures(booking_id,user_id,signer_name,accepted,ip_hash) VALUES(?,?,?,?,?) ON CONFLICT(booking_id) DO UPDATE SET signer_name=excluded.signer_name,accepted=1,signed_at=CURRENT_TIMESTAMP,ip_hash=excluded.ip_hash`).run(id,req.user.id,p.data.signerName,1,crypto.createHash("sha256").update(String(req.ip)).digest("hex"));
  res.json({ok:true,signedAt:db.prepare("SELECT signed_at signedAt FROM contract_signatures WHERE booking_id=?").get(id).signedAt,notice:"Зафиксировано подтверждение в приложении; это не квалифицированная электронная подпись."});
 });
-app.get("/api/admin/signatures",auth,admin,(_,res)=>res.json({signatures:db.prepare("SELECT s.booking_id bookingId,s.signer_name signerName,s.signed_at signedAt,u.email,b.start_date startDate,b.end_date endDate FROM contract_signatures s JOIN users u ON u.id=s.user_id JOIN bookings b ON b.id=s.booking_id ORDER BY s.signed_at DESC").all()}));
+app.get("/api/admin/signatures",auth,operationsAccess,(_,res)=>res.json({signatures:db.prepare("SELECT s.booking_id bookingId,s.signer_name signerName,s.signed_at signedAt,u.email,b.start_date startDate,b.end_date endDate FROM contract_signatures s JOIN users u ON u.id=s.user_id JOIN bookings b ON b.id=s.booking_id ORDER BY s.signed_at DESC").all()}));
 
 app.use("/api",(_,res)=>res.status(404).json({error:"API endpoint not found"}));
 app.use((err,req,res,next)=>{console.error(err);if(res.headersSent)return next(err);res.status(500).json({error:"Внутренняя ошибка сервера"});});
