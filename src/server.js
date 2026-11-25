@@ -25,7 +25,7 @@ app.use("/api",rateLimit({windowMs:15*60*1000,limit:300,standardHeaders:"draft-7
 app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:"draft-7"}));
 app.use(express.static(path.resolve(here,"../public")));
 
-const sign=(user,expiresIn="7d")=>jwt.sign({sub:user.id,role:user.role,email:user.email},process.env.JWT_SECRET,{expiresIn,issuer:"drivenow-api"});
+const sign=(user,expiresIn="7d")=>jwt.sign({sub:user.id,role:user.role,email:user.email,tokenVersion:user.tokenVersion??0},process.env.JWT_SECRET,{expiresIn,issuer:"drivenow-api"});
 function cookieValue(req,name){
  const prefix=name+"=";
  for(const part of (req.headers.cookie||"").split(";")){
@@ -40,8 +40,9 @@ function auth(req,res,next){
  if(!token)return res.status(401).json({error:"Войдите в аккаунт, чтобы продолжить"});
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
-  const u=db.prepare("SELECT id,name,email,phone,role,staff_role staffRole FROM users WHERE id=?").get(p.sub);
+  const u=db.prepare("SELECT id,name,email,phone,role,staff_role staffRole,token_version tokenVersion FROM users WHERE id=?").get(p.sub);
   if(!u)return res.status(401).json({error:"Пользователь не найден"});
+  if((p.tokenVersion??0)!==u.tokenVersion)return res.status(401).json({error:"Пароль изменён. Войдите с новым паролем"});
   req.user=u;next();
  }catch{return res.status(401).json({error:"Сессия истекла. Войдите снова"});}
 }
@@ -273,7 +274,7 @@ app.post("/api/auth/login",(req,res)=>{
  const p=login.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
  const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);
  if(!row||!bcrypt.compareSync(p.data.password,row.password_hash))return res.status(401).json({error:"Неверный email или пароль"});
- const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_role||null};
+ const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0};
  const remember=p.data.remember,expiresIn=remember?"30d":"7d",token=sign(user,expiresIn);
  if(user.role==="admin")res.cookie("drivenow_admin_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/api/admin",maxAge:(remember?30:7)*24*60*60*1000});
  res.json({token,user});
@@ -283,6 +284,19 @@ app.post("/api/auth/logout",(req,res)=>{
  res.json({ok:true});
 });
 app.get("/api/auth/me",auth,(req,res)=>res.json({user:req.user}));
+app.post("/api/auth/change-password",auth,(req,res)=>{
+ if(req.user.role==="admin")return res.status(403).json({error:"Пароль администратора управляется через секреты Render"});
+ const p=z.object({currentPassword:z.string().min(8).max(100),newPassword:z.string().min(12).max(100)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Новый пароль должен содержать не менее 12 символов"});
+ const row=db.prepare("SELECT password_hash,token_version FROM users WHERE id=?").get(req.user.id);
+ if(!row||!bcrypt.compareSync(p.data.currentPassword,row.password_hash))return res.status(400).json({error:"Текущий пароль указан неверно"});
+ if(p.data.currentPassword===p.data.newPassword)return res.status(400).json({error:"Новый пароль должен отличаться от текущего"});
+ const nextVersion=row.token_version+1;
+ db.prepare("UPDATE users SET password_hash=?,token_version=? WHERE id=?").run(bcrypt.hashSync(p.data.newPassword,12),nextVersion,req.user.id);
+ const user={...req.user,tokenVersion:nextVersion},token=sign(user,"30d");
+ writeAudit(req,"auth.password.change","user",req.user.id,{sessionsRevoked:true});
+ res.json({ok:true,token,user});
+});
 app.patch("/api/profile",auth,(req,res)=>{
  const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().max(30).optional().default("")}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Имя должно содержать минимум 2 символа; проверьте телефон"});
