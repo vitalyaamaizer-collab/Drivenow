@@ -119,12 +119,20 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(malformedCspReport.status, 400, "CSP report endpoint must reject malformed payloads");
 
+  const testSessionCookies = new Map();
   const call = async (url, options = {}) => {
-    const response = await fetch(base + url, {
-      ...options,
-      headers: { "Content-Type": "application/json", ...(options.headers || {}) }
-    });
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    const authorization = headers.Authorization || headers.authorization;
+    if (authorization?.startsWith("Bearer ")) {
+      const cookie = testSessionCookies.get(authorization.slice(7));
+      delete headers.Authorization;
+      delete headers.authorization;
+      if (cookie) headers.Cookie = cookie;
+    }
+    const response = await fetch(base + url, { ...options, headers });
     const body = await response.json().catch(() => ({}));
+    const setCookie = response.headers.get("set-cookie");
+    if (body.token && setCookie) testSessionCookies.set(body.token, setCookie.split(";")[0]);
     return { response, body };
   };
 
@@ -146,6 +154,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const cookieValue = sessionCookie.split(";")[0];
   const cookieOnlySession = await call("/api/auth/me", { headers: { Cookie: cookieValue } });
   assert.equal(cookieOnlySession.response.status, 200, "HttpOnly session cookie must authenticate without a bearer token");
+  const bearerOnlySession = await fetch(base + "/api/auth/me", {
+    headers: { Authorization: `Bearer ${registration.body.token}` }
+  });
+  assert.equal(bearerOnlySession.status, 401, "Bearer tokens must no longer authenticate API requests");
   const blockedCrossSiteMutation = await call("/api/auth/logout", { method: "POST", headers: { Cookie: cookieValue } });
   assert.equal(blockedCrossSiteMutation.response.status, 403, "cookie-authenticated mutations must reject requests without a same-origin Origin");
   const customerToken = registration.body.token;
