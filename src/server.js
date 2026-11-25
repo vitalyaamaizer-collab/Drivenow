@@ -673,6 +673,8 @@ app.get("/api/admin/incidents",auth,operationsAccess,(req,res)=>{
 app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>upload.single("photo")(req,res,err=>{
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить фото"});
  const chargeCustomer=req.body.chargeCustomer==="true"||req.body.chargeCustomer==="1";
+ const currentRole=req.user.role==="admin"?"admin":req.user.staffRole;
+ if(chargeCustomer&&!["admin","manager"].includes(currentRole)){if(req.file)fs.unlinkSync(req.file.path);return res.status(403).json({error:"Только менеджер может начислить платёж клиенту"});}
  const p=z.object({
   incidentType:z.enum(["damage","accident","traffic_fine","fuel","other"]),
   description:z.string().trim().min(3).max(1000),
@@ -696,6 +698,7 @@ app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>up
    return {incidentId,penaltyId};
   })();
   if(result.penaltyId)notify(booking.userId,"Дополнительный платёж",`По бронированию №${bookingId} добавлено начисление за инцидент. Сумма: ${p.data.amount} ₽.`);
+  notifyAdmin("TopAvto: зафиксирован инцидент по бронированию №"+bookingId+". Тип: "+p.data.incidentType+".");
   writeAudit(req,"incident.create","vehicle_incident",result.incidentId,{bookingId,carId:booking.carId,incidentType:p.data.incidentType,amount:p.data.amount,chargeCustomer,photoAttached:!!req.file,penaltyId:result.penaltyId});
   res.status(201).json(result);
  }catch(error){
