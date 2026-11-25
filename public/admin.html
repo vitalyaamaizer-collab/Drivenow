@@ -216,7 +216,7 @@ $('loyaltySettingsForm').onsubmit=async e=>{
 async function loadAudit(){
  try{
   const d=await api('/admin/audit?limit=200');
-  const actions={ 'staff.create':'Создание сотрудника','staff.role.update':'Изменение роли','promo.create':'Создание промокода','promo.active.update':'Статус промокода','extra.create':'Создание услуги','extra.active.update':'Статус услуги','tariff.create':'Создание тарифа','tariff.active.update':'Статус тарифа','expense.create':'Добавление расхода','maintenance.create':'Планирование ТО','maintenance.status.update':'Статус ТО','booking.create':'Создание брони','booking.cancel':'Отмена брони','booking.status.update':'Статус брони','penalty.create':'Доп. начисление','penalty.status.update':'Статус начисления','vehicle.inspection':'Осмотр автомобиля','incident.create':'Регистрация инцидента','incident.status.update':'Статус инцидента','loyalty.settings.update':'Настройки лояльности','backup.download':'Скачивание бэкапа','documents.requirement.update':'Требование проверки документов','document.review':'Решение по документу','auth.password.change':'Смена пароля' };
+  const actions={ 'staff.create':'Создание сотрудника','staff.role.update':'Изменение роли','staff.status.update':'Статус учётной записи','promo.create':'Создание промокода','promo.active.update':'Статус промокода','extra.create':'Создание услуги','extra.active.update':'Статус услуги','tariff.create':'Создание тарифа','tariff.active.update':'Статус тарифа','expense.create':'Добавление расхода','maintenance.create':'Планирование ТО','maintenance.status.update':'Статус ТО','booking.create':'Создание брони','booking.cancel':'Отмена брони','booking.status.update':'Статус брони','penalty.create':'Доп. начисление','penalty.status.update':'Статус начисления','vehicle.inspection':'Осмотр автомобиля','incident.create':'Регистрация инцидента','incident.status.update':'Статус инцидента','loyalty.settings.update':'Настройки лояльности','backup.download':'Скачивание бэкапа','documents.requirement.update':'Требование проверки документов','document.review':'Решение по документу','auth.password.change':'Смена пароля' };
   $('auditRows').innerHTML=table(['Дата','Сотрудник','Роль','Действие','Объект','Детали'],(d.events||[]).map(e=>`<tr><td>${esc(e.createdAt)}</td><td>${e.actorUserId?'#'+e.actorUserId:'Система'}</td><td>${esc(e.actorRole)}</td><td>${esc(actions[e.action]||e.action)}</td><td>${esc(e.entityType)} ${esc(e.entityId)}</td><td><small>${esc(JSON.stringify(e.details||{}))}</small></td></tr>`));
  }catch(e){$('auditRows').textContent=e.message}
 }
@@ -272,11 +272,17 @@ const staffRoleNames={manager:'Менеджер',operator:'Оператор',mec
 async function loadStaff(){
  try{
   const d=await api('/admin/staff');
-  $('staffRows').innerHTML=table(['Сотрудник','Email','Телефон','Доступ'],(d.staff||[]).map(s=>`<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.email)}</td><td>${esc(s.phone||'—')}</td><td><select class="field" style="min-width:145px;padding:6px" onchange="changeStaffRole(${s.id},this.value)"><option value="manager" ${s.staffRole==='manager'?'selected':''}>Менеджер</option><option value="operator" ${s.staffRole==='operator'?'selected':''}>Оператор</option><option value="mechanic" ${s.staffRole==='mechanic'?'selected':''}>Механик</option><option value="accountant" ${s.staffRole==='accountant'?'selected':''}>Бухгалтер</option><option value="revoke">Отозвать доступ</option></select></td></tr>`));
+  $('staffRows').innerHTML=table(['Сотрудник','Email','Телефон','Статус аккаунта','Роль'],(d.staff||[]).map(s=>`<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.email)}</td><td>${esc(s.phone||'—')}</td><td><span class="pill ${s.isActive?'confirmed':'cancelled'}">${s.isActive?'Активен':'Отключён'}</span><br><button class="btn ${s.isActive?'danger':'primary'}" style="margin-top:6px" onclick="toggleStaffStatus(${s.id},${!s.isActive})">${s.isActive?'Отключить':'Включить'}</button></td><td><select class="field" style="min-width:145px;padding:6px" onchange="changeStaffRole(${s.id},this.value)"><option value="manager" ${s.staffRole==='manager'?'selected':''}>Менеджер</option><option value="operator" ${s.staffRole==='operator'?'selected':''}>Оператор</option><option value="mechanic" ${s.staffRole==='mechanic'?'selected':''}>Механик</option><option value="accountant" ${s.staffRole==='accountant'?'selected':''}>Бухгалтер</option><option value="revoke">Снять роль сотрудника</option></select></td></tr>`));
  }catch(e){$('staffRows').textContent=e.message}
 }
+window.toggleStaffStatus=async(id,active)=>{
+ const action=active?'включить':'отключить';
+ if(!confirm((active?'Восстановить':'Полностью отключить')+' учётную запись сотрудника? Все его текущие сессии будут отозваны.')){await loadStaff();return}
+ try{await api('/admin/staff/'+id+'/status',{method:'PATCH',body:JSON.stringify({active})});await loadStaff()}
+ catch(e){alert(e.message);await loadStaff()}
+};
 window.changeStaffRole=async(id,value)=>{
- if(value==='revoke'&&!confirm('Отозвать доступ сотрудника к рабочим разделам?')){await loadStaff();return}
+ if(value==='revoke'&&!confirm('Снять роль сотрудника? Аккаунт останется клиентским.')){await loadStaff();return}
  try{await api('/admin/staff/'+id+'/role',{method:'PATCH',body:JSON.stringify({staffRole:value==='revoke'?null:value})});await loadStaff()}
  catch(e){alert(e.message);await loadStaff()}
 };

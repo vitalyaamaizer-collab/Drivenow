@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS users (
  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL,
  email TEXT NOT NULL UNIQUE COLLATE NOCASE, phone TEXT,
  password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'customer'
- CHECK(role IN ('customer','admin')), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ CHECK(role IN ('customer','admin')), is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)), created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS cars (
  id INTEGER PRIMARY KEY, name TEXT NOT NULL, year INTEGER NOT NULL, class TEXT NOT NULL,
@@ -472,6 +472,13 @@ if (!englishFleetNamesMigration) {
  if (!mustChangePasswordColumns.some(column => column.name === "must_change_password")) {
   db.exec("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK(must_change_password IN (0,1))");
  }
+
+ // Active status allows administrators to suspend staff accounts without deleting their history.
+ const activeColumns = db.pragma("table_info(users)");
+ if (!activeColumns.some(column => column.name === "is_active")) {
+  db.exec("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1))");
+ }
+ db.exec("CREATE INDEX IF NOT EXISTS idx_users_staff_active ON users(staff_role,is_active)");
 
  // Manual refund ledger: records requests and evidence without calling a payment provider.
  db.exec(`
