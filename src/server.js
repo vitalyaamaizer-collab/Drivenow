@@ -666,6 +666,61 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  notifyAdmin("TopAvto: "+(p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".");
  res.status(201).json({ok:true});
  }));
+app.get("/api/admin/incidents",auth,operationsAccess,(req,res)=>{
+ const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.car_id carId,c.name carName,b.customer_name customerName,b.start_date startDate,b.end_date endDate,i.incident_type incidentType,i.description,i.amount,i.charge_customer chargeCustomer,i.status,i.penalty_id penaltyId,i.photo_stored_name photoStoredName,u.name reportedBy,i.created_at createdAt FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id JOIN cars c ON c.id=i.car_id LEFT JOIN users u ON u.id=i.reported_by ORDER BY i.id DESC LIMIT 300`).all().map(x=>({...x,chargeCustomer:!!x.chargeCustomer,photoAvailable:!!x.photoStoredName,photoStoredName:undefined}));
+ res.json({incidents});
+});
+app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>upload.single("photo")(req,res,err=>{
+ if(err)return res.status(400).json({error:err.message||"Не удалось загрузить фото"});
+ const chargeCustomer=req.body.chargeCustomer==="true"||req.body.chargeCustomer==="1";
+ const p=z.object({
+  incidentType:z.enum(["damage","accident","traffic_fine","fuel","other"]),
+  description:z.string().trim().min(3).max(1000),
+  amount:z.number().int().min(0).max(1000000),
+  chargeCustomer:z.boolean()
+ }).safeParse({...req.body,amount:Number(req.body.amount||0),chargeCustomer});
+ if(!p.success||(chargeCustomer&&p.data.amount<=0)){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Проверьте тип инцидента, описание и сумму"});}
+ const bookingId=Number(req.params.id),booking=db.prepare("SELECT id,user_id userId,car_id carId FROM bookings WHERE id=?").get(bookingId);
+ if(!booking){if(req.file)fs.unlinkSync(req.file.path);return res.status(404).json({error:"Бронирование не найдено"});}
+ try{
+  const result=db.transaction(()=>{
+   const incident=db.prepare("INSERT INTO vehicle_incidents(booking_id,car_id,incident_type,description,amount,charge_customer,status,photo_stored_name,photo_original_name,reported_by) VALUES(?,?,?,?,?,?,?, ?,?,?)")
+    .run(bookingId,booking.carId,p.data.incidentType,p.data.description,p.data.amount,chargeCustomer?1:0,chargeCustomer?"charged":"reported",req.file?.filename||null,req.file?.originalname||null,req.user.id);
+   const incidentId=Number(incident.lastInsertRowid);let penaltyId=null;
+   if(chargeCustomer){
+    const reason=("Инцидент ("+p.data.incidentType+"): "+p.data.description).slice(0,300);
+    const penalty=db.prepare("INSERT INTO penalties(booking_id,reason,amount) VALUES(?,?,?)").run(bookingId,reason,p.data.amount);
+    penaltyId=Number(penalty.lastInsertRowid);
+    db.prepare("UPDATE vehicle_incidents SET penalty_id=? WHERE id=?").run(penaltyId,incidentId);
+   }
+   return {incidentId,penaltyId};
+  })();
+  if(result.penaltyId)notify(booking.userId,"Дополнительный платёж",`По бронированию №${bookingId} добавлено начисление за инцидент. Сумма: ${p.data.amount} ₽.`);
+  writeAudit(req,"incident.create","vehicle_incident",result.incidentId,{bookingId,carId:booking.carId,incidentType:p.data.incidentType,amount:p.data.amount,chargeCustomer,photoAttached:!!req.file,penaltyId:result.penaltyId});
+  res.status(201).json(result);
+ }catch(error){
+  if(req.file)try{fs.unlinkSync(req.file.path)}catch{}
+  console.error("Incident creation failed:",error.message);
+  res.status(500).json({error:"Не удалось сохранить инцидент"});
+ }
+}));
+app.get("/api/admin/incidents/:id/photo",auth,operationsAccess,(req,res)=>{
+ const incident=db.prepare("SELECT photo_stored_name photoName FROM vehicle_incidents WHERE id=?").get(Number(req.params.id));
+ if(!incident?.photoName)return res.status(404).json({error:"Фото не найдено"});
+ const file=path.join(privateDir,incident.photoName);
+ if(!fs.existsSync(file))return res.status(404).json({error:"Файл не найден"});
+ res.setHeader("Cache-Control","private, no-store");res.sendFile(file);
+});
+app.patch("/api/admin/incidents/:id/status",auth,financeAccess,(req,res)=>{
+ const p=z.object({status:z.enum(["resolved","waived"])}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Недопустимый статус инцидента"});
+ const id=Number(req.params.id),incident=db.prepare("SELECT id,penalty_id penaltyId FROM vehicle_incidents WHERE id=?").get(id);
+ if(!incident)return res.status(404).json({error:"Инцидент не найден"});
+ if(p.data.status==="waived"&&incident.penaltyId)db.prepare("UPDATE penalties SET status='waived',updated_at=CURRENT_TIMESTAMP WHERE id=?").run(incident.penaltyId);
+ db.prepare("UPDATE vehicle_incidents SET status=?,resolved_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,req.user.id,id);
+ writeAudit(req,"incident.status.update","vehicle_incident",id,{status:p.data.status,penaltyId:incident.penaltyId});
+ res.json({ok:true,status:p.data.status});
+});
 app.get("/api/admin/inspections/:id/photo",auth,operationsAccess,(req,res)=>{
  const e=db.prepare("SELECT photo_name FROM vehicle_events WHERE id=?").get(Number(req.params.id));
  if(!e?.photo_name)return res.status(404).json({error:"Фото не найдено"});const f=path.join(privateDir,e.photo_name);
