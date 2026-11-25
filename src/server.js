@@ -420,7 +420,7 @@ app.post("/api/auth/change-password",auth,(req,res)=>{
  db.prepare("UPDATE users SET password_hash=?,token_version=?,must_change_password=0 WHERE id=?").run(bcrypt.hashSync(p.data.newPassword,12),nextVersion,req.user.id);
  const user={...req.user,tokenVersion:nextVersion,mustChangePassword:false},token=sign(user,"30d");setSessionCookie(res,token,true,req.user.role!=="customer"||!!req.user.staffRole);
  writeAudit(req,"auth.password.change","user",req.user.id,{sessionsRevoked:true});
- res.json({ok:true,token,user});
+ res.json({ok:true,user});
 });
 app.patch("/api/profile",auth,(req,res)=>{
  const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().max(30).optional().default("")}).safeParse(req.body);
