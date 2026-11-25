@@ -417,6 +417,44 @@ app.patch("/api/admin/penalties/:id/status",auth,admin,(req,res)=>{
  const p=z.object({status:z.enum(["paid","waived","unpaid"])}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Недопустимый статус"});
  const r=db.prepare("UPDATE penalties SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,Number(req.params.id));if(!r.changes)return res.status(404).json({error:"Начисление не найдено"});res.json({ok:true});
 });
+app.get("/api/admin/expenses",auth,admin,(req,res)=>{
+ const from=String(req.query.from||new Date().toISOString().slice(0,10));
+ const to=String(req.query.to||new Date().toISOString().slice(0,10));
+ if(!isDateOnly(from)||!isDateOnly(to)||from>to)return res.status(400).json({error:"Укажите корректный период"});
+ const expenses=db.prepare(`SELECT e.id,e.car_id carId,c.name carName,e.category,e.expense_date expenseDate,e.amount,e.description,e.created_at createdAt FROM vehicle_expenses e JOIN cars c ON c.id=e.car_id WHERE e.expense_date BETWEEN ? AND ? ORDER BY e.expense_date DESC,e.id DESC`).all(from,to);
+ res.json({expenses});
+});
+app.post("/api/admin/expenses",auth,admin,(req,res)=>{
+ const p=z.object({
+  carId:z.number().int().positive(),
+  category:z.enum(["fuel","insurance","wash","tax","parking","fine","other"]),
+  expenseDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  amount:z.number().int().positive().max(10000000),
+  description:z.string().trim().min(2).max(500)
+ }).safeParse(req.body);
+ if(!p.success||!isDateOnly(p.data?.expenseDate))return res.status(400).json({error:"Проверьте автомобиль, категорию, дату, сумму и описание"});
+ if(!db.prepare("SELECT id FROM cars WHERE id=?").get(p.data.carId))return res.status(404).json({error:"Автомобиль не найден"});
+ const r=db.prepare("INSERT INTO vehicle_expenses(car_id,category,expense_date,amount,description,created_by) VALUES(?,?,?,?,?,?)")
+  .run(p.data.carId,p.data.category,p.data.expenseDate,p.data.amount,p.data.description,req.user.id);
+ res.status(201).json({id:Number(r.lastInsertRowid)});
+});
+app.get("/api/admin/fleet-profitability",auth,admin,(req,res)=>{
+ const from=String(req.query.from||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
+ const to=String(req.query.to||new Date().toISOString().slice(0,10));
+ if(!isDateOnly(from)||!isDateOnly(to)||from>to)return res.status(400).json({error:"Укажите корректный период"});
+ const rows=db.prepare(`
+  SELECT c.id carId,c.name carName,
+   COALESCE((SELECT SUM(p.amount) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.car_id=c.id AND p.status='paid' AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
+   COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
+   COALESCE((SELECT SUM(e.amount) FROM vehicle_expenses e WHERE e.car_id=c.id AND e.expense_date BETWEEN ? AND ?),0) otherExpenses
+  FROM cars c WHERE c.active=1 ORDER BY c.name
+ `).all(from,to,from,to,from,to).map(x=>{
+  const totalExpenses=Number(x.maintenanceExpenses||0)+Number(x.otherExpenses||0);
+  return {...x,paidRevenue:Number(x.paidRevenue||0),maintenanceExpenses:Number(x.maintenanceExpenses||0),otherExpenses:Number(x.otherExpenses||0),totalExpenses,netProfit:Number(x.paidRevenue||0)-totalExpenses};
+ });
+ const totals=rows.reduce((a,x)=>({paidRevenue:a.paidRevenue+x.paidRevenue,maintenanceExpenses:a.maintenanceExpenses+x.maintenanceExpenses,otherExpenses:a.otherExpenses+x.otherExpenses,totalExpenses:a.totalExpenses+x.totalExpenses,netProfit:a.netProfit+x.netProfit}),{paidRevenue:0,maintenanceExpenses:0,otherExpenses:0,totalExpenses:0,netProfit:0});
+ res.json({from,to,items:rows,totals});
+});
 app.get("/api/admin/maintenance",auth,admin,(req,res)=>{
  const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.odometer_km odometerKm,m.cost,m.status,m.completed_at completedAt,m.created_at createdAt FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id ORDER BY CASE m.status WHEN 'planned' THEN 0 ELSE 1 END,m.due_date ASC,m.created_at DESC`).all();
  res.json({maintenance:rows});
