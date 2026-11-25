@@ -1023,7 +1023,7 @@ test("TopAvto pages load JavaScript from external same-origin files", async () =
   ];
   for (const [page, script] of pages) {
     const html = await readFile(new URL(`../public/${page}`, import.meta.url), "utf8");
-    assert.equal(html.split("<script").length - 1, 1, `${page} should have exactly one application script`);
+    assert.equal(html.split("<script").length - 1, 2, `${page} should load the shared handler and one application script`);
     assert.ok(html.includes(`<script src="/js/${script}"></script>`), `${page} should load its same-origin script`);
     const jsPath = new URL(`../public/js/${script}`, import.meta.url);
     const js = await readFile(jsPath, "utf8");
