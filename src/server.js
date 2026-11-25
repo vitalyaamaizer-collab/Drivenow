@@ -33,10 +33,8 @@ app.use(helmet({
    scriptSrc:["'self'"],
    styleSrc:["'self'","'unsafe-inline'"],
    workerSrc:["'self'","blob:"],
-   upgradeInsecureRequests:null
-  }
- }
-  reportUri:["/api/csp-report"]
+   upgradeInsecureRequests:null,
+   reportUri:["/api/csp-report"]
   }
  }
 }));
