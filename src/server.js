@@ -1044,7 +1044,7 @@ app.get("/api/admin/calendar",auth,operationsAccess,(req,res)=>{
 });
 app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{
  const rows=db.prepare(`SELECT b.id bookingId,b.start_date startDate,b.end_date endDate,b.status bookingStatus,b.customer_name customerName,c.name carName,c.id carId,
- (SELECT json_group_array(json_object('id',e.id,'type',e.event_type,'km',e.odometer_km,'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at,'legacyPhoto',CASE WHEN e.photo_name IS NOT NULL THEN 1 ELSE 0 END)) FROM vehicle_events e WHERE e.booking_id=b.id) events,
+ (SELECT json_group_array(json_object('id',e.id,'type',e.event_type,'km',e.odometer_km,'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at,'legacyPhoto',CASE WHEN e.photo_name IS NOT NULL THEN 1 ELSE 0 END,'hasSignature',CASE WHEN LENGTH(e.signature_data)>0 THEN 1 ELSE 0 END,'damageMarks',e.damage_marks_json)) FROM vehicle_events e WHERE e.booking_id=b.id) events,
  (SELECT COUNT(*) FROM penalties p WHERE p.booking_id=b.id AND p.status='unpaid') unpaidPenalties
  FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 200`).all();
  res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]').map(e=>({...e,photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(e.id),legacyPhoto:!!e.legacyPhoto}))}))});
@@ -1058,12 +1058,49 @@ app.get("/api/admin/vehicle-events/:eventId/photos/:photoId",auth,operationsAcce
  const file=path.join(privateDir,storedName);if(!fs.existsSync(file))return res.status(404).json({error:"Файл фотографии не найден"});
  res.type(mimeType);res.setHeader("Content-Disposition",'inline; filename="topavto-inspection-photo"');res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.sendFile(file);
 });
+app.get("/api/admin/bookings/:id/inspection-act/:eventType",auth,operationsAccess,(req,res)=>{
+ const id=Number(req.params.id),type=req.params.eventType;
+ if(!Number.isSafeInteger(id)||id<1||!["handover","return"].includes(type))return res.status(400).json({error:"Некорректный акт осмотра"});
+ const row=db.prepare(`SELECT e.*,b.customer_name customerName,b.customer_phone customerPhone,b.start_date startDate,b.end_date endDate,b.days,b.total_price totalPrice,c.name carName,c.year carYear
+  FROM vehicle_events e JOIN bookings b ON b.id=e.booking_id JOIN cars c ON c.id=e.car_id WHERE e.booking_id=? AND e.event_type=?`).get(id,type);
+ if(!row)return res.status(404).json({error:"Акт осмотра не найден"});
+ const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ const marks=JSON.parse(row.damage_marks_json||"[]");
+ const kinds={scratch:"Царапина",dent:"Вмятина",chip:"Скол",crack:"Трещина"};
+ const svgMarks=marks.map((m,i)=>`<g><circle cx="${m.x*0.3}" cy="${m.y*0.5}" r="11" fill="#b51f3b" stroke="#fff" stroke-width="2"/><text x="${m.x*0.3}" y="${m.y*0.5+4}" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">${i+1}</text></g>`).join("");
+ const photos=db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(row.id);
+ const photoHtml=photos.map(p=>`<img src="/api/admin/vehicle-events/${row.id}/photos/${p.id}" alt="Фото осмотра">`).join("");
+ const signature=row.signature_data?`<img class="signature" src="${esc(row.signature_data)}" alt="Подпись клиента">`:"<span>Подпись не сохранена в старой записи</span>";
+ const typeLabel=type==="handover"?"Акт приёма-передачи автомобиля (выдача)":"Акт возврата автомобиля";
+ const markList=marks.length?marks.map((m,i)=>`<li>№${i+1} — ${kinds[m.kind]||"Повреждение"} (координаты на схеме: ${m.x}, ${m.y})</li>`).join(""):"<li>Отметки повреждений на схеме отсутствуют</li>";
+ res.setHeader("Cache-Control","private, no-store");
+ res.type("html").send(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${typeLabel} №${id}</title><link rel="stylesheet" href="/css/contract.css"><style>.act-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.damage-map{width:230px;max-width:100%;border:1px solid #ddd;border-radius:12px}.photos{display:flex;flex-wrap:wrap;gap:10px}.photos img{width:180px;height:130px;object-fit:cover;border:1px solid #ddd;border-radius:8px}.signature{max-width:300px;max-height:100px;object-fit:contain;border-bottom:1px solid #333}.muted{color:#667085;font-size:12px}@media print{.contract-actions{display:none}.act-grid{break-inside:avoid}.photos img{break-inside:avoid}}@media(max-width:600px){.act-grid{grid-template-columns:1fr}}</style></head><body><main>
+ <h1>${typeLabel}</h1><p>Бронирование №${id} · TopAvto · Сформировано ${esc(row.created_at)}</p>
+ <table><tr><th>Клиент</th><td>${esc(row.customerName)}</td></tr><tr><th>Телефон</th><td>${esc(row.customerPhone)}</td></tr><tr><th>Автомобиль</th><td>${esc(row.carName)} ${esc(row.carYear)}</td></tr><tr><th>Период аренды</th><td>${esc(row.startDate)} — ${esc(row.endDate)} (${row.days} дн.)</td></tr><tr><th>Стоимость бронирования</th><td>${Number(row.totalPrice).toLocaleString("ru-RU")} ₽</td></tr><tr><th>Пробег</th><td>${row.odometer_km.toLocaleString("ru-RU")} км</td></tr><tr><th>Уровень топлива</th><td>${row.fuel_level}%</td></tr><tr><th>Осмотр</th><td>${type==="handover"?"Перед выдачей":"При возврате"}</td></tr></table>
+ <h2>Состояние автомобиля</h2><p>${esc(row.condition_notes)||"Без дополнительных замечаний"}</p>
+ <div class="act-grid"><section><h3>Схема повреждений</h3><svg class="damage-map" viewBox="0 0 300 500" role="img" aria-label="Схема автомобиля с отмеченными повреждениями"><path d="M92 18 Q150 0 208 18 L230 65 L250 135 L258 365 L230 435 L208 482 Q150 500 92 482 L70 435 L42 365 L50 135 L70 65 Z" fill="#f3f5f8" stroke="#344054" stroke-width="4"/><path d="M82 112 Q150 90 218 112 L220 190 Q150 205 80 190 Z M80 310 Q150 295 220 310 L218 390 Q150 410 82 390 Z" fill="#dbe4ef" stroke="#667085" stroke-width="2"/><path d="M62 205 L238 205 M62 295 L238 295" stroke="#98a2b3" stroke-width="2"/>${svgMarks}</svg><ul>${markList}</ul></section><section><h3>Подпись клиента</h3><p>ФИО: ${esc(row.signed_by)}</p>${signature}<p class="muted">Сотрудник, оформивший осмотр: ${esc(req.user.name||"TopAvto")}</p></section></div>
+ <h2>Фотографии осмотра</h2><div class="photos">${photoHtml||"<p>Фотографии не приложены</p>"}</div>
+ <p class="muted">Документ сформирован из данных системы TopAvto. Он фиксирует состояние автомобиля и подтверждение клиента; сам по себе не является квалифицированной электронной подписью и не заменяет проверку условий договора.</p>
+ <div class="contract-actions"><button id="printContract" type="button">Печать / сохранить PDF</button><p class="print-hint">На iPhone: нажмите «Печать», откройте предпросмотр двумя пальцами, затем «Поделиться» → «Сохранить в Файлы».</p></div>
+ </main><script src="/js/print.js"></script></body></html>`);
+});
 app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>upload.array("photos",8)(req,res,err=>{
  const files=req.files||[],cleanup=()=>files.forEach(file=>{try{fs.unlinkSync(file.path)}catch{}});
  if(err){cleanup();return res.status(400).json({error:err.message||"Не удалось загрузить фотографии"});}
  if(files.length>8||files.reduce((sum,file)=>sum+file.size,0)>32*1024*1024){cleanup();return res.status(400).json({error:"Можно приложить до 8 фотографий общим размером не более 32 МБ"});}
  if(files.some(file=>!validUploadSignature(file,{imagesOnly:true}))){cleanup();return res.status(400).json({error:"Каждая фотография должна быть настоящим файлом JPG или PNG"});}
- const p=z.object({eventType:z.enum(["handover","return"]),odometerKm:z.number().int().min(0),fuelLevel:z.number().int().min(0).max(100),conditionNotes:z.string().max(2000).optional().default(""),signedBy:z.string().trim().min(2).max(100),signatureText:z.string().trim().min(2).max(120)}).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel)});
+ let damageMarksInput=[];
+ try{damageMarksInput=JSON.parse(req.body.damageMarks||"[]");}catch{cleanup();return res.status(400).json({error:"Некорректные отметки повреждений"});}
+ const p=z.object({
+  eventType:z.enum(["handover","return"]),
+  odometerKm:z.number().int().min(0),
+  fuelLevel:z.number().int().min(0).max(100),
+  conditionNotes:z.string().max(2000).optional().default(""),
+  signedBy:z.string().trim().min(2).max(100),
+  signatureText:z.string().trim().min(2).max(120),
+  signatureData:z.string().min(100).max(200000).regex(/^data:image\\/png;base64,[A-Za-z0-9+/]+={0,2}$/),
+  damageMarks:z.array(z.object({x:z.number().int().min(0).max(1000),y:z.number().int().min(0).max(1000),kind:z.enum(["scratch","dent","chip","crack"])})).max(30).default([])
+ }).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel),damageMarks:damageMarksInput});
  if(!p.success){cleanup();return res.status(400).json({error:"Проверьте данные осмотра"});}
  if(p.data.signatureText!==p.data.signedBy){cleanup();return res.status(400).json({error:"Повторное ФИО должно полностью совпадать"});}
  const id=Number(req.params.id),b=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
@@ -1078,7 +1115,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  if(previous&&p.data.odometerKm<previous.odometer_km){cleanup();return res.status(400).json({error:"Пробег не может быть меньше предыдущего показания"});}
  try{
   const save=db.transaction(()=>{
-   const inserted=db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text) VALUES(?,?,?,?,?,?,?,?,?)`).run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,files[0]?.filename||null,p.data.signedBy,p.data.signatureText);
+   const inserted=db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text,signature_data,damage_marks_json) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,files[0]?.filename||null,p.data.signedBy,p.data.signatureText,p.data.signatureData,JSON.stringify(p.data.damageMarks));
    const eventId=Number(inserted.lastInsertRowid),addPhoto=db.prepare("INSERT INTO vehicle_event_photos(vehicle_event_id,original_name,stored_name,mime_type) VALUES(?,?,?,?)");
    for(const file of files)addPhoto.run(eventId,path.basename(file.originalname).slice(0,180)||"photo",file.filename,file.mimetype);
    return eventId;
