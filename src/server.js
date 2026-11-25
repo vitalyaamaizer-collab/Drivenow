@@ -52,7 +52,7 @@ const admin=(req,res,next)=>req.user.role==="admin"?next():res.status(403).json(
 const requireStaff=(...roles)=>(req,res,next)=>{
  const role=req.user.role==="admin"?"admin":req.user.staffRole;
  if(role==="admin"||roles.includes(role))return next();
- return res.status(403).json({error:"Недостаточно прав для этой операции"});
+ return res.status(403).json({error:"Недостаточно прав для этой операции",debugRole:role,debugAllowed:roles});
 };
 const operationsAccess=requireStaff("manager","operator");
 const financeAccess=requireStaff("manager","accountant");
