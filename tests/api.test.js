@@ -311,14 +311,27 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     });
     assert.equal(login.response.status, 200);
     assert.equal(login.body.user.staffRole, staffRole);
-    return { id: created.body.staff.id, headers: { Authorization: `Bearer ${login.body.token}` } };
+    assert.equal(login.body.user.mustChangePassword, true);
+    const temporaryHeaders = { Authorization: `Bearer ${login.body.token}` };
+    assert.equal((await call("/api/admin/calendar", { headers: temporaryHeaders })).response.status, 403);
+    const firstPasswordChange = await call("/api/auth/change-password", {
+      method: "POST",
+      headers: temporaryHeaders,
+      body: JSON.stringify({ currentPassword: temporaryCredential, newPassword: "staff-first-login-password-456" })
+    });
+    assert.equal(firstPasswordChange.response.status, 200);
+    assert.equal((await call("/api/auth/me", { headers: temporaryHeaders })).response.status, 401);
+    assert.equal(firstPasswordChange.body.user.mustChangePassword, false);
+    const permanentHeaders = { Authorization: `Bearer ${firstPasswordChange.body.token}` };
+    assert.equal((await call("/api/admin/calendar", { headers: permanentHeaders })).response.status, 200);
+    return { id: created.body.staff.id, headers: permanentHeaders };
   };
 
   const operator = await createStaff("Оператор тест", "operator@example.test", "operator");
   const staffPasswordChange = await call("/api/auth/change-password", {
     method: "POST",
     headers: operator.headers,
-    body: JSON.stringify({ currentPassword: temporaryCredential, newPassword: "operator-new-password-456" })
+    body: JSON.stringify({ currentPassword: "staff-first-login-password-456", newPassword: "operator-new-password-456" })
   });
   assert.equal(staffPasswordChange.response.status, 200);
   assert.equal((await call("/api/auth/me", { headers: operator.headers })).response.status, 401);
