@@ -479,6 +479,17 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     method: "POST", headers: authHeaders, body: JSON.stringify({})
   });
   assert.equal(blockedCheckout.response.status, 409);
+  const handoverForm = new FormData();
+  handoverForm.append("eventType", "handover");
+  handoverForm.append("odometerKm", "45000");
+  handoverForm.append("fuelLevel", "80");
+  handoverForm.append("conditionNotes", "Документы ещё не одобрены");
+  handoverForm.append("signedBy", "Тестовый сотрудник");
+  handoverForm.append("signatureText", "Тестовый сотрудник");
+  const blockedHandover = await fetch(base + `/api/admin/bookings/${earnBooking.body.booking.id}/inspection`, {
+    method: "POST", headers: adminHeaders, body: handoverForm
+  });
+  assert.equal(blockedHandover.status, 409);
 
   const bookingDocuments = await call("/api/admin/documents", { headers: adminHeaders });
   const docsForBooking = bookingDocuments.body.documents.filter(doc => doc.bookingId === earnBooking.body.booking.id);
