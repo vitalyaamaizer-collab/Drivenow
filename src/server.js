@@ -89,7 +89,7 @@ app.get("/api/cars",(req,res)=>{
 });
 app.get("/api/cars/:id/availability",(req,res)=>{
  const carId=Number(req.params.id),from=String(req.query.from||""),to=String(req.query.to||"");
- const datePattern=/^\\d{4}-\\d{2}-\\d{2}$/;
+ const datePattern=/^\d{4}-\d{2}-\d{2}$/;
  if(!Number.isSafeInteger(carId)||carId<1||!datePattern.test(from)||!datePattern.test(to)||from>=to){
   return res.status(400).json({error:"Укажите корректный автомобиль и период"});
  }
