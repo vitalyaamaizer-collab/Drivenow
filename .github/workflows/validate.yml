@@ -92,4 +92,4 @@ jobs:
           done
           node -e "const h=require('/tmp/health.json'); if(!h.ok) process.exit(1)"
           curl --silent --fail http://127.0.0.1:3210/api/cars > /tmp/cars.json
-          node --input-type=module -e "import fs from 'node:fs'; const d=JSON.parse(fs.readFileSync('/tmp/cars.json')); if(d.cars.length!==8) throw new Error('Expected 8 demo cars'); if(d.cars.some(c=>c.pricePerDay<1000)) throw new Error('Car prices are not in RUB'); console.log('API health and 8 RUB-priced demo cars: OK')"
+          node --input-type=module -e "import fs from 'node:fs'; const d=JSON.parse(fs.readFileSync('/tmp/cars.json')); if(d.cars.length!==11) throw new Error('Expected 11 TopAvto fleet cars'); if(d.cars.some(c=>c.pricePerDay<1000)) throw new Error('Car prices are not in RUB'); console.log('API health and 11 RUB-priced TopAvto fleet cars: OK')"
