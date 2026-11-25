@@ -721,6 +721,12 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     });
     assert.equal(approved.response.status, 200);
   }
+  const confirmEarnBooking = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "confirmed" })
+  });
+  assert.equal(confirmEarnBooking.response.status, 200);
+  assert.equal(confirmEarnBooking.body.reviewStatus, "approved");
+
   const checkoutAfterApproval = await call(`/api/bookings/${earnBooking.body.booking.id}/checkout`, {
     method: "POST", headers: authHeaders, body: JSON.stringify({})
   });
@@ -756,6 +762,11 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     });
     assert.equal(approved.response.status, 200);
   }
+  const confirmRefundBooking = await call(`/api/admin/bookings/${refundBooking.body.booking.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "confirmed" })
+  });
+  assert.equal(confirmRefundBooking.response.status, 200);
+
   const refundCheckout = await call(`/api/bookings/${refundBooking.body.booking.id}/checkout`, {
     method: "POST", headers: authHeaders, body: JSON.stringify({})
   });
