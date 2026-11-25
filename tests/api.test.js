@@ -263,6 +263,29 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(overview.body.bookings.total, 1);
   const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
 
+  const customerDirectory = await call("/api/admin/customers?segment=pending", { headers: adminHeaders });
+  assert.equal(customerDirectory.response.status, 200);
+  assert.ok(customerDirectory.body.customers.some(item => item.id === registration.body.user.id), "pending segment must include clients with requests awaiting review");
+  const customerProfile = await call("/api/admin/customers/" + registration.body.user.id, { headers: adminHeaders });
+  assert.equal(customerProfile.response.status, 200);
+  assert.equal(customerProfile.body.customer.id, registration.body.user.id);
+  assert.equal(customerProfile.body.stats.totalBookings, 1);
+  assert.equal(customerProfile.body.stats.pendingBookings, 1);
+  assert.equal(customerProfile.body.bookings[0].id, booking.body.booking.id);
+  assert.equal(customerProfile.body.documents.profile.length, 0);
+  assert.equal((await call("/api/admin/customers/999999", { headers: adminHeaders })).response.status, 404);
+  assert.equal((await call("/api/admin/customers/" + registration.body.user.id, { headers: authHeaders })).response.status, 403);
+  const invalidCustomerOffer = await call("/api/admin/customers/" + registration.body.user.id + "/offer", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ title: "Hi", message: "x" })
+  });
+  assert.equal(invalidCustomerOffer.response.status, 400, "personal offers must validate title and message");
+  const customerOffer = await call("/api/admin/customers/" + registration.body.user.id + "/offer", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ title: "Персональная скидка", message: "Для вас действует специальное предложение TopAvto." })
+  });
+  assert.equal(customerOffer.response.status, 201);
+  const customerNotifications = await call("/api/notifications", { headers: authHeaders });
+  assert.ok(customerNotifications.body.notifications.some(item => item.title === "Персональная скидка"), "personal offer must appear in the customer's notification inbox");
+
   assert.equal(booking.body.booking.reviewStatus, "pending", "new bookings must await administrator review");
   const prematureApproval = await call(`/api/admin/bookings/${booking.body.booking.id}/status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "confirmed" })
@@ -1203,6 +1226,12 @@ test("TopAvto pages load JavaScript from external same-origin files", async () =
     const jsPath = new URL(`../public/js/${script}`, import.meta.url);
     const js = await readFile(jsPath, "utf8");
     assert.ok(js.trim().length > 0, `${script} should not be empty`);
+    if (page === "admin.html") {
+      assert.ok(html.includes('id="customerDetail"'), "admin must include the customer CRM detail workspace");
+      assert.ok(html.includes('id="customerSegment"'), "admin must expose customer segmentation");
+      assert.ok(js.includes("/admin/customers/") && js.includes("showCustomerDetails"), "admin script must load customer profiles");
+      assert.ok(js.includes("/offer"), "admin script must support sending personal offers");
+    }
     const syntax = spawnSync(process.execPath, ["--check", jsPath.pathname], { encoding: "utf8" });
     assert.equal(syntax.status, 0, `${script} syntax error: ${syntax.stderr}`);
   }
