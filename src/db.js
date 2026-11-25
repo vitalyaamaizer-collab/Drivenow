@@ -157,6 +157,36 @@ CREATE INDEX IF NOT EXISTS idx_penalties_booking ON penalties(booking_id);
 
 // Stage 7: one-time conversion of legacy demo prices to Russian rubles.
  db.exec(`CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+ // One-time TopAvto fleet replacement. Keep cars referenced by bookings for history,
+ // but deactivate them; remove only cars that have never been booked.
+ const fleetMigration = db.prepare("SELECT value FROM app_settings WHERE key='topavto_fleet_v1'").get();
+ if (!fleetMigration) {
+  const newFleet = [
+   ["Honda Freed",2022,"Минивэн",2300,"Автомат","Бензин · расход уточняется",6,"https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=1100&q=85"],
+   ["Хендай Солярис",2022,"Эконом",2700,"Автомат","Бензин · расход уточняется",5,"https://images.unsplash.com/photo-1619767886558-efdc259cde1a?auto=format&fit=crop&w=1100&q=85"],
+   ["Хендай Крета",2022,"Кроссовер",3500,"Автомат","Бензин · расход уточняется",5,"https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=1100&q=85"],
+   ["Тойота Пассо",2022,"Эконом",1800,"Автомат","Бензин · расход уточняется",5,"https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=1100&q=85"],
+   ["Тойота Королла",2022,"Комфорт",2700,"Автомат","Бензин · расход уточняется",5,"https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=1100&q=85"],
+   ["Дайхатсу Мира",2022,"Эконом",1800,"Автомат","Бензин · расход уточняется",4,"https://images.unsplash.com/photo-1590362891991-f776e747a588?auto=format&fit=crop&w=1100&q=85"],
+   ["Рено Логан",2022,"Эконом",2000,"Механика","Бензин · расход уточняется",5,"https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=1100&q=85"],
+   ["Лада Веста",2022,"Комфорт",2000,"Механика","Бензин · расход уточняется",5,"https://images.unsplash.com/photo-1590362891991-f776e747a588?auto=format&fit=crop&w=1100&q=85"],
+   ["Киа Рио",2022,"Эконом",2000,"Автомат","Бензин · расход уточняется",5,"https://images.unsplash.com/photo-1619767886558-efdc259cde1a?auto=format&fit=crop&w=1100&q=85"],
+   ["Ниссан Блюберд",2022,"Комфорт",1600,"Автомат","Бензин · расход уточняется",5,"https://images.unsplash.com/photo-1621007947382-bb3c3994e3fb?auto=format&fit=crop&w=1100&q=85"],
+   ["Киа Сид",2022,"Комфорт",2700,"Автомат","Бензин · расход уточняется",5,"https://images.unsplash.com/photo-1552519507-da3b142c6e3d?auto=format&fit=crop&w=1100&q=85"]
+  ];
+  const replaceFleet = db.transaction(() => {
+   const existing = db.prepare("SELECT id FROM cars").all();
+   for (const car of existing) {
+    const history = db.prepare("SELECT COUNT(*) count FROM bookings WHERE car_id=?").get(car.id).count;
+    if (history) db.prepare("UPDATE cars SET active=0 WHERE id=?").run(car.id);
+    else db.prepare("DELETE FROM cars WHERE id=?").run(car.id);
+   }
+   const add = db.prepare("INSERT INTO cars(name,year,class,price_per_day,transmission,fuel,seats,image_url,active) VALUES(?,?,?,?,?,?,?,?,1)");
+   for (const car of newFleet) add.run(...car);
+   db.prepare("INSERT INTO app_settings(key,value) VALUES('topavto_fleet_v1','done')").run();
+  });
+  replaceFleet();
+ }
  const currencyMigration = db.prepare("SELECT value FROM app_settings WHERE key='currency_rub_migration_v1'").get();
  if (!currencyMigration) {
   const legacy = db.prepare("SELECT COUNT(*) count FROM cars WHERE price_per_day < 1000").get().count;
