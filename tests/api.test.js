@@ -854,8 +854,9 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const auditCsvResponse = await fetch(base + "/api/admin/audit/export?actorRole=admin", { headers: adminHeaders });
   assert.equal(auditCsvResponse.status, 200);
   assert.ok((auditCsvResponse.headers.get("content-type") || "").includes("text/csv"));
-  const auditCsv = await auditCsvResponse.text();
-  assert.ok(auditCsv.startsWith("\uFEFF"));
+  const auditCsvBytes = Buffer.from(await auditCsvResponse.arrayBuffer());
+  assert.deepEqual([...auditCsvBytes.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+  const auditCsv = auditCsvBytes.toString("utf8");
   assert.ok(auditCsv.includes("staff.create"));
   assert.equal((await fetch(base + "/api/admin/audit/export", { headers: authHeaders })).status, 403);
   const auditActions = auditLog.body.events.map(event => event.action);
