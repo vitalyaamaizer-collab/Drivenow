@@ -184,7 +184,7 @@ function initCustomerSignature(canvas){
  const id=canvas.dataset.signatureEvent,ctx=canvas.getContext('2d');ctx.lineWidth=4;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#172033';customerSignatureStrokes.set(id,[]);let active=null;
  const point=e=>{const r=canvas.getBoundingClientRect();return{x:Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),y:Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))}};
  canvas.addEventListener('pointerdown',e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);active=[point(e)];customerSignatureStrokes.get(id).push(active);ctx.beginPath();ctx.moveTo(active[0].x*canvas.width,active[0].y*canvas.height)});
- canvas.addEventListener('pointermove',e=>{if(!active)return;e.preventDefault();const p=point(e);active.push(p);ctx.lineTo(p.x*canvas.width,p.y*canvas.height);ctx.stroke()});
+ canvas.addEventListener('pointermove',e=>{if(!active)return;e.preventDefault();const p=point(e);if(customerSignatureStrokes.get(id).reduce((n,stroke)=>n+stroke.length,0)>=2000)return;active.push(p);ctx.lineTo(p.x*canvas.width,p.y*canvas.height);ctx.stroke()});
  const end=()=>{active=null};canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel',end);
 }
 function clearCustomerSignature(id){const canvas=document.querySelector('canvas[data-signature-event="'+id+'"]');if(!canvas)return;customerSignatureStrokes.set(String(id),[]);canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height)}
