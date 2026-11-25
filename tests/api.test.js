@@ -323,7 +323,11 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     assert.equal((await call("/api/auth/me", { headers: temporaryHeaders })).response.status, 401);
     assert.equal(firstPasswordChange.body.user.mustChangePassword, false);
     const permanentHeaders = { Authorization: `Bearer ${firstPasswordChange.body.token}` };
-    assert.equal((await call("/api/admin/calendar", { headers: permanentHeaders })).response.status, 200);
+    const permanentMe = await call("/api/auth/me", { headers: permanentHeaders });
+    assert.equal(permanentMe.response.status, 200, JSON.stringify(permanentMe.body));
+    assert.equal(permanentMe.body.user.mustChangePassword, false, JSON.stringify(permanentMe.body));
+    const permanentCalendar = await call("/api/admin/calendar", { headers: permanentHeaders });
+    assert.equal(permanentCalendar.response.status, 200, JSON.stringify(permanentCalendar.body));
     return { id: created.body.staff.id, headers: permanentHeaders };
   };
 
