@@ -249,3 +249,20 @@ if (!englishFleetNamesMigration) {
   db.prepare("INSERT INTO app_settings(key,value) VALUES('currency_rub_migration_v1','done')").run();
  }
 
+ // Fleet maintenance schedule and service history.
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS vehicle_maintenance (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  car_id INTEGER NOT NULL REFERENCES cars(id),
+  maintenance_type TEXT NOT NULL,
+  description TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  odometer_km INTEGER,
+  cost INTEGER NOT NULL DEFAULT 0 CHECK(cost>=0),
+  status TEXT NOT NULL DEFAULT 'planned' CHECK(status IN ('planned','completed','cancelled')),
+  completed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_vehicle_maintenance_car ON vehicle_maintenance(car_id,due_date);
+ CREATE INDEX IF NOT EXISTS idx_vehicle_maintenance_status ON vehicle_maintenance(status,due_date);
+ `);

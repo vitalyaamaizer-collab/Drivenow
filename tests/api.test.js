@@ -1,0 +1,174 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import net from "node:net";
+
+async function freePort() {
+  const server = net.createServer();
+  await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
+  const { port } = server.address();
+  await new Promise(resolve => server.close(resolve));
+  return port;
+}
+
+function dateOffset(days) {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+test("API smoke: registration, auth, availability, booking conflicts and admin access", { timeout: 30000 }, async t => {
+  const directory = await mkdtemp(path.join(tmpdir(), "topavto-api-test-"));
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const server = spawn(process.execPath, ["src/server.js"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      NODE_ENV: "development",
+      PORT: String(port),
+      DATABASE_FILE: path.join(directory, "test.sqlite"),
+      PRIVATE_UPLOADS_DIR: path.join(directory, "uploads"),
+      JWT_SECRET: "test-only-secret-that-is-longer-than-thirty-two-characters",
+      ADMIN_EMAIL: "admin@example.test",
+      ADMIN_PASSWORD: "test-admin-password-123"
+    },
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  let logs = "";
+  server.stdout.on("data", chunk => { logs += chunk.toString(); });
+  server.stderr.on("data", chunk => { logs += chunk.toString(); });
+  t.after(async () => {
+    server.kill("SIGTERM");
+    await new Promise(resolve => {
+      if (server.exitCode !== null) resolve();
+      else server.once("exit", resolve);
+      setTimeout(resolve, 1500);
+    });
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  let ready = false;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if (server.exitCode !== null) break;
+    try {
+      const response = await fetch(base + "/api/health");
+      if (response.ok) { ready = true; break; }
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  assert.equal(ready, true, `API did not start. Server output: ${logs}`);
+
+  const call = async (url, options = {}) => {
+    const response = await fetch(base + url, {
+      ...options,
+      headers: { "Content-Type": "application/json", ...(options.headers || {}) }
+    });
+    const body = await response.json().catch(() => ({}));
+    return { response, body };
+  };
+
+  const registration = await call("/api/auth/register", {
+    method: "POST",
+    body: JSON.stringify({
+      name: "Тестовый клиент",
+      email: "client@example.test",
+      password: "customer-password-123",
+      phone: "+79990000000"
+    })
+  });
+  assert.equal(registration.response.status, 201);
+  const customerToken = registration.body.token;
+  assert.ok(customerToken);
+
+  const cars = await call("/api/cars");
+  assert.equal(cars.response.status, 200);
+  assert.ok(cars.body.cars.length > 0);
+  const carId = cars.body.cars[0].id;
+  const startDate = dateOffset(10);
+  const endDate = dateOffset(13);
+  const authHeaders = { Authorization: `Bearer ${customerToken}` };
+
+  const invalidDate = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId, startDate: "2027-02-31", endDate,
+      customerName: "Тестовый клиент", customerPhone: "+79990000000"
+    })
+  });
+  assert.equal(invalidDate.response.status, 400);
+
+  const booking = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId, startDate, endDate,
+      customerName: "Тестовый клиент", customerPhone: "+79990000000"
+    })
+  });
+  assert.equal(booking.response.status, 201);
+
+  const availability = await call(`/api/cars/${carId}/availability?from=${dateOffset(1)}&to=${dateOffset(30)}`);
+  assert.equal(availability.response.status, 200);
+  assert.ok(availability.body.busy.some(period => period.startDate === startDate && period.endDate === endDate));
+
+  const overlappingBooking = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId, startDate: dateOffset(11), endDate: dateOffset(14),
+      customerName: "Тестовый клиент", customerPhone: "+79990000000"
+    })
+  });
+  assert.equal(overlappingBooking.response.status, 409);
+
+  const forbidden = await call("/api/admin/overview", { headers: authHeaders });
+  assert.equal(forbidden.response.status, 403);
+
+  const adminLogin = await call("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({
+      email: "admin@example.test",
+      password: "test-admin-password-123",
+      remember: false
+    })
+  });
+  assert.equal(adminLogin.response.status, 200);
+  const overview = await call("/api/admin/overview", {
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` }
+  });
+  assert.equal(overview.response.status, 200);
+  assert.equal(overview.body.bookings.total, 1);
+
+  const maintenance = await call("/api/admin/maintenance", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+    body: JSON.stringify({
+      carId, type: "Плановое ТО", description: "Замена масла и фильтров",
+      dueDate: dateOffset(20), odometerKm: 45000, cost: 6500
+    })
+  });
+  assert.equal(maintenance.response.status, 201);
+
+  const maintenanceList = await call("/api/admin/maintenance", {
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` }
+  });
+  assert.equal(maintenanceList.response.status, 200);
+  assert.equal(maintenanceList.body.maintenance.length, 1);
+  assert.equal(maintenanceList.body.maintenance[0].status, "planned");
+
+  const completed = await call(`/api/admin/maintenance/${maintenance.body.id}/status`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+    body: JSON.stringify({ status: "completed" })
+  });
+  assert.equal(completed.response.status, 200);
+  const afterCompletion = await call("/api/admin/maintenance", {
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` }
+  });
+  assert.equal(afterCompletion.body.maintenance[0].status, "completed");
+});

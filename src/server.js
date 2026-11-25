@@ -417,6 +417,34 @@ app.patch("/api/admin/penalties/:id/status",auth,admin,(req,res)=>{
  const p=z.object({status:z.enum(["paid","waived","unpaid"])}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Недопустимый статус"});
  const r=db.prepare("UPDATE penalties SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,Number(req.params.id));if(!r.changes)return res.status(404).json({error:"Начисление не найдено"});res.json({ok:true});
 });
+app.get("/api/admin/maintenance",auth,admin,(req,res)=>{
+ const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.odometer_km odometerKm,m.cost,m.status,m.completed_at completedAt,m.created_at createdAt FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id ORDER BY CASE m.status WHEN 'planned' THEN 0 ELSE 1 END,m.due_date ASC,m.created_at DESC`).all();
+ res.json({maintenance:rows});
+});
+app.post("/api/admin/maintenance",auth,admin,(req,res)=>{
+ const p=z.object({
+  carId:z.number().int().positive(),
+  type:z.string().trim().min(2).max(60),
+  description:z.string().trim().min(3).max(500),
+  dueDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  odometerKm:z.number().int().min(0).max(10000000).nullable().optional(),
+  cost:z.number().int().min(0).max(10000000).optional().default(0)
+ }).safeParse(req.body);
+ if(!p.success||!isDateOnly(p.data?.dueDate))return res.status(400).json({error:"Проверьте тип обслуживания, описание и дату"});
+ const car=db.prepare("SELECT id FROM cars WHERE id=?").get(p.data.carId);
+ if(!car)return res.status(404).json({error:"Автомобиль не найден"});
+ const r=db.prepare("INSERT INTO vehicle_maintenance(car_id,maintenance_type,description,due_date,odometer_km,cost) VALUES(?,?,?,?,?,?)")
+  .run(p.data.carId,p.data.type,p.data.description,p.data.dueDate,p.data.odometerKm??null,p.data.cost);
+ res.status(201).json({id:Number(r.lastInsertRowid)});
+});
+app.patch("/api/admin/maintenance/:id/status",auth,admin,(req,res)=>{
+ const p=z.object({status:z.enum(["planned","completed","cancelled"])}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Недопустимый статус обслуживания"});
+ const completedAt=p.data.status==="completed"?"CURRENT_TIMESTAMP":"NULL";
+ const r=db.prepare(`UPDATE vehicle_maintenance SET status=?,completed_at=${completedAt} WHERE id=?`).run(p.data.status,Number(req.params.id));
+ if(!r.changes)return res.status(404).json({error:"Запись обслуживания не найдена"});
+ res.json({ok:true,status:p.data.status});
+});
 app.post("/api/bookings/:id/signature",auth,(req,res)=>{
  const p=z.object({signerName:z.string().trim().min(2).max(100),accepted:z.literal(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Подтвердите согласие и укажите ФИО"});
  const id=Number(req.params.id),b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(id,req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
