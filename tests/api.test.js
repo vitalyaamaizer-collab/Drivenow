@@ -1070,7 +1070,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   incidentForm.append("chargeCustomer", "true");
   incidentForm.append("photo", new Blob([Buffer.from([0xff,0xd8,0xff,0xe0,0x00,0x10]), "fake-jpeg-evidence"], { type: "image/jpeg" }), "damage.jpg");
   const incidentResponse = await fetch(base + `/api/admin/bookings/${booking.body.booking.id}/incidents`, {
-    method: "POST", headers: adminHeaders, body: incidentForm
+    method: "POST", headers: ownerAccount.headers, body: incidentForm
   });
   assert.equal(incidentResponse.status, 201);
   const incident = await incidentResponse.json();
