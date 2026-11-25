@@ -106,7 +106,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(registration.response.status, 201);
   const sessionCookie = registration.response.headers.get("set-cookie");
-  assert.match(sessionCookie || "", /drivenow_session=/);
+  assert.match(sessionCookie || "", /drivenow_customer_session=/);
   assert.match(sessionCookie || "", /HttpOnly/i);
   assert.match(sessionCookie || "", /SameSite=Strict/i);
   assert.ok((sessionCookie || "").includes("Path=/api"));
