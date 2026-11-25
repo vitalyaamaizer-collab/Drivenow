@@ -786,6 +786,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   handoverForm.append("conditionNotes", "Документы ещё не одобрены");
   handoverForm.append("signedBy", "Тестовый сотрудник");
   handoverForm.append("signatureText", "Тестовый сотрудник");
+  handoverForm.append("signatureData", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
+  handoverForm.append("damageMarks", "[]");
   const blockedHandover = await fetch(base + `/api/admin/bookings/${earnBooking.body.booking.id}/inspection`, {
     method: "POST", headers: adminHeaders, body: handoverForm
   });
