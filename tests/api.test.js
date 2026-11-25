@@ -1023,9 +1023,8 @@ test("TopAvto pages load JavaScript from external same-origin files", async () =
   ];
   for (const [page, script] of pages) {
     const html = await readFile(new URL(`../public/${page}`, import.meta.url), "utf8");
-    const tags = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
-    assert.equal(tags.length, 1, `${page} should have exactly one application script`);
-    assert.match(tags[0][1], new RegExp(`src=["']\\/js\\/${script}["']`));
+    assert.equal(html.split("<script").length - 1, 1, `${page} should have exactly one application script`);
+    assert.ok(html.includes(`<script src="/js/${script}"></script>`), `${page} should load its same-origin script`);
     assert.equal(tags[0][2].trim(), "", `${page} must not contain inline JavaScript`);
     const jsPath = new URL(`../public/js/${script}`, import.meta.url);
     const js = await readFile(jsPath, "utf8");
