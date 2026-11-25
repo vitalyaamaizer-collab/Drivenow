@@ -120,8 +120,9 @@ async function loadIncidents(){
  }catch(e){$('incidentRows').textContent=e.message}
 }
 window.openIncidentPhoto=async id=>{
- try{const response=await fetch('/api/admin/incidents/'+id+'/photo',{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error('Фото недоступно');const blob=await response.blob(),url=URL.createObjectURL(blob);window.open(url,'_blank','noopener');setTimeout(()=>URL.revokeObjectURL(url),60000)}
- catch(e){alert(e.message)}
+ const popup=window.open('about:blank','_blank');if(!popup){alert('Разрешите открытие новой вкладки для просмотра фото');return}
+ try{const response=await fetch('/api/admin/incidents/'+id+'/photo',{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error('Фото недоступно');const blob=await response.blob(),url=URL.createObjectURL(blob);popup.location.href=url;setTimeout(()=>URL.revokeObjectURL(url),60000)}
+ catch(e){popup.close();alert(e.message)}
 };
 window.setIncidentStatus=async(id,status)=>{
  try{await api('/admin/incidents/'+id+'/status',{method:'PATCH',body:JSON.stringify({status})});await loadIncidents()}
