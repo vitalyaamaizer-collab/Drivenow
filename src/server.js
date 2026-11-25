@@ -231,7 +231,8 @@ app.post("/api/payments/tbank/notification",(req,res)=>{
  const status=String(payload.Status||"");
  if(payload.Success===true&&status==="CONFIRMED"&&payment.status!=="paid"){
   db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=?").run(payment.id);
-  notify(payment.user_id,"Оплата получена","Бронирование №"+payment.booking_id+" оплачено через Т-Банк.");\n  notifyAdmin("TopAvto: получена оплата по бронированию №"+payment.booking_id+" — "+payment.amount+" ₽.");
+  notify(payment.user_id,"Оплата получена","Бронирование №"+payment.booking_id+" оплачено через Т-Банк.");
+  notifyAdmin("TopAvto: получена оплата по бронированию №"+payment.booking_id+" — "+payment.amount+" ₽.");
  }else if(payload.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(status)&&payment.status==="pending"){
   db.prepare("UPDATE payments SET status='failed' WHERE id=?").run(payment.id);
   notify(payment.user_id,"Платёж не прошёл","Попробуйте оплатить бронирование №"+payment.booking_id+" ещё раз.");
@@ -391,7 +392,8 @@ app.post("/api/admin/bookings/:id/inspection",auth,admin,(req,res)=>upload.singl
  db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text) VALUES(?,?,?,?,?,?,?,?,?)`)
  .run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,req.file?.filename||null,p.data.signedBy,p.data.signatureText);
  if(p.data.eventType==="return")db.prepare("UPDATE bookings SET status='completed' WHERE id=? AND status='confirmed'").run(id);
- notify(b.user_id,p.data.eventType==="handover"?"Автомобиль выдан":"Автомобиль возвращён",`Менеджер зарегистрировал ${p.data.eventType==="handover"?"выдачу":"возврат"} автомобиля по бронированию №${id}.`);\n notifyAdmin("TopAvto: "+(p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".");
+ notify(b.user_id,p.data.eventType==="handover"?"Автомобиль выдан":"Автомобиль возвращён",`Менеджер зарегистрировал ${p.data.eventType==="handover"?"выдачу":"возврат"} автомобиля по бронированию №${id}.`);
+ notifyAdmin("TopAvto: "+(p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".");
  res.status(201).json({ok:true});
  }));
 app.get("/api/admin/inspections/:id/photo",auth,admin,(req,res)=>{
@@ -403,7 +405,8 @@ app.post("/api/admin/bookings/:id/penalties",auth,admin,(req,res)=>{
  const p=z.object({reason:z.string().trim().min(3).max(300),amount:z.number().int().positive().max(1000000)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите причину и сумму штрафа"});const id=Number(req.params.id),b=db.prepare("SELECT user_id FROM bookings WHERE id=?").get(id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});const r=db.prepare("INSERT INTO penalties(booking_id,reason,amount) VALUES(?,?,?)").run(id,p.data.reason,p.data.amount);
- notify(b.user_id,"Дополнительный платёж",`По бронированию №${id} добавлено начисление: ${p.data.reason}. Сумма: ${p.data.amount}.`);\n notifyAdmin("TopAvto: по бронированию №"+id+" добавлено дополнительное начисление "+p.data.amount+" ₽.");res.status(201).json({id:Number(r.lastInsertRowid)});
+ notify(b.user_id,"Дополнительный платёж",`По бронированию №${id} добавлено начисление: ${p.data.reason}. Сумма: ${p.data.amount}.`);
+ notifyAdmin("TopAvto: по бронированию №"+id+" добавлено дополнительное начисление "+p.data.amount+" ₽.");res.status(201).json({id:Number(r.lastInsertRowid)});
 });
 app.get("/api/admin/payments",auth,admin,(req,res)=>{
  const rows=db.prepare(`SELECT p.id,p.booking_id bookingId,p.provider,p.amount,p.currency,p.status,p.provider_order_id providerOrderId,p.created_at createdAt,p.paid_at paidAt,b.customer_name customerName,b.customer_phone customerPhone,c.name carName,u.email userEmail FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC LIMIT 500`).all();
