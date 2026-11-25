@@ -89,7 +89,32 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const reportOnlyPolicy = healthHeaders.headers.get("content-security-policy-report-only") || "";
   assert.ok(reportOnlyPolicy.includes("default-src 'self'"), "CSP report-only header must include a same-origin default policy");
   assert.ok(reportOnlyPolicy.includes("script-src 'self'"), "CSP report-only must report inline script usage");
-  assert.equal(healthHeaders.headers.get("content-security-policy"), null, "CSP must remain report-only until inline scripts are migrated");
+  assert.ok(reportOnlyPolicy.includes("report-uri /api/csp-report"), "CSP violations must be sent to the report collector");
+  assert.equal(healthHeaders.headers.get("content-security-policy"), null, "CSP must remain report-only until violations are reviewed");
+
+  const cspReport = await fetch(base + "/api/csp-report", {
+    method: "POST",
+    headers: { "Content-Type": "application/csp-report" },
+    body: JSON.stringify({ "csp-report": {
+      "effective-directive": "script-src-elem",
+      "violated-directive": "script-src 'self'",
+      "blocked-uri": "https://third-party.example.test/script.js?secret=not-logged",
+      disposition: "report"
+    } })
+  });
+  assert.equal(cspReport.status, 204, "CSP report endpoint must accept valid legacy reports");
+  const modernCspReport = await fetch(base + "/api/csp-report", {
+    method: "POST",
+    headers: { "Content-Type": "application/reports+json" },
+    body: JSON.stringify([{ type: "csp-violation", body: { effectiveDirective: "style-src-attr", disposition: "report", statusCode: 200 } }])
+  });
+  assert.equal(modernCspReport.status, 204, "CSP report endpoint must accept Reporting API reports");
+  const malformedCspReport = await fetch(base + "/api/csp-report", {
+    method: "POST",
+    headers: { "Content-Type": "application/csp-report" },
+    body: "{invalid"
+  });
+  assert.equal(malformedCspReport.status, 400, "CSP report endpoint must reject malformed payloads");
 
   const call = async (url, options = {}) => {
     const response = await fetch(base + url, {
