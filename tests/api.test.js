@@ -172,6 +172,16 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(afterCompletion.body.maintenance[0].status, "completed");
 
+  const invalidExpense = await call("/api/admin/expenses", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+    body: JSON.stringify({
+      carId, category: "fuel", expenseDate: "2027-02-31",
+      amount: 3000, description: "Некорректная дата"
+    })
+  });
+  assert.equal(invalidExpense.response.status, 400);
+
   const expense = await call("/api/admin/expenses", {
     method: "POST",
     headers: { Authorization: `Bearer ${adminLogin.body.token}` },
