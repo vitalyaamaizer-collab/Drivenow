@@ -55,6 +55,33 @@ const fleetAccess=requireStaff("manager","mechanic");
 const fleetReadAccess=requireStaff("manager","operator","mechanic","accountant");
 
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
+app.get("/api/admin/promos",auth,admin,(req,res)=>{
+ const promos=db.prepare("SELECT id,code,discount_type discountType,discount_value discountValue,max_uses maxUses,used_count usedCount,starts_at startsAt,ends_at endsAt,active,created_at createdAt FROM promo_codes ORDER BY created_at DESC").all();
+ res.json({promos:promos.map(p=>({...p,active:!!p.active}))});
+});
+app.post("/api/admin/promos",auth,admin,(req,res)=>{
+ const p=z.object({
+  code:z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{3,32}$/),
+  discountType:z.enum(["percent","fixed"]),
+  discountValue:z.number().int().positive().max(1000000),
+  maxUses:z.number().int().positive().nullable().optional().default(null),
+  startsAt:z.string().nullable().optional().default(null),
+  endsAt:z.string().nullable().optional().default(null),
+  active:z.boolean().optional().default(true)
+ }).safeParse(req.body);
+ if(!p.success|| (p.data.discountType==="percent"&&p.data.discountValue>100) || (p.data.startsAt&&!isDateOnly(p.data.startsAt)) || (p.data.endsAt&&!isDateOnly(p.data.endsAt)) || (p.data.startsAt&&p.data.endsAt&&p.data.startsAt>p.data.endsAt))return res.status(400).json({error:"Проверьте код, скидку, лимит и даты действия"});
+ if(db.prepare("SELECT id FROM promo_codes WHERE code=? COLLATE NOCASE").get(p.data.code))return res.status(409).json({error:"Такой промокод уже существует"});
+ const r=db.prepare("INSERT INTO promo_codes(code,discount_type,discount_value,max_uses,starts_at,ends_at,active) VALUES(?,?,?,?,?,?,?)")
+  .run(p.data.code,p.data.discountType,p.data.discountValue,p.data.maxUses,p.data.startsAt,p.data.endsAt,p.data.active?1:0);
+ res.status(201).json({id:Number(r.lastInsertRowid),code:p.data.code});
+});
+app.patch("/api/admin/promos/:id",auth,admin,(req,res)=>{
+ const p=z.object({active:z.boolean()}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите статус промокода"});
+ const r=db.prepare("UPDATE promo_codes SET active=? WHERE id=?").run(p.data.active?1:0,Number(req.params.id));
+ if(!r.changes)return res.status(404).json({error:"Промокод не найден"});
+ res.json({ok:true,active:p.data.active});
+});
 app.get("/api/admin/staff",auth,admin,(req,res)=>{
  const staff=db.prepare("SELECT id,name,email,phone,staff_role staffRole,created_at createdAt FROM users WHERE staff_role IS NOT NULL ORDER BY name").all();
  res.json({staff});
@@ -82,11 +109,26 @@ app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
 
 const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
 const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
-const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30)});
+const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30),promoCode:z.string().trim().max(32).optional().default("")});
 const isDateOnly=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;};
 const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
+const getActivePromo=code=>{
+ const promo=db.prepare("SELECT * FROM promo_codes WHERE code=? COLLATE NOCASE AND active=1").get(String(code||"").trim().toUpperCase());
+ const today=new Date().toISOString().slice(0,10);
+ if(!promo|| (promo.starts_at&&today<promo.starts_at) || (promo.ends_at&&today>promo.ends_at) || (promo.max_uses!==null&&promo.used_count>=promo.max_uses))return null;
+ return promo;
+};
+const calculatePromoDiscount=(promo,subtotal)=>!promo?0:Math.min(subtotal,promo.discount_type==="percent"?Math.round(subtotal*promo.discount_value/100):promo.discount_value);
+const releasePromoRedemption=db.transaction(bookingId=>{
+ if(db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId))return;
+ const redemption=db.prepare("SELECT promo_code_id FROM promo_redemptions WHERE booking_id=?").get(bookingId);
+ if(!redemption)return;
+ db.prepare("DELETE FROM promo_redemptions WHERE booking_id=?").run(bookingId);
+ db.prepare("UPDATE promo_codes SET used_count=MAX(0,used_count-1) WHERE id=?").run(redemption.promo_code_id);
+});
+
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
-const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
+const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,promoCode:b.promo_code||null,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
 app.post("/api/auth/register",(req,res)=>{
@@ -138,9 +180,21 @@ app.get("/api/cars/:id/availability",(req,res)=>{
  res.setHeader("Cache-Control","no-store");
  res.json({carId,from,to,busy:booked});
 });
+app.post("/api/promos/validate",auth,(req,res)=>{
+ const p=z.object({code:z.string().trim().min(3).max(32),carId:z.number().int().positive(),startDate:z.string(),endDate:z.string()}).safeParse(req.body);
+ if(!p.success||!isDateOnly(p.data?.startDate)||!isDateOnly(p.data?.endDate))return res.status(400).json({error:"Проверьте промокод и даты аренды"});
+ const days=diff(p.data.startDate,p.data.endDate);
+ if(days<1||p.data.startDate<new Date().toISOString().slice(0,10))return res.status(400).json({error:"Укажите корректный период аренды"});
+ const car=db.prepare("SELECT price_per_day FROM cars WHERE id=? AND active=1").get(p.data.carId);
+ if(!car)return res.status(404).json({error:"Автомобиль не найден"});
+ const promo=getActivePromo(p.data.code);
+ if(!promo)return res.status(400).json({error:"Промокод недействителен или исчерпан"});
+ const subtotal=days*car.price_per_day,discountAmount=calculatePromoDiscount(promo,subtotal);
+ res.json({code:promo.code,discountAmount,subtotal,totalPrice:subtotal-discountAmount,discountType:promo.discount_type,discountValue:promo.discount_value});
+});
 app.post("/api/bookings",auth,(req,res)=>{
  const p=booking.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте данные бронирования"});
- const {carId,startDate,endDate,customerName,customerPhone}=p.data,days=diff(startDate,endDate),today=new Date().toISOString().slice(0,10);
+ const {carId,startDate,endDate,customerName,customerPhone,promoCode}=p.data,days=diff(startDate,endDate),today=new Date().toISOString().slice(0,10);
  if(!isDateOnly(startDate)||!isDateOnly(endDate))return res.status(400).json({error:"Укажите существующие календарные даты"});
  if(days<1)return res.status(400).json({error:"Дата окончания должна быть позже даты начала"});
  if(startDate<today)return res.status(400).json({error:"Нельзя выбрать прошедшую дату"});
@@ -150,8 +204,16 @@ app.post("/api/bookings",auth,(req,res)=>{
  const tx=db.transaction(()=>{
   const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(carId,endDate,startDate);
   if(overlap)throw new Error("CAR_DATE_CONFLICT");
-  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,customer_name,customer_phone)
-  VALUES(?,?,?,?,?,?,?,?,?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,days*car.price_per_day,customerName,customerPhone).lastInsertRowid);
+  const promo=promoCode?getActivePromo(promoCode):null;
+  if(promoCode&&!promo)throw new Error("PROMO_INVALID");
+  const subtotal=days*car.price_per_day,discountAmount=calculatePromoDiscount(promo,subtotal),totalPrice=subtotal-discountAmount;
+  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,promo_code,customer_name,customer_phone)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,promo?.code||null,customerName,customerPhone).lastInsertRowid);
+  if(promo){
+   const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
+   if(!used.changes)throw new Error("PROMO_INVALID");
+   db.prepare("INSERT INTO promo_redemptions(promo_code_id,booking_id,user_id,discount_amount) VALUES(?,?,?,?)").run(promo.id,id,req.user.id,discountAmount);
+  }
   const saved=db.prepare("SELECT * FROM profile_documents WHERE user_id=? ORDER BY document_type").all(req.user.id);
   for(const doc of saved){
    const source=path.join(privateDir,doc.stored_name);
@@ -171,6 +233,7 @@ app.post("/api/bookings",auth,(req,res)=>{
  }catch(e){
   for(const name of copiedFiles){const file=path.join(privateDir,name);if(fs.existsSync(file))fs.unlinkSync(file);}
   if(e.message==="CAR_DATE_CONFLICT")return res.status(409).json({error:"Автомобиль уже занят на выбранные даты"});
+  if(e.message==="PROMO_INVALID")return res.status(400).json({error:"Промокод недействителен или уже исчерпан"});
   throw e;
  }
 });
@@ -184,7 +247,7 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
  if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером TopAvto."});
- db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);res.json({ok:true,status:"cancelled"});
+ db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);releasePromoRedemption(b.id);res.json({ok:true,status:"cancelled"});
 });
 app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  const rows=db.prepare("SELECT b.*,c.name car_name,u.email user_email FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC").all();
@@ -200,6 +263,7 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
   if(overlap)return res.status(409).json({error:"Нельзя подтвердить: автомобиль занят на эти даты"});
  }
  db.prepare("UPDATE bookings SET status=? WHERE id=?").run(p.data.status,id);
+ if(p.data.status==="cancelled")releasePromoRedemption(id);
  res.json({ok:true,status:p.data.status});
 });
 // Stage 4: administration API

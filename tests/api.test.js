@@ -143,8 +143,53 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(overview.response.status, 200);
   assert.equal(overview.body.bookings.total, 1);
-
   const adminHeaders = { Authorization: `Bearer ${adminLogin.body.token}` };
+
+  const promo = await call("/api/admin/promos", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+    body: JSON.stringify({ code: "SAVE10", discountType: "percent", discountValue: 10, maxUses: 1, active: true })
+  });
+  assert.equal(promo.response.status, 201);
+
+  const promoCarId = cars.body.cars[1].id;
+  const promoStart = dateOffset(15), promoEnd = dateOffset(18);
+  const promoCheck = await call("/api/promos/validate", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ code: "save10", carId: promoCarId, startDate: promoStart, endDate: promoEnd })
+  });
+  assert.equal(promoCheck.response.status, 200);
+  assert.equal(promoCheck.body.discountAmount, Math.round(3 * cars.body.cars[1].pricePerDay * 0.1));
+
+  const promoBooking = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId: promoCarId, startDate: promoStart, endDate: promoEnd,
+      customerName: "Тестовый клиент", customerPhone: "+79990000000", promoCode: "SAVE10"
+    })
+  });
+  assert.equal(promoBooking.response.status, 201);
+  assert.equal(promoBooking.body.booking.promoCode, "SAVE10");
+  assert.equal(promoBooking.body.booking.discountAmount, promoCheck.body.discountAmount);
+
+  const usedPromo = await call("/api/admin/promos", { headers: adminHeaders });
+  assert.equal(usedPromo.body.promos[0].usedCount, 1);
+  const exhaustedPromo = await call("/api/promos/validate", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ code: "SAVE10", carId: promoCarId, startDate: dateOffset(22), endDate: dateOffset(25) })
+  });
+  assert.equal(exhaustedPromo.response.status, 400);
+
+  const cancelPromoBooking = await call(`/api/bookings/${promoBooking.body.booking.id}/cancel`, {
+    method: "PATCH", headers: authHeaders, body: JSON.stringify({})
+  });
+  assert.equal(cancelPromoBooking.response.status, 200);
+  const releasedPromo = await call("/api/admin/promos", { headers: adminHeaders });
+  assert.equal(releasedPromo.body.promos[0].usedCount, 0);
+
   const temporaryCredential = "ci-only-staff-secret";
   const createStaff = async (name, email, staffRole) => {
     const created = await call("/api/admin/staff", {
