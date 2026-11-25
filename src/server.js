@@ -92,7 +92,7 @@ function auth(req,res,next){
  if(!token)return res.status(401).json({error:"Войдите в аккаунт, чтобы продолжить"});
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
-  const u=db.prepare("SELECT id,name,email,phone,phone_e164,role,staff_role staffRole,token_version tokenVersion,must_change_password mustChangePassword,is_active isActive FROM users WHERE id=?").get(p.sub);
+  const u=db.prepare("SELECT id,name,email,phone,phone_e164,role,COALESCE(staff_position,staff_role) staffRole,token_version tokenVersion,must_change_password mustChangePassword,is_active isActive FROM users WHERE id=?").get(p.sub);
   if(!u)return res.status(401).json({error:"Пользователь не найден"});
   if(!u.isActive)return res.status(403).json({error:"Учётная запись отключена. Обратитесь к администратору"});
   if((p.tokenVersion??0)!==u.tokenVersion)return res.status(401).json({error:"Сессия отозвана. Войдите снова"});
@@ -102,23 +102,35 @@ function auth(req,res,next){
   req.user=u;next();
  }catch{return res.status(401).json({error:"Сессия истекла. Войдите снова"});}
 }
-const admin=(req,res,next)=>req.user.role==="admin"?next():res.status(403).json({error:"Недостаточно прав"});
+const hasFullStaffAccess=user=>user?.role==="admin"||["owner","manager"].includes(user?.staffRole);
+const admin=(req,res,next)=>hasFullStaffAccess(req.user)?next():res.status(403).json({error:"Недостаточно прав"});
 const requireStaff=(...roles)=>(req,res,next)=>{
- const role=req.user.role==="admin"?"admin":req.user.staffRole;
- if(role==="admin"||roles.includes(role))return next();
+ const role=req.user.role==="admin"?"owner":req.user.staffRole;
+ if(role==="owner"||role==="manager"||roles.includes(role))return next();
  return res.status(403).json({error:"Недостаточно прав для этой операции"});
 };
-const operationsAccess=requireStaff("manager","operator");
-const financeAccess=requireStaff("manager","accountant");
-const fleetAccess=requireStaff("manager","mechanic");
-const fleetReadAccess=requireStaff("manager","operator","mechanic","accountant");
+const operationsAccess=requireStaff("manager");
+const financeAccess=requireStaff("manager");
+const fleetAccess=requireStaff("manager");
+const fleetReadAccess=requireStaff("manager");
 const writeAudit=(req,action,entityType,entityId,details={})=>{
  try{
-  const actor=req?.user||null,actorRole=actor?(actor.role==="admin"?"admin":actor.staffRole||actor.role):"system";
+  const actor=req?.user||null,actorRole=actor?(actor.role==="admin"?"owner":actor.staffRole||actor.role):"system";
   db.prepare("INSERT INTO audit_logs(actor_user_id,actor_role,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
    .run(actor?.id??null,actorRole,action,entityType,String(entityId??""),JSON.stringify(details||{}));
+  if(req)req.auditLogged=true;
  }catch(error){console.error("Audit log write failed:",error.message)}
 };
+
+// Capture successful staff-side writes that do not already have a dedicated audit event.
+app.use("/api/admin",(req,res,next)=>{
+ if(["GET","HEAD","OPTIONS"].includes(req.method))return next();
+ res.once("finish",()=>{
+  if(res.statusCode<200||res.statusCode>=300||req.auditLogged)return;
+  writeAudit(req,"api.mutation","api_endpoint",req.route?.path||req.path,{method:req.method,statusCode:res.statusCode});
+ });
+ next();
+});
 
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
 app.get("/api/admin/loyalty/settings",auth,admin,(req,res)=>res.json({settings:getLoyaltySettings()}));
@@ -248,7 +260,7 @@ app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,st
 });
 const auditQuery=z.object({
  from:z.string().optional(),to:z.string().optional(),
- actorRole:z.enum(["admin","manager","operator","mechanic","accountant","customer","system"]).optional(),
+ actorRole:z.enum(["owner","manager","admin","operator","mechanic","accountant","customer","system"]).optional(),
  action:z.string().trim().min(1).max(100).optional(),
  entityType:z.string().trim().min(1).max(100).optional(),
  search:z.string().trim().max(120).optional(),
@@ -270,28 +282,28 @@ app.get("/api/admin/audit",auth,admin,(req,res)=>{
  if(!p.success|| (p.data.from&&!isDateOnly(p.data.from)) || (p.data.to&&!isDateOnly(p.data.to)) || (p.data.from&&p.data.to&&p.data.from>p.data.to))return res.status(400).json({error:"Проверьте фильтры журнала аудита"});
  const {where,values}=buildAuditWhere(p.data);
  const total=db.prepare("SELECT COUNT(*) total FROM audit_logs"+where).get(...values).total;
- const events=db.prepare("SELECT id,actor_user_id actorUserId,actor_role actorRole,action,entity_type entityType,entity_id entityId,details_json detailsJson,created_at createdAt FROM audit_logs"+where+" ORDER BY id DESC LIMIT ? OFFSET ?").all(...values,p.data.limit,p.data.offset);
+ const events=db.prepare("SELECT a.id,a.actor_user_id actorUserId,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'') actorName,a.actor_role actorRole,a.action,a.entity_type entityType,a.entity_id entityId,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a"+where+" ORDER BY a.id DESC LIMIT ? OFFSET ?").all(...values,p.data.limit,p.data.offset);
  res.json({events:events.map(e=>({...e,details:JSON.parse(e.detailsJson||"{}"),detailsJson:undefined})),total,limit:p.data.limit,offset:p.data.offset});
 });
 app.get("/api/admin/audit/export",auth,admin,(req,res)=>{
  const p=auditQuery.omit({limit:true,offset:true}).safeParse(req.query);
  if(!p.success|| (p.data.from&&!isDateOnly(p.data.from)) || (p.data.to&&!isDateOnly(p.data.to)) || (p.data.from&&p.data.to&&p.data.from>p.data.to))return res.status(400).json({error:"Проверьте фильтры журнала аудита"});
  const {where,values}=buildAuditWhere(p.data);
- const events=db.prepare("SELECT actor_user_id actorUserId,actor_role actorRole,action,entity_type entityType,entity_id entityId,details_json detailsJson,created_at createdAt FROM audit_logs"+where+" ORDER BY id DESC LIMIT 5000").all(...values);
+ const events=db.prepare("SELECT a.actor_user_id actorUserId,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'') actorName,a.actor_role actorRole,a.action,a.entity_type entityType,a.entity_id entityId,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a"+where+" ORDER BY a.id DESC LIMIT 5000").all(...values);
  const cell=value=>{
   let text=String(value??"");
   if(/^\s*[=+\-@]/.test(text))text="'"+text;
   return '"'+text.replace(/"/g,'""')+'"';
  };
- const lines=[["Дата","ID сотрудника","Роль","Действие","Тип объекта","ID объекта","Детали"],...events.map(e=>[e.createdAt,e.actorUserId,e.actorRole,e.action,e.entityType,e.entityId,e.detailsJson||"{}"])]
+ const lines=[["Дата","ID сотрудника","Сотрудник","Роль","Действие","Тип объекта","ID объекта","Детали"],...events.map(e=>[e.createdAt,e.actorUserId,e.actorName,e.actorRole,e.action,e.entityType,e.entityId,e.detailsJson||"{}"])]
   .map(row=>row.map(cell).join(";"));
  res.setHeader("Content-Type","text/csv; charset=utf-8");
  res.setHeader("Content-Disposition",'attachment; filename="topavto-audit.csv"');
  res.send("\uFEFF"+lines.join("\r\n"));
 });
 app.get("/api/admin/staff",auth,admin,(req,res)=>{
- const staff=db.prepare("SELECT id,name,email,phone,staff_role staffRole,is_active isActive,created_at createdAt FROM users WHERE staff_role IS NOT NULL ORDER BY name")
-  .all().map(user=>({...user,isActive:!!user.isActive}));
+ const staff=db.prepare("SELECT id,name,email,phone,CASE WHEN role='admin' THEN 'owner' ELSE COALESCE(staff_position,staff_role) END staffRole,is_active isActive,created_at createdAt,(role='admin') isProtected FROM users WHERE role='admin' OR staff_role IS NOT NULL ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END,name")
+  .all().map(user=>({...user,isActive:!!user.isActive,isProtected:!!user.isProtected}));
  res.json({staff});
 });
 app.post("/api/admin/staff",auth,admin,(req,res)=>{
@@ -300,19 +312,19 @@ app.post("/api/admin/staff",auth,admin,(req,res)=>{
   email:z.string().trim().email().max(160),
   password:z.string().min(12).max(100),
   phone:z.string().trim().max(30).optional().default(""),
-  staffRole:z.enum(["manager","operator","mechanic","accountant"])
+  staffRole:z.enum(["owner","manager"])
  }).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль (не менее 12 символов) и роль сотрудника"});
+ if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль (не менее 12 символов) и тип аккаунта"});
  if(db.prepare("SELECT id FROM users WHERE email=?").get(p.data.email))return res.status(409).json({error:"Пользователь с таким email уже существует"});
- const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role,must_change_password) VALUES(?,?,?,?, 'customer', ?, 1)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
+ const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role,staff_position,must_change_password) VALUES(?,?,?,?, 'customer', 'manager', ?, 1)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
  const staffId=Number(r.lastInsertRowid);writeAudit(req,"staff.create","staff",staffId,{staffRole:p.data.staffRole});
  res.status(201).json({staff:{id:staffId,name:p.data.name,email:p.data.email,phone:p.data.phone,staffRole:p.data.staffRole}});
 });
 app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
- const p=z.object({staffRole:z.enum(["manager","operator","mechanic","accountant"]).nullable()}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Недопустимая роль сотрудника"});
- const r=db.prepare("UPDATE users SET staff_role=?,token_version=token_version+1 WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
- if(!r.changes)return res.status(404).json({error:"Сотрудник не найден"});
+ const p=z.object({staffRole:z.enum(["owner","manager"])}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Допустимые типы аккаунта: владелец или управляющий"});
+ const r=db.prepare("UPDATE users SET staff_position=?,token_version=token_version+1 WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
+ if(!r.changes)return res.status(404).json({error:"Рабочий аккаунт не найден"});
  writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:true});
  res.json({ok:true,staffRole:p.data.staffRole,sessionsRevoked:true});
 });
@@ -320,7 +332,7 @@ app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
  const p=z.object({active:z.boolean()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите корректный статус учётной записи"});
  const id=Number(req.params.id),staff=db.prepare("SELECT id,is_active isActive FROM users WHERE id=? AND staff_role IS NOT NULL AND role='customer'").get(id);
- if(!staff)return res.status(404).json({error:"Сотрудник не найден"});
+ if(!staff)return res.status(404).json({error:"Рабочий аккаунт не найден"});
  if(!!staff.isActive===p.data.active)return res.json({ok:true,active:p.data.active,unchanged:true});
  db.prepare("UPDATE users SET is_active=?,token_version=token_version+1 WHERE id=?").run(p.data.active?1:0,id);
  writeAudit(req,"staff.status.update","staff",id,{active:p.data.active,sessionsRevoked:true});
@@ -396,12 +408,12 @@ app.post("/api/auth/register",(req,res)=>{
  const phone=normalizeRuPhone(p.data.phone);if(!phone)return res.status(400).json({error:"Введите российский номер в формате +7 900 000-00-00"});
  if(db.prepare("SELECT id FROM users WHERE phone_e164=?").get(phone))return res.status(409).json({error:"Этот номер уже зарегистрирован. Войдите в аккаунт"});
  const email="phone."+phone.slice(1)+"@phone.topavto.local";
- try{const id=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash) VALUES(?,?,?,?,?)").run(p.data.name,email,phone,phone,bcrypt.hashSync(p.data.password,12)).lastInsertRowid);const row=db.prepare("SELECT * FROM users WHERE id=?").get(id);const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:false,isActive:true};const token=sign(user,"30d");setSessionCookie(res,token,true,false);res.status(201).json({user});}catch(error){if(String(error.message).includes("UNIQUE"))return res.status(409).json({error:"Этот номер уже зарегистрирован"});throw error;}
+ try{const id=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash) VALUES(?,?,?,?,?)").run(p.data.name,email,phone,phone,bcrypt.hashSync(p.data.password,12)).lastInsertRowid);const row=db.prepare("SELECT * FROM users WHERE id=?").get(id);const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:false,isActive:true};const token=sign(user,"30d");setSessionCookie(res,token,true,false);res.status(201).json({user});}catch(error){if(String(error.message).includes("UNIQUE"))return res.status(409).json({error:"Этот номер уже зарегистрирован"});throw error;}
 });
 app.post("/api/auth/login",(req,res)=>{
  const phone=normalizeRuPhone(req.body?.phone);
- if(phone){const p=z.object({phone:z.string().min(10).max(30),password:z.string().min(1).max(100),remember:z.boolean().optional().default(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите номер телефона и пароль"});const row=db.prepare("SELECT * FROM users WHERE phone_e164=?").get(phone);if(!row||row.role!=="customer"||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const token=sign(user,p.data.remember?"30d":"7d");setSessionCookie(res,token,p.data.remember,false);return res.json({user});}
- const p=staffLogin.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите рабочий email и пароль"});const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);if(!row||(!row.role||(row.role==="customer"&&!row.staff_role&&row.phone_e164))||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверные учётные данные"});const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const remember=p.data.remember,token=sign(user,remember?"30d":"7d");setSessionCookie(res,token,remember,true);res.json({user});});
+ if(phone){const p=z.object({phone:z.string().min(10).max(30),password:z.string().min(1).max(100),remember:z.boolean().optional().default(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите номер телефона и пароль"});const row=db.prepare("SELECT * FROM users WHERE phone_e164=?").get(phone);if(!row||row.role!=="customer"||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const token=sign(user,p.data.remember?"30d":"7d");setSessionCookie(res,token,p.data.remember,false);return res.json({user});}
+ const p=staffLogin.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите рабочий email и пароль"});const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);if(!row||(!row.role||(row.role==="customer"&&!row.staff_role&&row.phone_e164))||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверные учётные данные"});const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_position||row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const remember=p.data.remember,token=sign(user,remember?"30d":"7d");setSessionCookie(res,token,remember,true);res.json({user});});
 app.post("/api/auth/logout",auth,(req,res)=>{
  db.prepare("UPDATE users SET token_version=token_version+1 WHERE id=?").run(req.user.id);
  writeAudit(req,"auth.logout","user",req.user.id,{sessionsRevoked:true});
@@ -1138,7 +1150,7 @@ app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>up
  if(rejectInvalidUpload(req,res,{imagesOnly:true}))return;
  const chargeCustomer=req.body.chargeCustomer==="true"||req.body.chargeCustomer==="1";
  const currentRole=req.user.role==="admin"?"admin":req.user.staffRole;
- if(chargeCustomer&&!["admin","manager"].includes(currentRole)){if(req.file)fs.unlinkSync(req.file.path);return res.status(403).json({error:"Только менеджер может начислить платёж клиенту"});}
+ if(chargeCustomer&&!["admin","owner","manager"].includes(currentRole)){if(req.file)fs.unlinkSync(req.file.path);return res.status(403).json({error:"Только менеджер может начислить платёж клиенту"});}
  const p=z.object({
   incidentType:z.enum(["damage","accident","traffic_fine","fuel","other"]),
   description:z.string().trim().min(3).max(1000),
