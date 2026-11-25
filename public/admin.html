@@ -106,7 +106,7 @@
   </form>
   <div class="table-wrap" id="financeDeposits"></div>
  </div>
- <div class="panel"><div class="panel-head"><h3>Дополнительные начисления</h3><span class="sub">Штрафы и компенсации по бронированиям</span></div><div class="table-wrap" id="financePenalties"></div></div>
+ <div class="panel"><div class="panel-head"><h3>Дополнительные начисления</h3><span class="sub">Штрафы и компенсации по бронированиям</span></div><form id="financePenaltyForm"><div class="form-grid"><label>Бронирование<select id="financePenaltyBooking" required><option value="">Выберите бронь</option></select></label><label>Сумма, ₽<input id="financePenaltyAmount" type="number" min="1" max="1000000" step="1" required></label><label>Причина<input id="financePenaltyReason" minlength="3" maxlength="300" required placeholder="Например, повреждение салона"></label></div><div class="actions"><button class="btn primary" type="submit">Добавить начисление</button><span class="sub" id="financePenaltyMessage" aria-live="polite"></span></div></form><div class="table-wrap" id="financePenalties"></div></div>
  <div class="panel">
   <div class="panel-head"><h3>Расходы автопарка</h3><span class="sub">ТО учитывается отдельно в разделе обслуживания</span></div>
   <form id="financeExpenseForm">
