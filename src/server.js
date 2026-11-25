@@ -338,7 +338,7 @@ const getActivePromo=code=>{
  return promo;
 };
 const calculatePromoDiscount=(promo,subtotal)=>!promo?0:Math.min(subtotal,promo.discount_type==="percent"?Math.round(subtotal*promo.discount_value/100):promo.discount_value);
-const getLongRentalDiscount=(days,subtotal)=>{const rule=db.prepare("SELECT discount_percent FROM rental_discount_rules WHERE active=1 AND min_days<=? ORDER BY min_days DESC LIMIT 1").get(days);return rule?Math.round(subtotal*rule.discount_percent/100):0;};
+const getLongRentalDiscount=()=>0; // Legacy percentage rules are retained for data compatibility but no longer affect prices.
 const releasePromoRedemption=db.transaction(bookingId=>{
  if(db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId))return;
  const redemption=db.prepare("SELECT promo_code_id FROM promo_redemptions WHERE booking_id=?").get(bookingId);
@@ -381,7 +381,9 @@ const awardLoyaltyForBooking=db.transaction(bookingId=>{
 });
 
 
-const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
+const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,price7To13:c.price_7_13||null,price14Plus:c.price_14_plus||null,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
+const rentalRateFor=(car,days)=>days>=14?(car.price_14_plus||car.price_7_13||car.price_per_day):days>=7?(car.price_7_13||car.price_per_day):car.price_per_day;
+const longRentalSavings=(car,days,rate)=>Math.max(0,days*(car.price_per_day-rate));
 const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,loyaltyPointsUsed:b.loyalty_points_used||0,loyaltyDiscount:b.loyalty_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,reviewStatus:b.review_status||"approved",rejectionReason:b.rejection_reason||"",holdExpiresAt:b.review_status==="pending"&&b.status==="confirmed"&&b.created_at?new Date(new Date(String(b.created_at).replace(" ","T")+"Z").getTime()+4*60*60*1000).toISOString():null,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
 const getBookingExtras=bookingId=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE booking_id=?").all(bookingId);
 
@@ -456,8 +458,7 @@ app.get("/api/cars/:id/availability",(req,res)=>{
  res.json({carId,from,to,busy});
 });
 app.get("/api/pricing/long-rental-rules",(_,res)=>{
- const rules=db.prepare("SELECT min_days minDays,discount_percent discountPercent FROM rental_discount_rules WHERE active=1 ORDER BY min_days").all();
- res.json({rules});
+ res.json({rules:[{minDays:7},{minDays:14}]});
 });
 app.get("/api/loyalty",auth,(req,res)=>{
  const user=db.prepare("SELECT loyalty_points loyaltyPoints FROM users WHERE id=?").get(req.user.id);
@@ -474,12 +475,12 @@ app.post("/api/promos/validate",auth,(req,res)=>{
  if(!p.success||!isDateOnly(p.data?.startDate)||!isDateOnly(p.data?.endDate))return res.status(400).json({error:"Проверьте промокод и даты аренды"});
  const days=diff(p.data.startDate,p.data.endDate);
  if(days<1||p.data.startDate<new Date().toISOString().slice(0,10))return res.status(400).json({error:"Укажите корректный период аренды"});
- const car=db.prepare("SELECT price_per_day FROM cars WHERE id=? AND active=1").get(p.data.carId);
+ const car=db.prepare("SELECT * FROM cars WHERE id=? AND active=1").get(p.data.carId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const promo=getActivePromo(p.data.code);
  if(!promo)return res.status(400).json({error:"Промокод недействителен или исчерпан"});
- const subtotal=days*car.price_per_day,longRentalDiscount=getLongRentalDiscount(days,subtotal),discountAmount=calculatePromoDiscount(promo,subtotal-longRentalDiscount);
- res.json({code:promo.code,discountAmount,longRentalDiscount,subtotal,totalPrice:subtotal-longRentalDiscount-discountAmount,discountType:promo.discount_type,discountValue:promo.discount_value});
+ const pricePerDay=rentalRateFor(car,days),subtotal=days*pricePerDay,longRentalDiscount=longRentalSavings(car,days,pricePerDay),discountAmount=calculatePromoDiscount(promo,subtotal);
+ res.json({code:promo.code,discountAmount,longRentalDiscount,pricePerDay,subtotal,totalPrice:subtotal-discountAmount,discountType:promo.discount_type,discountValue:promo.discount_value});
 });
 app.post("/api/bookings",auth,(req,res)=>{
  expirePendingBookingHolds();
@@ -498,9 +499,9 @@ app.post("/api/bookings",auth,(req,res)=>{
   if(maintenanceConflict)throw new Error("CAR_MAINTENANCE_CONFLICT");
   const promo=promoCode?getActivePromo(promoCode):null;
   if(promoCode&&!promo)throw new Error("PROMO_INVALID");
-  const subtotal=days*car.price_per_day,longRentalDiscount=getLongRentalDiscount(days,subtotal),discountAmount=calculatePromoDiscount(promo,subtotal-longRentalDiscount);
+  const pricePerDay=rentalRateFor(car,days),subtotal=days*pricePerDay,longRentalDiscount=longRentalSavings(car,days,pricePerDay),discountAmount=calculatePromoDiscount(promo,subtotal);
   const loyaltySettings=getLoyaltySettings(),userPoints=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id)?.loyalty_points||0;
-  const maxRedeem=Math.floor(Math.max(0,subtotal-longRentalDiscount-discountAmount)*loyaltySettings.maxRedeemPercent/100),loyaltyPointsUsed=p.data.loyaltyPoints,loyaltyDiscount=loyaltyPointsUsed;
+  const maxRedeem=Math.floor(Math.max(0,subtotal-discountAmount)*loyaltySettings.maxRedeemPercent/100),loyaltyPointsUsed=p.data.loyaltyPoints,loyaltyDiscount=loyaltyPointsUsed;
   if(loyaltyPointsUsed>userPoints||loyaltyPointsUsed>maxRedeem)throw new Error("LOYALTY_INVALID");
   const extras=p.data.extras.map(item=>{
    const service=db.prepare("SELECT * FROM extra_services WHERE id=? AND active=1").get(item.serviceId);
@@ -509,9 +510,9 @@ app.post("/api/bookings",auth,(req,res)=>{
    const total=service.price_type==="daily"?service.price*days*quantity:service.price*quantity;
    return {...service,quantity,total};
   });
-  const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-longRentalDiscount-discountAmount-loyaltyDiscount+extrasTotal;
+  const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-discountAmount-loyaltyDiscount+extrasTotal;
   const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,loyalty_points_used,loyalty_discount,promo_code,extras_total,customer_name,customer_phone,review_status)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending')`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending')`).run(req.user.id,carId,startDate,endDate,days,pricePerDay,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
   db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,NULL,?,?,?,?)").run(id,"pending_review","Заявка создана клиентом",req.user.id,req.user.role);
   if(promo){
    const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
@@ -736,6 +737,8 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
 const carSchema=z.object({
  name:z.string().trim().min(2).max(100), year:z.number().int().min(1990).max(2100),
  class:z.string().trim().min(2).max(40), pricePerDay:z.number().int().positive().max(100000),
+ price7To13:z.number().int().positive().max(100000).nullable().optional(),
+ price14Plus:z.number().int().positive().max(100000).nullable().optional(),
  transmission:z.string().trim().min(2).max(40), fuel:z.string().trim().min(2).max(60),
  seats:z.number().int().min(1).max(12), imageUrl:z.string().url().max(1000), active:z.boolean().optional().default(true)
 });
@@ -753,12 +756,18 @@ app.get("/api/admin/overview",auth,admin,(req,res)=>{
 app.get("/api/admin/cars",auth,fleetReadAccess,(_,res)=>res.json({cars:db.prepare("SELECT * FROM cars ORDER BY id DESC").all().map(c=>({...carOut(c),active:!!c.active}))}));
 app.post("/api/admin/cars",auth,admin,(req,res)=>{
  const p=carSchema.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте поля автомобиля"});
- const c=p.data;const r=db.prepare(`INSERT INTO cars(name,year,class,price_per_day,transmission,fuel,seats,image_url,active) VALUES(?,?,?,?,?,?,?,?,?)`).run(c.name,c.year,c.class,c.pricePerDay,c.transmission,c.fuel,c.seats,c.imageUrl,c.active?1:0);
+ const c=p.data,price7=c.price7To13??null,price14=c.price14Plus??null;
+ if(price7!==null&&price7>c.pricePerDay)return res.status(400).json({error:"Цена на 7–13 дней не может быть выше базовой цены"});
+ if(price14!==null&&(price7===null||price14>price7))return res.status(400).json({error:"Для тарифа от 14 дней задайте цену 7–13 дней и укажите меньшую цену"});
+ const r=db.prepare(`INSERT INTO cars(name,year,class,price_per_day,price_7_13,price_14_plus,transmission,fuel,seats,image_url,active) VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(c.name,c.year,c.class,c.pricePerDay,price7,price14,c.transmission,c.fuel,c.seats,c.imageUrl,c.active?1:0);
  res.status(201).json({car:{id:Number(r.lastInsertRowid),...c}});
 });
 app.put("/api/admin/cars/:id",auth,admin,(req,res)=>{
  const p=carSchema.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте поля автомобиля"});
- const c=p.data,r=db.prepare(`UPDATE cars SET name=?,year=?,class=?,price_per_day=?,transmission=?,fuel=?,seats=?,image_url=?,active=? WHERE id=?`).run(c.name,c.year,c.class,c.pricePerDay,c.transmission,c.fuel,c.seats,c.imageUrl,c.active?1:0,Number(req.params.id));
+ const c=p.data,price7=c.price7To13??null,price14=c.price14Plus??null;
+ if(price7!==null&&price7>c.pricePerDay)return res.status(400).json({error:"Цена на 7–13 дней не может быть выше базовой цены"});
+ if(price14!==null&&(price7===null||price14>price7))return res.status(400).json({error:"Для тарифа от 14 дней задайте цену 7–13 дней и укажите меньшую цену"});
+ const r=db.prepare(`UPDATE cars SET name=?,year=?,class=?,price_per_day=?,price_7_13=?,price_14_plus=?,transmission=?,fuel=?,seats=?,image_url=?,active=? WHERE id=?`).run(c.name,c.year,c.class,c.pricePerDay,price7,price14,c.transmission,c.fuel,c.seats,c.imageUrl,c.active?1:0,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Автомобиль не найден"});res.json({ok:true});
 });
 app.delete("/api/admin/cars/:id",auth,admin,(req,res)=>{
