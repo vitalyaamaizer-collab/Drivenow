@@ -269,6 +269,38 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(prematureApproval.response.status, 409, "admin cannot confirm before both documents are approved");
 
+  const bookingHistory = await call(`/api/admin/bookings/${booking.body.booking.id}/history`, { headers: adminHeaders });
+  assert.equal(bookingHistory.response.status, 200);
+  assert.equal(bookingHistory.body.history[0].toStatus, "pending_review", "new booking must create an initial history event");
+
+  const rejectionBooking = await call("/api/bookings", {
+    method: "POST", headers: authHeaders,
+    body: JSON.stringify({ carId: cars.body.cars[6].id, startDate: dateOffset(40), endDate: dateOffset(43),
+      customerName: "Тестовый клиент", customerPhone: "+79990000000" })
+  });
+  assert.equal(rejectionBooking.response.status, 201);
+  const missingReason = await call(`/api/admin/bookings/${rejectionBooking.body.booking.id}/reject`, {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ reason: "нет" })
+  });
+  assert.equal(missingReason.response.status, 400, "rejection requires a meaningful reason");
+  const alternatives = await call(`/api/admin/bookings/${rejectionBooking.body.booking.id}/alternatives`, { headers: adminHeaders });
+  assert.equal(alternatives.response.status, 200);
+  assert.ok(alternatives.body.alternatives.length > 0, "available alternatives should be suggested for the requested dates");
+  assert.ok(alternatives.body.alternatives.every(car => car.id !== cars.body.cars[6].id));
+  const rejected = await call(`/api/admin/bookings/${rejectionBooking.body.booking.id}/reject`, {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ reason: "Не удалось подтвердить документы клиента" })
+  });
+  assert.equal(rejected.response.status, 200);
+  assert.equal(rejected.body.reviewStatus, "rejected");
+  const rejectedCustomerBookings = await call("/api/bookings", { headers: authHeaders });
+  const rejectedCustomerBooking = rejectedCustomerBookings.body.bookings.find(item => item.id === rejectionBooking.body.booking.id);
+  assert.equal(rejectedCustomerBooking.reviewStatus, "rejected");
+  assert.equal(rejectedCustomerBooking.rejectionReason, "Не удалось подтвердить документы клиента");
+  const rejectedHistory = await call(`/api/admin/bookings/${rejectionBooking.body.booking.id}/history`, { headers: adminHeaders });
+  assert.equal(rejectedHistory.body.history[0].toStatus, "rejected");
+  assert.equal(rejectedHistory.body.history[0].reason, "Не удалось подтвердить документы клиента");
+
+
   const promo = await call("/api/admin/promos", {
     method: "POST",
     headers: { Authorization: `Bearer ${adminLogin.body.token}` },

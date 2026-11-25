@@ -313,6 +313,18 @@ if (!englishFleetNamesMigration) {
  if (!bookingColumns.some(column => column.name === "review_status")) {
   db.exec("ALTER TABLE bookings ADD COLUMN review_status TEXT NOT NULL DEFAULT 'approved' CHECK(review_status IN ('pending','approved','rejected'))");
  }
+ if (!bookingColumns.some(column => column.name === "rejection_reason")) db.exec("ALTER TABLE bookings ADD COLUMN rejection_reason TEXT NOT NULL DEFAULT ''");
+ db.exec(`CREATE TABLE IF NOT EXISTS booking_status_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id INTEGER NOT NULL REFERENCES bookings(id),
+  from_status TEXT,
+  to_status TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  actor_user_id INTEGER REFERENCES users(id),
+  actor_role TEXT NOT NULL DEFAULT 'system',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_booking_status_history_booking ON booking_status_history(booking_id,id DESC);`);
  if (!bookingColumns.some(column => column.name === "discount_amount")) {
   db.exec("ALTER TABLE bookings ADD COLUMN discount_amount INTEGER NOT NULL DEFAULT 0");
  }
