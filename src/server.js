@@ -176,9 +176,12 @@ app.get("/api/cars/:id/availability",(req,res)=>{
  const car=db.prepare("SELECT id FROM cars WHERE id=? AND active=1").get(carId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const booked=db.prepare("SELECT start_date startDate,end_date endDate FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? ORDER BY start_date")
-  .all(carId,to,from);
+  .all(carId,to,from).map(x=>({...x,source:"booking"}));
+ const maintenance=db.prepare("SELECT due_date startDate,COALESCE(end_date,due_date) endDate FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? ORDER BY due_date")
+  .all(carId,to,from).map(x=>({...x,source:"maintenance"}));
+ const busy=[...booked,...maintenance].sort((a,b)=>a.startDate.localeCompare(b.startDate));
  res.setHeader("Cache-Control","no-store");
- res.json({carId,from,to,busy:booked});
+ res.json({carId,from,to,busy});
 });
 app.post("/api/promos/validate",auth,(req,res)=>{
  const p=z.object({code:z.string().trim().min(3).max(32),carId:z.number().int().positive(),startDate:z.string(),endDate:z.string()}).safeParse(req.body);
