@@ -472,9 +472,6 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(earnBooking.response.status, 201);
 
-  const checkout = await call(`/api/bookings/${earnBooking.body.booking.id}/checkout`, {
-    method: "POST", headers: authHeaders, body: JSON.stringify({})
-  });
   const blockedCheckout = await call(`/api/bookings/${earnBooking.body.booking.id}/checkout`, {
     method: "POST", headers: authHeaders, body: JSON.stringify({})
   });
