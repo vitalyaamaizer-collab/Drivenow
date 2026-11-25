@@ -208,7 +208,7 @@ app.get("/api/admin/customers",auth,admin,(req,res)=>{
  res.json({customers:rows});
 });
 // Stage 5: secure document workflow, payment status, contracts and notifications
-const privateDir=path.resolve(here,"../private_uploads");fs.mkdirSync(privateDir,{recursive:true});
+const privateDir=path.resolve(process.env.PRIVATE_UPLOADS_DIR||path.join(here,"../private_uploads"));fs.mkdirSync(privateDir,{recursive:true});
 const upload=multer({storage:multer.diskStorage({destination:privateDir,filename:(req,file,cb)=>cb(null,crypto.randomUUID()+path.extname(file.originalname).toLowerCase())}),limits:{fileSize:8*1024*1024,files:1},fileFilter:(req,file,cb)=>{
  const ok=["application/pdf","image/jpeg","image/png"].includes(file.mimetype)&&/\.(pdf|jpe?g|png)$/i.test(file.originalname);
  cb(ok?null:new Error("Разрешены только PDF, JPG и PNG"),ok);
