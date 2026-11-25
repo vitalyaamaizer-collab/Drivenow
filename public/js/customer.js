@@ -168,7 +168,7 @@ async function loadBookings(){
 async function openContract(id){
  const tab=window.open("about:blank","_blank");
  if(!tab){toast("Разрешите открытие новой вкладки для просмотра договора");return}
- tab.document.write("<p class="customer-style-21">Загружаем договор…</p>");
+ tab.document.write("<p class='customer-style-21'>Загружаем договор…</p>");
  try{
   const response=await fetch(API+`/bookings/${encodeURIComponent(id)}/contract`,{headers:{Authorization:"Bearer "+token}});
   const body=await response.text();
