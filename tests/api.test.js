@@ -129,6 +129,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       delete headers.authorization;
       if (cookie) {
         headers.Cookie = cookie;
+        headers.Origin ??= base;
         if (cookie.startsWith("drivenow_staff_session=")) headers["X-TopAvto-Portal"] = "staff";
       }
     }
@@ -161,7 +162,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     headers: { Authorization: `Bearer ${registration.body.token}` }
   });
   assert.equal(bearerOnlySession.status, 401, "Bearer tokens must no longer authenticate API requests");
-  const blockedCrossSiteMutation = await call("/api/auth/logout", { method: "POST", headers: { Cookie: cookieValue } });
+  const blockedCrossSiteMutation = await call("/api/auth/logout", { method: "POST", headers: { Cookie: cookieValue, Origin: "https://attacker.example.test" } });
   assert.equal(blockedCrossSiteMutation.response.status, 403, "cookie-authenticated mutations must reject requests without a same-origin Origin");
   const customerToken = registration.body.token;
   assert.ok(customerToken);
