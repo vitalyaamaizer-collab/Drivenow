@@ -260,7 +260,7 @@ app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,st
 });
 const auditQuery=z.object({
  from:z.string().optional(),to:z.string().optional(),
- actorRole:z.enum(["admin","manager","operator","mechanic","accountant","customer","system"]).optional(),
+ actorRole:z.enum(["owner","manager","admin","operator","mechanic","accountant","customer","system"]).optional(),
  action:z.string().trim().min(1).max(100).optional(),
  entityType:z.string().trim().min(1).max(100).optional(),
  search:z.string().trim().max(120).optional(),
@@ -282,20 +282,20 @@ app.get("/api/admin/audit",auth,admin,(req,res)=>{
  if(!p.success|| (p.data.from&&!isDateOnly(p.data.from)) || (p.data.to&&!isDateOnly(p.data.to)) || (p.data.from&&p.data.to&&p.data.from>p.data.to))return res.status(400).json({error:"Проверьте фильтры журнала аудита"});
  const {where,values}=buildAuditWhere(p.data);
  const total=db.prepare("SELECT COUNT(*) total FROM audit_logs"+where).get(...values).total;
- const events=db.prepare("SELECT id,actor_user_id actorUserId,actor_role actorRole,action,entity_type entityType,entity_id entityId,details_json detailsJson,created_at createdAt FROM audit_logs"+where+" ORDER BY id DESC LIMIT ? OFFSET ?").all(...values,p.data.limit,p.data.offset);
+ const events=db.prepare("SELECT a.id,a.actor_user_id actorUserId,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'') actorName,a.actor_role actorRole,a.action,a.entity_type entityType,a.entity_id entityId,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a"+where+" ORDER BY a.id DESC LIMIT ? OFFSET ?").all(...values,p.data.limit,p.data.offset);
  res.json({events:events.map(e=>({...e,details:JSON.parse(e.detailsJson||"{}"),detailsJson:undefined})),total,limit:p.data.limit,offset:p.data.offset});
 });
 app.get("/api/admin/audit/export",auth,admin,(req,res)=>{
  const p=auditQuery.omit({limit:true,offset:true}).safeParse(req.query);
  if(!p.success|| (p.data.from&&!isDateOnly(p.data.from)) || (p.data.to&&!isDateOnly(p.data.to)) || (p.data.from&&p.data.to&&p.data.from>p.data.to))return res.status(400).json({error:"Проверьте фильтры журнала аудита"});
  const {where,values}=buildAuditWhere(p.data);
- const events=db.prepare("SELECT actor_user_id actorUserId,actor_role actorRole,action,entity_type entityType,entity_id entityId,details_json detailsJson,created_at createdAt FROM audit_logs"+where+" ORDER BY id DESC LIMIT 5000").all(...values);
+ const events=db.prepare("SELECT a.actor_user_id actorUserId,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'') actorName,a.actor_role actorRole,a.action,a.entity_type entityType,a.entity_id entityId,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a"+where+" ORDER BY a.id DESC LIMIT 5000").all(...values);
  const cell=value=>{
   let text=String(value??"");
   if(/^\s*[=+\-@]/.test(text))text="'"+text;
   return '"'+text.replace(/"/g,'""')+'"';
  };
- const lines=[["Дата","ID сотрудника","Роль","Действие","Тип объекта","ID объекта","Детали"],...events.map(e=>[e.createdAt,e.actorUserId,e.actorRole,e.action,e.entityType,e.entityId,e.detailsJson||"{}"])]
+ const lines=[["Дата","ID сотрудника","Сотрудник","Роль","Действие","Тип объекта","ID объекта","Детали"],...events.map(e=>[e.createdAt,e.actorUserId,e.actorName,e.actorRole,e.action,e.entityType,e.entityId,e.detailsJson||"{}"])]
   .map(row=>row.map(cell).join(";"));
  res.setHeader("Content-Type","text/csv; charset=utf-8");
  res.setHeader("Content-Disposition",'attachment; filename="topavto-audit.csv"');
