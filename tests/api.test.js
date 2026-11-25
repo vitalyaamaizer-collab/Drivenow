@@ -90,6 +90,9 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(reportOnlyPolicy.includes("default-src 'self'"), "CSP report-only header must include a same-origin default policy");
   assert.ok(reportOnlyPolicy.includes("script-src 'self'"), "CSP report-only must report inline script usage");
   assert.ok(reportOnlyPolicy.includes("report-uri /api/csp-report"), "CSP violations must be sent to the report collector");
+  assert.ok(reportOnlyPolicy.includes("style-src 'self'"), "CSP must allow stylesheets only from the same origin");
+  assert.ok(reportOnlyPolicy.includes("style-src-attr 'none'"), "CSP must report all inline style attributes as violations");
+  assert.ok(!reportOnlyPolicy.includes("unsafe-inline"), "CSP must no longer allow inline styles");
   assert.equal(healthHeaders.headers.get("content-security-policy"), null, "CSP must remain report-only until violations are reviewed");
 
   const cspReport = await fetch(base + "/api/csp-report", {
