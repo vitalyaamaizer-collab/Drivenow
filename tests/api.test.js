@@ -125,6 +125,9 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       headers.Cookie = headers.Authorization.slice(7);
       delete headers.Authorization;
     }
+    if (typeof headers.Cookie === "string" && headers.Cookie.startsWith("drivenow_staff_session=")) {
+      headers["X-TopAvto-Portal"] = "staff";
+    }
     const requestOptions = { ...options };
     delete requestOptions.omitOrigin;
     if (headers.Cookie && !options.omitOrigin) headers.Origin = new URL(base).origin;
@@ -242,7 +245,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(overview.response.status, 200);
   assert.equal(overview.body.bookings.total, 1);
-  const adminHeaders = { Cookie: adminLogin.body.token };
+  const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff" };
 
   const promo = await call("/api/admin/promos", {
     method: "POST",
