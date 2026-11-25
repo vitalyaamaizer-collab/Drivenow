@@ -575,7 +575,7 @@ app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
   odometerKm:z.number().int().min(0).max(10000000).nullable().optional(),
   cost:z.number().int().min(0).max(10000000).optional().default(0)
  }).safeParse(req.body);
- if(!p.success||!isDateOnly(p.data?.dueDate)||(p.data.endDate&&(!isDateOnly(p.data.endDate)||p.data.endDate<p.data.dueDate)))return res.status(400).json({error:"Проверьте тип работ, даты и остальные данные"});
+ if(!p.success||!isDateOnly(p.data?.dueDate)||(p.data.endDate&&(!isDateOnly(p.data.endDate)||p.data.endDate<p.data.dueDate))||(p.data.blocksBooking&&(!p.data.endDate||p.data.endDate<=p.data.dueDate)))return res.status(400).json({error:"Для блокировки аренды укажите дату окончания позже даты начала"});
  const car=db.prepare("SELECT id FROM cars WHERE id=?").get(p.data.carId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const endDate=p.data.endDate||p.data.dueDate;
