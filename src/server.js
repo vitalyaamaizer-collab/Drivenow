@@ -102,16 +102,16 @@ function auth(req,res,next){
   req.user=u;next();
  }catch{return res.status(401).json({error:"Сессия истекла. Войдите снова"});}
 }
-const admin=(req,res,next)=>req.user.role==="admin"?next():res.status(403).json({error:"Недостаточно прав"});
+const admin=(req,res,next)=>(req.user.role==="admin"||req.user.staffRole==="manager")?next():res.status(403).json({error:"Недостаточно прав"});
 const requireStaff=(...roles)=>(req,res,next)=>{
  const role=req.user.role==="admin"?"admin":req.user.staffRole;
  if(role==="admin"||roles.includes(role))return next();
  return res.status(403).json({error:"Недостаточно прав для этой операции"});
 };
-const operationsAccess=requireStaff("manager","operator");
-const financeAccess=requireStaff("manager","accountant");
-const fleetAccess=requireStaff("manager","mechanic");
-const fleetReadAccess=requireStaff("manager","operator","mechanic","accountant");
+const operationsAccess=requireStaff("manager");
+const financeAccess=requireStaff("manager");
+const fleetAccess=requireStaff("manager");
+const fleetReadAccess=requireStaff("manager");
 const writeAudit=(req,action,entityType,entityId,details={})=>{
  try{
   const actor=req?.user||null,actorRole=actor?(actor.role==="admin"?"admin":actor.staffRole||actor.role):"system";
@@ -248,7 +248,7 @@ app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,st
 });
 const auditQuery=z.object({
  from:z.string().optional(),to:z.string().optional(),
- actorRole:z.enum(["admin","manager","operator","mechanic","accountant","customer","system"]).optional(),
+ actorRole:z.enum(["admin","manager","customer","system"]).optional(),
  action:z.string().trim().min(1).max(100).optional(),
  entityType:z.string().trim().min(1).max(100).optional(),
  search:z.string().trim().max(120).optional(),
@@ -300,7 +300,7 @@ app.post("/api/admin/staff",auth,admin,(req,res)=>{
   email:z.string().trim().email().max(160),
   password:z.string().min(12).max(100),
   phone:z.string().trim().max(30).optional().default(""),
-  staffRole:z.enum(["manager","operator","mechanic","accountant"])
+  staffRole:z.literal("manager")
  }).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль (не менее 12 символов) и роль сотрудника"});
  if(db.prepare("SELECT id FROM users WHERE email=?").get(p.data.email))return res.status(409).json({error:"Пользователь с таким email уже существует"});
@@ -310,7 +310,7 @@ app.post("/api/admin/staff",auth,admin,(req,res)=>{
 });
 app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
  const p=z.object({staffRole:z.enum(["manager","operator","mechanic","accountant"]).nullable()}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Недопустимая роль сотрудника"});
+ if(!p.success)return res.status(400).json({error:"Доступен только аккаунт управляющего"});
  const r=db.prepare("UPDATE users SET staff_role=?,token_version=token_version+1 WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Сотрудник не найден"});
  writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:true});
