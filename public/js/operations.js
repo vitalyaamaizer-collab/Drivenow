@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id);let token='',currentRole='';const api=async(url,opt={})=>{let r=await fetch('/api'+url,{...opt,headers:{...(opt.headers||{}),Authorization:'Bearer '+token,'X-TopAvto-Portal':'staff',...(opt.body instanceof FormData?{}:{'Content-Type':'application/json'})}});let d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Ошибка запроса');return d};const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(Number(n||0));const localDate=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);let currentRole='';const api=async(url,opt={})=>{let r=await fetch('/api'+url,{...opt,headers:{...(opt.headers||{}),'X-TopAvto-Portal':'staff',...(opt.body instanceof FormData?{}:{'Content-Type':'application/json'})}});let d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Ошибка запроса');return d};const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(Number(n||0));const localDate=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let staffNotifications=[],staffNotificationFilter='all';
 function renderStaffNotifications(){
  const unread=staffNotifications.filter(n=>!n.readAt).length;
@@ -28,7 +28,6 @@ window.markStaffNotificationRead=async(id)=>{
  catch(e){alert(e.message)}
 };
 async function init(){
- if(!token){$('login').classList.remove('hidden');return}
  try{
   const d=await api('/auth/me');
   currentRole=d.user.role==='admin'?'admin':d.user.staffRole;if(currentRole==='admin')$('staffPasswordPanel').classList.add('hidden');if(currentRole==='operator')$('incidentChargeLabel')?.classList.add('hidden');
@@ -54,7 +53,7 @@ $('staffLoginForm').onsubmit=async e=>{
   const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('staffLoginEmail').value.trim(),password:$('staffLoginPassword').value,remember:false})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(data.error||'Не удалось войти');
-  token='';location.reload();
+  location.reload();
  }catch(err){$('staffLoginError').textContent=err.message}
 };
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(b.classList.contains('hidden'))return;document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.view').forEach(x=>x.classList.toggle('hidden',x.id!==b.dataset.tab||!x.dataset.roles.split(',').includes(currentRole)));({calendar:loadCalendar,operations:loadOperations,penalties:loadPenalties,incidents:loadIncidents,payments:loadPayments,maintenance:loadMaintenance,economy:loadEconomy,signatures:loadSignatures}[b.dataset.tab])()});$('staffPasswordForm').onsubmit=async e=>{
@@ -63,12 +62,12 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(b.classList
  if(newPassword!==$('staffConfirmPassword').value){$('staffPasswordMessage').textContent='Новые пароли не совпадают';return}
  try{
   const d=await api('/auth/change-password',{method:'POST',body:JSON.stringify({currentPassword,newPassword})});
-  token='';$('staffPasswordForm').reset();
+  $('staffPasswordForm').reset();
   $('staffPasswordMessage').textContent='Пароль изменён. Старые сессии завершены.';
   location.reload();
  }catch(err){$('staffPasswordMessage').textContent=err.message}
 };
-$('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch{}finally{token='';location.href='/operations.html'}};$('calendarLoad').onclick=loadCalendar;
+$('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catch{}finally{location.href='/operations.html'}};$('calendarLoad').onclick=loadCalendar;
 async function loadCalendar(){try{let d=await api(`/admin/calendar?from=${$('from').value}&to=${$('to').value}`);$('calendarRows').innerHTML=d.items.length?`<div class="ops-js-style-2"><table><thead><tr><th>Авто</th><th>Клиент</th><th>Период</th><th>Статус</th><th>Оплата</th><th>Сумма</th></tr></thead><tbody>${d.items.map(x=>`<tr><td>${esc(x.carName)} (#${x.carId})</td><td>${esc(x.customerName)}<br><small>${esc(x.customerPhone)}</small></td><td>${esc(x.startDate)} — ${esc(x.endDate)}</td><td>${esc(x.status)}</td><td>${esc(x.paymentStatus)}</td><td>${money(x.totalPrice)}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">На этот период бронирований нет.</p>'}catch(e){$('calendarRows').textContent=e.message}}
 async function loadOperations(){try{let d=await api('/admin/operations');$('operationRows').innerHTML=d.operations.map(x=>{let types=x.events.map(e=>e.type);return `<article class="item"><h3>#${x.bookingId} · ${esc(x.carName)}</h3><div>${esc(x.customerName)} · ${x.startDate} — ${x.endDate}</div><p><span class="pill">${esc(x.bookingStatus)}</span> ${types.map(esc).join(' / ')||'Осмотры не проведены'}</p>${x.events.map(e=>`<p class="muted">${esc(e.type)}: ${e.km} км · топливо ${e.fuel}% · ${esc(e.notes)}</p>`).join('')}<div class="actions">${!types.includes('handover')?`<button class="btn primary" data-action="inspect" data-action-event="click" data-action-args='[${x.bookingId},"handover"]'>Оформить выдачу</button>`:''}${types.includes('handover')&&!types.includes('return')?`<button class="btn primary" data-action="inspect" data-action-event="click" data-action-args='[${x.bookingId},"return"]'>Оформить возврат</button>`:''}${['admin','manager','accountant'].includes(currentRole)?`<button class="btn" data-action="addPenalty" data-action-event="click" data-action-args='[${x.bookingId}]'>Добавить начисление</button>`:''}</div></article>`}).join('')||'<p>Нет бронирований.</p>'}catch(e){$('operationRows').textContent=e.message}}
 let inspectionBookingId=null,inspectionEventType=null;
@@ -108,7 +107,7 @@ async function loadIncidents(){
 }
 window.openIncidentPhoto=async id=>{
  const popup=window.open('about:blank','_blank');if(!popup){alert('Разрешите открытие новой вкладки для просмотра фото');return}
- try{const response=await fetch('/api/admin/incidents/'+id+'/photo',{headers:{Authorization:'Bearer '+token,'X-TopAvto-Portal':'staff'}});if(!response.ok)throw Error('Фото недоступно');const blob=await response.blob(),url=URL.createObjectURL(blob);popup.location.href=url;setTimeout(()=>URL.revokeObjectURL(url),60000)}
+ try{const response=await fetch('/api/admin/incidents/'+id+'/photo',{headers:{'X-TopAvto-Portal':'staff'}});if(!response.ok)throw Error('Фото недоступно');const blob=await response.blob(),url=URL.createObjectURL(blob);popup.location.href=url;setTimeout(()=>URL.revokeObjectURL(url),60000)}
  catch(e){popup.close();alert(e.message)}
 };
 window.setIncidentStatus=async(id,status)=>{
