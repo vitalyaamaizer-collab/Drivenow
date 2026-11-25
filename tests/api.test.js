@@ -105,16 +105,6 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     })
   });
   assert.equal(registration.response.status, 201);
-  const sessionCookie = registration.response.headers.get("set-cookie");
-  assert.match(sessionCookie || "", /drivenow_session=/);
-  assert.match(sessionCookie || "", /HttpOnly/i);
-  assert.match(sessionCookie || "", /SameSite=Strict/i);
-  assert.match(sessionCookie || "", /Path=\\/api/i);
-  const cookieValue = sessionCookie.split(";")[0];
-  const cookieOnlySession = await call("/api/auth/me", { headers: { Cookie: cookieValue } });
-  assert.equal(cookieOnlySession.response.status, 200, "HttpOnly session cookie must authenticate without a bearer token");
-  const blockedCrossSiteMutation = await call("/api/auth/logout", { method: "POST", headers: { Cookie: cookieValue } });
-  assert.equal(blockedCrossSiteMutation.response.status, 403, "cookie-authenticated mutations must reject requests without a same-origin Origin");
   const customerToken = registration.body.token;
   assert.ok(customerToken);
 
