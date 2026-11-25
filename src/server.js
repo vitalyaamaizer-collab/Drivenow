@@ -194,10 +194,48 @@ app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,st
   if(!res.headersSent)res.status(500).json({error:"Не удалось создать резервную копию"});
  }
 });
+const auditQuery=z.object({
+ from:z.string().optional(),to:z.string().optional(),
+ actorRole:z.enum(["admin","manager","operator","mechanic","accountant","customer","system"]).optional(),
+ action:z.string().trim().min(1).max(100).optional(),
+ entityType:z.string().trim().min(1).max(100).optional(),
+ search:z.string().trim().max(120).optional(),
+ limit:z.coerce.number().int().min(1).max(500).optional().default(200),
+ offset:z.coerce.number().int().min(0).max(100000).optional().default(0)
+});
+const buildAuditWhere=query=>{
+ const clauses=[],values=[];
+ if(query.from) {clauses.push("date(created_at)>=date(?)");values.push(query.from);}
+ if(query.to) {clauses.push("date(created_at)<=date(?)");values.push(query.to);}
+ if(query.actorRole){clauses.push("actor_role=?");values.push(query.actorRole);}
+ if(query.action){clauses.push("action=?");values.push(query.action);}
+ if(query.entityType){clauses.push("entity_type=?");values.push(query.entityType);}
+ if(query.search){clauses.push("(action LIKE ? OR entity_type LIKE ? OR entity_id LIKE ? OR details_json LIKE ?)");const term="%"+query.search+"%";values.push(term,term,term,term);}
+ return {where:clauses.length?" WHERE "+clauses.join(" AND "):"",values};
+};
 app.get("/api/admin/audit",auth,admin,(req,res)=>{
- const limit=Math.min(500,Math.max(1,Number.parseInt(req.query.limit||"200",10)||200));
- const events=db.prepare("SELECT id,actor_user_id actorUserId,actor_role actorRole,action,entity_type entityType,entity_id entityId,details_json detailsJson,created_at createdAt FROM audit_logs ORDER BY id DESC LIMIT ?").all(limit);
- res.json({events:events.map(e=>({...e,details:JSON.parse(e.detailsJson||"{}"),detailsJson:undefined}))});
+ const p=auditQuery.safeParse(req.query);
+ if(!p.success|| (p.data.from&&!isDateOnly(p.data.from)) || (p.data.to&&!isDateOnly(p.data.to)) || (p.data.from&&p.data.to&&p.data.from>p.data.to))return res.status(400).json({error:"Проверьте фильтры журнала аудита"});
+ const {where,values}=buildAuditWhere(p.data);
+ const total=db.prepare("SELECT COUNT(*) total FROM audit_logs"+where).get(...values).total;
+ const events=db.prepare("SELECT id,actor_user_id actorUserId,actor_role actorRole,action,entity_type entityType,entity_id entityId,details_json detailsJson,created_at createdAt FROM audit_logs"+where+" ORDER BY id DESC LIMIT ? OFFSET ?").all(...values,p.data.limit,p.data.offset);
+ res.json({events:events.map(e=>({...e,details:JSON.parse(e.detailsJson||"{}"),detailsJson:undefined})),total,limit:p.data.limit,offset:p.data.offset});
+});
+app.get("/api/admin/audit/export",auth,admin,(req,res)=>{
+ const p=auditQuery.omit({limit:true,offset:true}).safeParse(req.query);
+ if(!p.success|| (p.data.from&&!isDateOnly(p.data.from)) || (p.data.to&&!isDateOnly(p.data.to)) || (p.data.from&&p.data.to&&p.data.from>p.data.to))return res.status(400).json({error:"Проверьте фильтры журнала аудита"});
+ const {where,values}=buildAuditWhere(p.data);
+ const events=db.prepare("SELECT actor_user_id actorUserId,actor_role actorRole,action,entity_type entityType,entity_id entityId,details_json detailsJson,created_at createdAt FROM audit_logs"+where+" ORDER BY id DESC LIMIT 5000").all(...values);
+ const cell=value=>{
+  let text=String(value??"");
+  if(/^[\\s]*[=+\\-@]/.test(text))text="'"+text;
+  return '"'+text.replace(/"/g,'""')+'"';
+ };
+ const lines=[["Дата","ID сотрудника","Роль","Действие","Тип объекта","ID объекта","Детали"],...events.map(e=>[e.createdAt,e.actorUserId,e.actorRole,e.action,e.entityType,e.entityId,e.detailsJson||"{}"])]
+  .map(row=>row.map(cell).join(";"));
+ res.setHeader("Content-Type","text/csv; charset=utf-8");
+ res.setHeader("Content-Disposition",'attachment; filename="topavto-audit.csv"');
+ res.send("\\uFEFF"+lines.join("\\r\\n"));
 });
 app.get("/api/admin/staff",auth,admin,(req,res)=>{
  const staff=db.prepare("SELECT id,name,email,phone,staff_role staffRole,is_active isActive,created_at createdAt FROM users WHERE staff_role IS NOT NULL ORDER BY name")
