@@ -115,11 +115,22 @@ const fleetAccess=requireStaff("manager");
 const fleetReadAccess=requireStaff("manager");
 const writeAudit=(req,action,entityType,entityId,details={})=>{
  try{
-  const actor=req?.user||null,actorRole=actor?(actor.role==="admin"?"admin":actor.staffRole||actor.role):"system";
+  const actor=req?.user||null,actorRole=actor?(actor.role==="admin"?"owner":actor.staffRole||actor.role):"system";
   db.prepare("INSERT INTO audit_logs(actor_user_id,actor_role,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
    .run(actor?.id??null,actorRole,action,entityType,String(entityId??""),JSON.stringify(details||{}));
+  if(req)req.auditLogged=true;
  }catch(error){console.error("Audit log write failed:",error.message)}
 };
+
+// Capture successful staff-side writes that do not already have a dedicated audit event.
+app.use("/api/admin",(req,res,next)=>{
+ if(["GET","HEAD","OPTIONS"].includes(req.method))return next();
+ res.once("finish",()=>{
+  if(res.statusCode<200||res.statusCode>=300||req.auditLogged)return;
+  writeAudit(req,"api.mutation","api_endpoint",req.route?.path||req.path,{method:req.method,statusCode:res.statusCode});
+ });
+ next();
+});
 
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
 app.get("/api/admin/loyalty/settings",auth,admin,(req,res)=>res.json({settings:getLoyaltySettings()}));
