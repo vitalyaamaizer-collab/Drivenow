@@ -139,8 +139,12 @@ try {
   await mobile.mouse.move(signatureBounds.x+110,signatureBounds.y+45,{steps:8});
   await mobile.mouse.move(signatureBounds.x+210,signatureBounds.y+85,{steps:8});
   await mobile.mouse.up();
+  console.log("Customer signature stroke state:",await mobile.evaluate(()=>[...customerSignatureStrokes.entries()].map(([id,strokes])=>({id,points:strokes.map(stroke=>stroke.length)}))));
+  mobile.on("response",response=>{if(response.url().includes("/acknowledge"))console.log("Customer acknowledgement response:",response.status())});
   mobile.once("dialog",dialog=>dialog.accept());
   await mobile.locator('[data-signature-submit]').first().click();
+  await mobile.waitForTimeout(1200);
+  console.log("Customer inspection card after signing:",await mobile.locator('.inspection-act-card').first().innerText());
   await mobile.locator('.inspection-act-card').filter({hasText:"подтверждён"}).waitFor({timeout:10000});
   await staff.evaluate(()=>loadOperations());
   await staff.locator("#operationRows").getByText("клиент подтвердил").waitFor({timeout:10000});
