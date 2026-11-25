@@ -437,6 +437,7 @@ app.get("/api/cars",(req,res)=>{
  res.json({cars:db.prepare(sql+" ORDER BY price_per_day").all(...args).map(carOut)});
 });
 app.get("/api/cars/:id/availability",(req,res)=>{
+ expirePendingBookingHolds();
  const carId=Number(req.params.id),from=String(req.query.from||""),to=String(req.query.to||"");
  const datePattern=/^\d{4}-\d{2}-\d{2}$/;
  if(!Number.isSafeInteger(carId)||carId<1||!isDateOnly(from)||!isDateOnly(to)||from>=to){
@@ -648,7 +649,7 @@ app.get("/api/admin/fleet-calendar",auth,admin,(req,res)=>{
  const bookingArgs=carId?[to,from,carId]:[to,from];
  const bookings=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.status,b.review_status reviewStatus,b.customer_name customerName
   FROM bookings b JOIN cars c ON c.id=b.car_id
-  WHERE b.start_date<=? AND b.end_date>=? AND b.status IN ('confirmed','completed')${carFilter}
+  WHERE b.start_date<=? AND b.end_date>=? AND b.status IN ('confirmed','completed') AND b.review_status='approved'${carFilter}
   ORDER BY b.start_date,b.car_id`).all(...bookingArgs);
  const pendingArgs=carId?[to,from,carId]:[to,from];
  const pending=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.customer_name customerName
