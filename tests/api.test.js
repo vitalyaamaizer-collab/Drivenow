@@ -442,6 +442,73 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(carProfit.otherExpenses, 3000);
   assert.equal(carProfit.totalExpenses, 9500);
   assert.equal(carProfit.netProfit, -9500);
+  const loyaltyConfig = await call("/api/admin/loyalty/settings", {
+    method: "PUT",
+    headers: adminHeaders,
+    body: JSON.stringify({ earnPercent: 5, maxRedeemPercent: 20 })
+  });
+  assert.equal(loyaltyConfig.response.status, 200);
+
+  const earnBooking = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId: cars.body.cars[9].id, startDate: dateOffset(100), endDate: dateOffset(103),
+      customerName: "Тестовый клиент", customerPhone: "+79990000000"
+    })
+  });
+  assert.equal(earnBooking.response.status, 201);
+
+  const checkout = await call(`/api/bookings/${earnBooking.body.booking.id}/checkout`, {
+    method: "POST", headers: authHeaders, body: JSON.stringify({})
+  });
+  assert.equal(checkout.response.status, 201);
+  const notificationPayload = {
+    TerminalKey: "test-terminal", PaymentId: mockPaymentId,
+    Amount: earnBooking.body.booking.totalPrice * 100, Status: "CONFIRMED", Success: true
+  };
+  const tokenValues = Object.entries(notificationPayload).map(([key,value])=>[key,String(value)]);
+  tokenValues.push(["Password","test-password"]);
+  tokenValues.sort(([a],[b])=>a.localeCompare(b));
+  notificationPayload.Token = crypto.createHash("sha256").update(tokenValues.map(([,value])=>value).join(""),"utf8").digest("hex");
+  const notification = await call("/api/payments/tbank/notification", {
+    method: "POST", body: JSON.stringify(notificationPayload)
+  });
+  assert.equal(notification.response.status, 200);
+
+  const completedEarnBooking = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed" })
+  });
+  assert.equal(completedEarnBooking.response.status, 200);
+  const loyaltyAfterEarn = await call("/api/loyalty", { headers: authHeaders });
+  const earnedPoints = Math.floor(earnBooking.body.booking.totalPrice * 0.05);
+  assert.equal(loyaltyAfterEarn.body.balance, earnedPoints);
+  assert.ok(loyaltyAfterEarn.body.ledger.some(entry => entry.eventType === "earn"));
+
+  const pointsToRedeem = Math.min(100, earnedPoints);
+  const redeemBooking = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId: cars.body.cars[8].id, startDate: dateOffset(110), endDate: dateOffset(112),
+      customerName: "Тестовый клиент", customerPhone: "+79990000000", loyaltyPoints: pointsToRedeem
+    })
+  });
+  assert.equal(redeemBooking.response.status, 201);
+  assert.equal(redeemBooking.body.booking.loyaltyPointsUsed, pointsToRedeem);
+  assert.equal(redeemBooking.body.booking.loyaltyDiscount, pointsToRedeem);
+  assert.equal(redeemBooking.body.booking.totalPrice, 2 * cars.body.cars[8].pricePerDay - pointsToRedeem);
+
+  const loyaltyAfterRedeem = await call("/api/loyalty", { headers: authHeaders });
+  assert.equal(loyaltyAfterRedeem.body.balance, earnedPoints - pointsToRedeem);
+  const cancelRedeemBooking = await call(`/api/bookings/${redeemBooking.body.booking.id}/cancel`, {
+    method: "PATCH", headers: authHeaders, body: JSON.stringify({})
+  });
+  assert.equal(cancelRedeemBooking.response.status, 200);
+  const loyaltyAfterRefund = await call("/api/loyalty", { headers: authHeaders });
+  assert.equal(loyaltyAfterRefund.body.balance, earnedPoints);
+  assert.ok(loyaltyAfterRefund.body.ledger.some(entry => entry.eventType === "refund"));
+
   const backupResponse = await fetch(base + "/api/admin/backup", { headers: adminHeaders });
   assert.equal(backupResponse.status, 200);
   assert.ok((backupResponse.headers.get("content-type") || "").includes("gzip"));
