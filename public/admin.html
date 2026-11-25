@@ -130,7 +130,21 @@ html{width:100%;max-width:100%;overflow-x:hidden;-webkit-text-size-adjust:100%;}
 </section>
 <section id="auditTab" class="hidden">
  <div class="heading"><div><h1>Журнал действий</h1><div class="sub">История изменений сотрудников и ключевых операций в системе</div></div><button class="btn" onclick="loadAudit()">↻ Обновить</button></div>
- <div class="panel"><div class="notice">Журнал не хранит пароли, паспортные данные, телефоны, email клиентов или содержимое документов. Отображаются только технические события и безопасные метаданные.</div><div class="table-wrap" id="auditRows"></div></div>
+ <div class="panel">
+  <div class="notice">Журнал не хранит пароли, паспортные данные, телефоны, email клиентов или содержимое документов. Отображаются только технические события и безопасные метаданные.</div>
+  <div class="row" style="flex-wrap:wrap;align-items:end;margin:14px 0">
+   <label class="field">С даты<input id="auditFrom" type="date"></label>
+   <label class="field">По дату<input id="auditTo" type="date"></label>
+   <label class="field">Роль<select id="auditRole"><option value="">Все роли</option><option value="admin">Администратор</option><option value="manager">Менеджер</option><option value="operator">Оператор</option><option value="mechanic">Механик</option><option value="accountant">Бухгалтер</option><option value="customer">Клиент</option><option value="system">Система</option></select></label>
+   <label class="field">Действие<input id="auditAction" maxlength="100" placeholder="Например, booking.cancel"></label>
+   <label class="field">Тип объекта<input id="auditEntityType" maxlength="100" placeholder="booking, payment…"></label>
+   <label class="field">Поиск<input id="auditSearch" maxlength="120" placeholder="Текст, ID, действие"></label>
+   <button class="btn primary" type="button" onclick="loadAudit()">Применить</button>
+   <button class="btn" type="button" onclick="exportAuditCsv()">Экспорт CSV</button>
+  </div>
+  <div class="sub" id="auditSummary" aria-live="polite"></div>
+  <div class="table-wrap" id="auditRows"></div>
+ </div>
 </section>
 <section id="loyaltyTab" class="hidden">
  <div class="heading"><div><h1>Программа лояльности</h1><div class="sub">Настройте начисление и списание баллов. Значение 0 отключает соответствующую функцию</div></div><button class="btn" onclick="loadLoyaltySettings()">↻ Обновить</button></div>
@@ -213,13 +227,30 @@ $('loyaltySettingsForm').onsubmit=async e=>{
  try{await api('/admin/loyalty/settings',{method:'PUT',body:JSON.stringify(payload)});$('loyaltySettingsMessage').textContent='Настройки сохранены'}
  catch(err){$('loyaltySettingsMessage').textContent=err.message}
 };
+function auditParams(){
+ const params=new URLSearchParams();
+ const fields={from:'auditFrom',to:'auditTo',actorRole:'auditRole',action:'auditAction',entityType:'auditEntityType',search:'auditSearch'};
+ for(const [key,id] of Object.entries(fields)){const value=$(id)?.value?.trim();if(value)params.set(key,value)}
+ return params;
+}
 async function loadAudit(){
  try{
-  const d=await api('/admin/audit?limit=200');
-  const actions={ 'staff.create':'Создание сотрудника','staff.role.update':'Изменение роли','staff.status.update':'Статус учётной записи','promo.create':'Создание промокода','promo.active.update':'Статус промокода','extra.create':'Создание услуги','extra.active.update':'Статус услуги','tariff.create':'Создание тарифа','tariff.active.update':'Статус тарифа','expense.create':'Добавление расхода','maintenance.create':'Планирование ТО','maintenance.status.update':'Статус ТО','booking.create':'Создание брони','booking.cancel':'Отмена брони','booking.status.update':'Статус брони','booking.cancellation_request.create':'Запрос на отмену брони','booking.cancellation_request.status':'Решение по запросу отмены','penalty.create':'Доп. начисление','penalty.status.update':'Статус начисления','vehicle.inspection':'Осмотр автомобиля','incident.create':'Регистрация инцидента','incident.status.update':'Статус инцидента','loyalty.settings.update':'Настройки лояльности','backup.download':'Скачивание бэкапа','documents.requirement.update':'Требование проверки документов','document.review':'Решение по документу','auth.password.change':'Смена пароля' };
+  const params=auditParams();params.set('limit','500');
+  const d=await api('/admin/audit?'+params.toString());
+  const actions={ 'staff.create':'Создание сотрудника','staff.role.update':'Изменение роли','staff.status.update':'Статус учётной записи','promo.create':'Создание промокода','promo.active.update':'Статус промокода','extra.create':'Создание услуги','extra.active.update':'Статус услуги','tariff.create':'Создание тарифа','tariff.active.update':'Статус тарифа','expense.create':'Добавление расхода','maintenance.create':'Планирование ТО','maintenance.status.update':'Статус ТО','booking.create':'Создание брони','booking.cancel':'Отмена брони','booking.status.update':'Статус брони','booking.cancellation_request.create':'Запрос на отмену брони','booking.cancellation_request.status':'Решение по запросу отмены','penalty.create':'Доп. начисление','penalty.status.update':'Статус начисления','vehicle.inspection':'Осмотр автомобиля','incident.create':'Регистрация инцидента','incident.status.update':'Статус инцидента','loyalty.settings.update':'Настройки лояльности','backup.download':'Скачивание бэкапа','documents.requirement.update':'Требование проверки документов','document.review':'Решение по документу','auth.password.change':'Смена пароля','payment.refund.request':'Запрос возврата','payment.refund.status':'Статус возврата' };
+  $('auditSummary').textContent='Найдено событий: '+d.total+'. Показано: '+(d.events||[]).length+'.';
   $('auditRows').innerHTML=table(['Дата','Сотрудник','Роль','Действие','Объект','Детали'],(d.events||[]).map(e=>`<tr><td>${esc(e.createdAt)}</td><td>${e.actorUserId?'#'+e.actorUserId:'Система'}</td><td>${esc(e.actorRole)}</td><td>${esc(actions[e.action]||e.action)}</td><td>${esc(e.entityType)} ${esc(e.entityId)}</td><td><small>${esc(JSON.stringify(e.details||{}))}</small></td></tr>`));
- }catch(e){$('auditRows').textContent=e.message}
+ }catch(e){$('auditRows').textContent=e.message;$('auditSummary').textContent='Не удалось загрузить журнал'}
 }
+window.exportAuditCsv=async()=>{
+ try{
+  const response=await fetch(API+'/admin/audit/export?'+auditParams().toString(),{headers:{Authorization:'Bearer '+token}});
+  if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||'Не удалось экспортировать журнал')}
+  const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download='topavto-audit-'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+ }catch(e){alert(e.message)}
+};
 async function loadTariffs(){
  try{
   const d=await api('/admin/tariffs');
