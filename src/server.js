@@ -697,7 +697,7 @@ app.get("/api/admin/customers",auth,admin,(req,res)=>{
 });
 // Stage 5: secure document workflow, payment status, contracts and notifications
 const privateDir=path.resolve(process.env.PRIVATE_UPLOADS_DIR||path.join(here,"../private_uploads"));fs.mkdirSync(privateDir,{recursive:true});
-const upload=multer({storage:multer.diskStorage({destination:privateDir,filename:(req,file,cb)=>cb(null,crypto.randomUUID()+path.extname(file.originalname).toLowerCase())}),limits:{fileSize:8*1024*1024,files:1},fileFilter:(req,file,cb)=>{
+const upload=multer({storage:multer.diskStorage({destination:privateDir,filename:(req,file,cb)=>cb(null,crypto.randomUUID()+path.extname(file.originalname).toLowerCase())}),limits:{fileSize:8*1024*1024,files:8},fileFilter:(req,file,cb)=>{
  const ok=["application/pdf","image/jpeg","image/png"].includes(file.mimetype)&&/\.(pdf|jpe?g|png)$/i.test(file.originalname);
  cb(ok?null:new Error("Разрешены только PDF, JPG и PNG"),ok);
 }});
@@ -874,7 +874,7 @@ app.get("/api/bookings/:id/contract",auth,(req,res)=>{
  const b=db.prepare("SELECT b.*,c.name car_name,c.year,u.name,u.email,u.phone FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.user_id=?").get(Number(req.params.id),req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
- res.type("html").send(`<!doctype html><html lang="ru"><meta charset="utf-8"><title>Договор TopAvto №${b.id}</title><link rel="stylesheet" href="/css/contract.css"><h1>Договор аренды автомобиля</h1><p>Проект договора №${b.id} от ${esc(b.created_at)}. Перед подписанием проверьте реквизиты и условия с менеджером TopAvto.</p><table><tr><td>Арендатор</td><td>${esc(b.name)} (${esc(b.email)})</td></tr><tr><td>Автомобиль</td><td>${esc(b.car_name)} ${b.year}</td></tr><tr><td>Период аренды</td><td>${esc(b.start_date)} — ${esc(b.end_date)} (${b.days} дней)</td></tr><tr><td>Стоимость</td><td>${new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:0}).format(b.total_price)}</td></tr><tr><td>Статус бронирования</td><td>${esc(b.status)}</td></tr></table><p>Настоящий документ является предварительным шаблоном и не заменяет подписанный договор аренды или юридическую проверку.</p><div class="sign"><span>Арендатор: __________________</span><span>TopAvto: __________________</span></div><button id="printContract" type="button">Печать / сохранить PDF</button><script src="/js/print.js"></script></html>`);
+ res.type("html").send(`<!doctype html><html lang="ru"><meta charset="utf-8"><title>Договор TopAvto №${b.id}</title><link rel="stylesheet" href="/css/contract.css"><h1>Договор аренды автомобиля</h1><p>Проект договора №${b.id} от ${esc(b.created_at)}. Перед подписанием проверьте реквизиты и условия с менеджером TopAvto.</p><table><tr><td>Арендатор</td><td>${esc(b.name)} (${esc(b.email)})</td></tr><tr><td>Автомобиль</td><td>${esc(b.car_name)} ${b.year}</td></tr><tr><td>Период аренды</td><td>${esc(b.start_date)} — ${esc(b.end_date)} (${b.days} дней)</td></tr><tr><td>Стоимость</td><td>${new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:0}).format(b.total_price)}</td></tr><tr><td>Статус бронирования</td><td>${esc(b.status)}</td></tr></table><p>Настоящий документ является предварительным шаблоном и не заменяет подписанный договор аренды или юридическую проверку.</p><div class="sign"><span>Арендатор: __________________</span><span>TopAvto: __________________</span></div><div class="contract-actions"><button id="printContract" type="button">Печать / сохранить PDF</button><p class="print-hint">На iPhone: нажмите «Печать», откройте предпросмотр двумя пальцами, затем «Поделиться» → «Сохранить в Файлы».</p></div><script src="/js/print.js"></script></html>`);
 });
 app.get("/api/notifications",auth,(req,res)=>res.json({notifications:db.prepare("SELECT id,title,body,read_at readAt,created_at createdAt FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50").all(req.user.id)}));
 app.patch("/api/notifications/:id/read",auth,(req,res)=>{const r=db.prepare("UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").run(Number(req.params.id),req.user.id);res.json({ok:!!r.changes});});
@@ -890,35 +890,53 @@ app.get("/api/admin/calendar",auth,operationsAccess,(req,res)=>{
 });
 app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{
  const rows=db.prepare(`SELECT b.id bookingId,b.start_date startDate,b.end_date endDate,b.status bookingStatus,b.customer_name customerName,c.name carName,c.id carId,
- (SELECT json_group_array(json_object('type',e.event_type,'km',e.odometer_km,'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at)) FROM vehicle_events e WHERE e.booking_id=b.id) events,
+ (SELECT json_group_array(json_object('id',e.id,'type',e.event_type,'km',e.odometer_km,'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at,'legacyPhoto',CASE WHEN e.photo_name IS NOT NULL THEN 1 ELSE 0 END,'photos',(SELECT json_group_array(json_object('id',p.id)) FROM vehicle_event_photos p WHERE p.vehicle_event_id=e.id))) FROM vehicle_events e WHERE e.booking_id=b.id) events,
  (SELECT COUNT(*) FROM penalties p WHERE p.booking_id=b.id AND p.status='unpaid') unpaidPenalties
  FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 200`).all();
- res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]')}))});
+ res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]').map(e=>({...e,photos:JSON.parse(e.photos||'[]'),legacyPhoto:!!e.legacyPhoto}))}))});
 });
-app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>upload.single("photo")(req,res,err=>{
- if(err)return res.status(400).json({error:err.message||"Не удалось загрузить фото"});
- if(rejectInvalidUpload(req,res,{imagesOnly:true}))return;
+app.get("/api/admin/vehicle-events/:eventId/photos/:photoId",auth,operationsAccess,(req,res)=>{
+ const event=db.prepare("SELECT id,photo_name FROM vehicle_events WHERE id=?").get(Number(req.params.eventId));
+ if(!event)return res.status(404).json({error:"Фото осмотра не найдено"});
+ let storedName,mimeType;
+ if(req.params.photoId==="legacy"&&event.photo_name){storedName=event.photo_name;mimeType=path.extname(storedName).toLowerCase()===".png"?"image/png":"image/jpeg";}
+ else{const photo=db.prepare("SELECT stored_name storedName,mime_type mimeType FROM vehicle_event_photos WHERE id=? AND vehicle_event_id=?").get(Number(req.params.photoId),event.id);if(!photo)return res.status(404).json({error:"Фото осмотра не найдено"});storedName=photo.storedName;mimeType=photo.mimeType;}
+ const file=path.join(privateDir,storedName);if(!fs.existsSync(file))return res.status(404).json({error:"Файл фотографии не найден"});
+ res.type(mimeType);res.setHeader("Content-Disposition",'inline; filename="topavto-inspection-photo"');res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.sendFile(file);
+});
+app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>upload.array("photos",8)(req,res,err=>{
+ const files=req.files||[],cleanup=()=>files.forEach(file=>{try{fs.unlinkSync(file.path)}catch{}});
+ if(err){cleanup();return res.status(400).json({error:err.message||"Не удалось загрузить фотографии"});}
+ if(files.length>8||files.reduce((sum,file)=>sum+file.size,0)>32*1024*1024){cleanup();return res.status(400).json({error:"Можно приложить до 8 фотографий общим размером не более 32 МБ"});}
+ if(files.some(file=>!validUploadSignature(file,{imagesOnly:true}))){cleanup();return res.status(400).json({error:"Каждая фотография должна быть настоящим файлом JPG или PNG"});}
  const p=z.object({eventType:z.enum(["handover","return"]),odometerKm:z.number().int().min(0),fuelLevel:z.number().int().min(0).max(100),conditionNotes:z.string().max(2000).optional().default(""),signedBy:z.string().trim().min(2).max(100),signatureText:z.string().trim().min(2).max(120)}).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel)});
- if(!p.success){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Проверьте данные осмотра"});}
- if(p.data.signatureText!==p.data.signedBy){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Повторное ФИО должно полностью совпадать"});}
+ if(!p.success){cleanup();return res.status(400).json({error:"Проверьте данные осмотра"});}
+ if(p.data.signatureText!==p.data.signedBy){cleanup();return res.status(400).json({error:"Повторное ФИО должно полностью совпадать"});}
  const id=Number(req.params.id),b=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
- if(!b){if(req.file)fs.unlinkSync(req.file.path);return res.status(404).json({error:"Бронирование не найдено"});}
+ if(!b){cleanup();return res.status(404).json({error:"Бронирование не найдено"});}
  const existing=db.prepare("SELECT id FROM vehicle_events WHERE booking_id=? AND event_type=?").get(id,p.data.eventType);
- if(existing){if(req.file)fs.unlinkSync(req.file.path);return res.status(409).json({error:"Этот этап осмотра уже зарегистрирован"});}
+ if(existing){cleanup();return res.status(409).json({error:"Этот этап осмотра уже зарегистрирован"});}
  const handover=db.prepare("SELECT id FROM vehicle_events WHERE booking_id=? AND event_type='handover'").get(id);
- if(p.data.eventType==="return"&&!handover){if(req.file)fs.unlinkSync(req.file.path);return res.status(409).json({error:"Сначала зарегистрируйте выдачу автомобиля"});}
- if(p.data.eventType==="handover"&&b.status!=="confirmed"){if(req.file)fs.unlinkSync(req.file.path);return res.status(409).json({error:"Выдавать можно только подтверждённое бронирование"});}
- if(p.data.eventType==="handover"&&requireApprovedDocuments()){const missing=missingApprovedDocuments(id);if(missing.length){if(req.file)fs.unlinkSync(req.file.path);return res.status(409).json({error:"Выдача запрещена: паспорт и водительское удостоверение ещё не одобрены",missingDocuments:missing});}}
+ if(p.data.eventType==="return"&&!handover){cleanup();return res.status(409).json({error:"Сначала зарегистрируйте выдачу автомобиля"});}
+ if(p.data.eventType==="handover"&&b.status!=="confirmed"){cleanup();return res.status(409).json({error:"Выдавать можно только подтверждённое бронирование"});}
+ if(p.data.eventType==="handover"&&requireApprovedDocuments()){const missing=missingApprovedDocuments(id);if(missing.length){cleanup();return res.status(409).json({error:"Выдача запрещена: паспорт и водительское удостоверение ещё не одобрены",missingDocuments:missing});}}
  const previous=db.prepare("SELECT odometer_km FROM vehicle_events WHERE booking_id=? ORDER BY id DESC LIMIT 1").get(id);
- if(previous&&p.data.odometerKm<previous.odometer_km){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Пробег не может быть меньше предыдущего показания"});}
- db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text) VALUES(?,?,?,?,?,?,?,?,?)`)
- .run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,req.file?.filename||null,p.data.signedBy,p.data.signatureText);
- writeAudit(req,"vehicle.inspection","booking",id,{eventType:p.data.eventType,odometerKm:p.data.odometerKm,fuelLevel:p.data.fuelLevel,photoAttached:!!req.file});
- if(p.data.eventType==="return")db.prepare("UPDATE bookings SET status='completed' WHERE id=? AND status='confirmed'").run(id);
- notify(b.user_id,p.data.eventType==="handover"?"Автомобиль выдан":"Автомобиль возвращён",`Менеджер зарегистрировал ${p.data.eventType==="handover"?"выдачу":"возврат"} автомобиля по бронированию №${id}.`);
- notifyAdmin("TopAvto: "+(p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".");
- res.status(201).json({ok:true});
- }));
+ if(previous&&p.data.odometerKm<previous.odometer_km){cleanup();return res.status(400).json({error:"Пробег не может быть меньше предыдущего показания"});}
+ try{
+  const save=db.transaction(()=>{
+   const inserted=db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text) VALUES(?,?,?,?,?,?,?,?,?)`).run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,files[0]?.filename||null,p.data.signedBy,p.data.signatureText);
+   const eventId=Number(inserted.lastInsertRowid),addPhoto=db.prepare("INSERT INTO vehicle_event_photos(vehicle_event_id,original_name,stored_name,mime_type) VALUES(?,?,?,?)");
+   for(const file of files)addPhoto.run(eventId,path.basename(file.originalname).slice(0,180)||"photo",file.filename,file.mimetype);
+   return eventId;
+  });
+  const eventId=save();
+  writeAudit(req,"vehicle.inspection","booking",id,{eventType:p.data.eventType,odometerKm:p.data.odometerKm,fuelLevel:p.data.fuelLevel,photoCount:files.length});
+  if(p.data.eventType==="return")db.prepare("UPDATE bookings SET status='completed' WHERE id=? AND status='confirmed'").run(id);
+  notify(b.user_id,p.data.eventType==="handover"?"Автомобиль выдан":"Автомобиль возвращён",`Менеджер зарегистрировал ${p.data.eventType==="handover"?"выдачу":"возврат"} автомобиля по бронированию №${id}.`);
+  notifyAdmin("TopAvto: "+(p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".");
+  res.status(201).json({ok:true,eventId,photoCount:files.length});
+ }catch(error){cleanup();console.error("Vehicle inspection save failed:",error.message);return res.status(500).json({error:"Не удалось сохранить осмотр"});}
+}));
 app.get("/api/admin/incidents",auth,operationsAccess,(req,res)=>{
  const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.car_id carId,c.name carName,b.customer_name customerName,b.start_date startDate,b.end_date endDate,i.incident_type incidentType,i.description,i.amount,i.charge_customer chargeCustomer,i.status,i.penalty_id penaltyId,i.photo_stored_name photoStoredName,u.name reportedBy,i.created_at createdAt FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id JOIN cars c ON c.id=i.car_id LEFT JOIN users u ON u.id=i.reported_by ORDER BY i.id DESC LIMIT 300`).all().map(x=>({...x,chargeCustomer:!!x.chargeCustomer,photoAvailable:!!x.photoStoredName,photoStoredName:undefined}));
  res.json({incidents});
