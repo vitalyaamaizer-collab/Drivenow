@@ -76,13 +76,90 @@ try {
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
   await admin.locator("#metrics .metric").first().waitFor();
   assert.match(await admin.locator("#adminEmail").innerText(),/browser-admin@example.test/);
+
+  const staffCreated=await admin.evaluate(async()=>{
+    const r=await fetch("/api/admin/staff",{method:"POST",headers:{"Content-Type":"application/json","X-TopAvto-Portal":"staff"},body:JSON.stringify({name:"Browser Test Manager",email:"browser-manager@example.test",password:"TopAvto-Manager-Temp-123",staffRole:"manager"})});
+    return {status:r.status,body:await r.json()};
+  });
+  assert.equal(staffCreated.status,201,"admin must be able to provision a manager account");
+
+  const staffContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  const staff=await staffContext.newPage();
+  staff.on("pageerror",e=>errors.push(e.message));
+  await staff.goto(base+"/operations.html",{waitUntil:"networkidle"});
+  await staff.locator("#staffLoginEmail").fill("browser-manager@example.test");
+  await staff.locator("#staffLoginPassword").fill("TopAvto-Manager-Temp-123");
+  await staff.locator("#staffLoginForm button[type=submit]").click();
+  await staff.waitForLoadState("networkidle");
+  await staff.locator("#staffPasswordForm").waitFor();
+  await staff.locator("#staffCurrentPassword").fill("TopAvto-Manager-Temp-123");
+  await staff.locator("#staffNewPassword").fill("TopAvto-Manager-Long-456");
+  await staff.locator("#staffConfirmPassword").fill("TopAvto-Manager-Long-456");
+  await staff.locator("#staffPasswordForm button[type=submit]").click();
+  await staff.waitForLoadState("networkidle");
+  await staff.locator('[data-tab="operations"]:not(.hidden)').waitFor({timeout:10000});
+  const staffDimensions=await staff.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth}));
+  assert.ok(staffDimensions.scrollWidth<=staffDimensions.width+1,"staff mobile horizontal overflow: "+JSON.stringify(staffDimensions));
+  await staff.locator('[data-tab="operations"]').click();
+  const operationCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
+  await operationCard.waitFor({timeout:10000});
+  await operationCard.getByRole("button",{name:"Оформить выдачу"}).click();
+  await staff.locator("#inspectionKm").fill("45000");
+  await staff.locator("#inspectionFuel").fill("85");
+  await staff.locator("#inspectionSigner").fill("Тестовый менеджер");
+  await staff.locator("#inspectionSignature").fill("Тестовый менеджер");
+  await staff.locator("#inspectionSubmit").click();
+  await staff.locator("#inspectionDialog:not(.open)").waitFor({timeout:10000});
+  await staff.locator("#operationRows").getByText("handover").waitFor({timeout:10000});
+  const refreshedCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
+  await refreshedCard.getByRole("button",{name:"Оформить возврат"}).click();
+  await staff.locator("#inspectionKm").fill("45020");
+  await staff.locator("#inspectionFuel").fill("65");
+  await staff.locator("#inspectionSigner").fill("Тестовый менеджер");
+  await staff.locator("#inspectionSignature").fill("Тестовый менеджер");
+  await staff.locator("#inspectionSubmit").click();
+  await staff.locator("#inspectionDialog:not(.open)").waitFor({timeout:10000});
+  const completedCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
+  await completedCard.getByText("completed").waitFor({timeout:10000});
+  await completedCard.getByText("return").waitFor({timeout:10000});
+
+  const accountantCreated=await admin.evaluate(async()=>{
+    const r=await fetch("/api/admin/staff",{method:"POST",headers:{"Content-Type":"application/json","X-TopAvto-Portal":"staff"},body:JSON.stringify({name:"Browser Test Accountant",email:"browser-accountant@example.test",password:"TopAvto-Account-Temp-123",staffRole:"accountant"})});
+    return {status:r.status};
+  });
+  assert.equal(accountantCreated.status,201,"admin must be able to provision an accountant account");
+  const accountantContext=await browser.newContext();
+  const accountant=await accountantContext.newPage();
+  await accountant.goto(base+"/operations.html",{waitUntil:"networkidle"});
+  await accountant.locator("#staffLoginEmail").fill("browser-accountant@example.test");
+  await accountant.locator("#staffLoginPassword").fill("TopAvto-Account-Temp-123");
+  await accountant.locator("#staffLoginForm button[type=submit]").click();
+  await accountant.waitForLoadState("networkidle");
+  await accountant.locator("#staffPasswordForm").waitFor();
+  await accountant.locator("#staffCurrentPassword").fill("TopAvto-Account-Temp-123");
+  await accountant.locator("#staffNewPassword").fill("TopAvto-Account-Long-456");
+  await accountant.locator("#staffConfirmPassword").fill("TopAvto-Account-Long-456");
+  await accountant.locator("#staffPasswordForm button[type=submit]").click();
+  await accountant.waitForLoadState("networkidle");
+  await accountant.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));
+  const accountantPermissions=await accountant.evaluate(async()=>{
+    const operations=await fetch("/api/admin/operations",{headers:{"X-TopAvto-Portal":"staff"}});
+    const payments=await fetch("/api/admin/payments",{headers:{"X-TopAvto-Portal":"staff"}});
+    return {operations:operations.status,payments:payments.status};
+  });
+  assert.deepEqual(accountantPermissions,{operations:403,payments:200},"accountant must be denied fleet operations but allowed finance data");
+  assert.ok(await accountant.locator('[data-tab="operations"]').evaluate(el=>el.classList.contains("hidden")));
+  assert.ok(!(await accountant.locator('[data-tab="payments"]').evaluate(el=>el.classList.contains("hidden"))));
+  await accountantContext.close();
+  await staffContext.close();
+
   const cookies=await admin.context().cookies(base + "/api");
   const adminCookie=cookies.find(c=>c.name==="drivenow_staff_session");
   const customerCookie=(await mobile.context().cookies(base + "/api")).find(c=>c.name==="drivenow_customer_session");
   assert.ok(adminCookie?.httpOnly,"admin cookie must be HttpOnly");
   assert.ok(customerCookie?.httpOnly,"customer cookie must be HttpOnly");
   assert.deepEqual(errors,[],"browser JavaScript errors");
-  console.log(JSON.stringify({result:"passed",mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,pageErrors:errors},null,2));
+  console.log(JSON.stringify({result:"passed",mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,accountantPermissions,pageErrors:errors},null,2));
 } catch(e) {
   console.error("TopAvto browser smoke failed:",e);
   console.error(output);
