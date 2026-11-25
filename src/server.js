@@ -382,7 +382,7 @@ const awardLoyaltyForBooking=db.transaction(bookingId=>{
 
 
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
-const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,loyaltyPointsUsed:b.loyalty_points_used||0,loyaltyDiscount:b.loyalty_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,reviewStatus:b.review_status||"approved",holdExpiresAt:b.review_status==="pending"&&b.status==="confirmed"&&b.created_at?new Date(new Date(String(b.created_at).replace(" ","T")+"Z").getTime()+4*60*60*1000).toISOString():null,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
+const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,loyaltyPointsUsed:b.loyalty_points_used||0,loyaltyDiscount:b.loyalty_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,reviewStatus:b.review_status||"approved",rejectionReason:b.rejection_reason||"",holdExpiresAt:b.review_status==="pending"&&b.status==="confirmed"&&b.created_at?new Date(new Date(String(b.created_at).replace(" ","T")+"Z").getTime()+4*60*60*1000).toISOString():null,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
 const getBookingExtras=bookingId=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE booking_id=?").all(bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
@@ -512,6 +512,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-longRentalDiscount-discountAmount-loyaltyDiscount+extrasTotal;
   const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,loyalty_points_used,loyalty_discount,promo_code,extras_total,customer_name,customer_phone,review_status)
   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending')`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
+  db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,NULL,?,?,?,?)").run(id,"pending_review","Заявка создана клиентом",req.user.id,req.user.role);
   if(promo){
    const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
    if(!used.changes)throw new Error("PROMO_INVALID");
@@ -669,6 +670,42 @@ app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  const rows=db.prepare("SELECT b.*,c.name car_name,u.email user_email FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC").all();
  res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email,extras:getBookingExtras(b.id)}))});
 });
+app.get("/api/admin/bookings/:id/history",auth,admin,(req,res)=>{
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер заявки"});
+ const booking=db.prepare("SELECT id FROM bookings WHERE id=?").get(id);
+ if(!booking)return res.status(404).json({error:"Заявка не найдена"});
+ const history=db.prepare("SELECT h.id,h.from_status fromStatus,h.to_status toStatus,h.reason,h.actor_role actorRole,h.created_at createdAt,u.name actorName FROM booking_status_history h LEFT JOIN users u ON u.id=h.actor_user_id WHERE h.booking_id=? ORDER BY h.id DESC").all(id);
+ res.json({bookingId:id,history});
+});
+app.get("/api/admin/bookings/:id/alternatives",auth,admin,(req,res)=>{
+ const id=Number(req.params.id),booking=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
+ if(!booking)return res.status(404).json({error:"Заявка не найдена"});
+ const alternatives=db.prepare(`SELECT c.id,c.name,c.class,c.price_per_day pricePerDay,c.image_url imageUrl
+  FROM cars c WHERE c.active=1 AND c.id<>?
+  AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.car_id=c.id AND b.id<>? AND b.status='confirmed'
+   AND (b.review_status='approved' OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours')))
+   AND b.start_date<? AND b.end_date>?)
+  AND NOT EXISTS(SELECT 1 FROM vehicle_maintenance m WHERE m.car_id=c.id AND m.status='planned' AND m.blocks_booking=1
+   AND m.due_date<=? AND COALESCE(m.end_date,m.due_date)>=?)
+  ORDER BY ABS(c.price_per_day-(SELECT price_per_day FROM cars WHERE id=?)),c.name LIMIT 5`).all(
+   booking.car_id,id,booking.end_date,booking.start_date,booking.end_date,booking.start_date,booking.car_id);
+ res.json({bookingId:id,startDate:booking.start_date,endDate:booking.end_date,alternatives});
+});
+app.post("/api/admin/bookings/:id/reject",auth,admin,(req,res)=>{
+ const p=z.object({reason:z.string().trim().min(5).max(500)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите причину отказа (от 5 до 500 символов)"});
+ const id=Number(req.params.id),current=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
+ if(!current)return res.status(404).json({error:"Заявка не найдена"});
+ if(current.status!=="confirmed"||current.review_status!=="pending")return res.status(409).json({error:"Отказать можно только по заявке, ожидающей проверки"});
+ const update=db.prepare("UPDATE bookings SET status='cancelled',review_status='rejected',rejection_reason=? WHERE id=? AND status='confirmed' AND review_status='pending'").run(p.data.reason,id);
+ if(!update.changes)return res.status(409).json({error:"Заявка уже обработана"});
+ releasePromoRedemption(id);restoreLoyaltyForBooking(id);
+ db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?)").run(id,"pending_review","rejected",p.data.reason,req.user.id,"admin");
+ writeAudit(req,"booking.reject","booking",id,{reason:p.data.reason});
+ notify(current.user_id,"Заявка отклонена","Заявка №"+id+" не подтверждена. Причина: "+p.data.reason+" Если хотите, выберите другой автомобиль и оформите новую заявку.");
+ res.json({ok:true,status:"cancelled",reviewStatus:"rejected",reason:p.data.reason});
+});
 app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
  expirePendingBookingHolds();
  const p=z.object({status:z.enum(["pending_review","confirmed","cancelled","completed"])}).safeParse(req.body);
@@ -687,6 +724,7 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
  }else{
   db.prepare("UPDATE bookings SET status=? WHERE id=?").run(p.data.status,id);
  }
+ db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?)").run(id,current.review_status==="pending"?"pending_review":current.status,p.data.status,"Статус изменён администратором",req.user.id,"admin");
  if(p.data.status==="cancelled"){releasePromoRedemption(id);restoreLoyaltyForBooking(id);}
  if(p.data.status==="completed")awardLoyaltyForBooking(id);
  writeAudit(req,"booking.status.update","booking",id,{status:p.data.status});
