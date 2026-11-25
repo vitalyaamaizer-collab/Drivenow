@@ -133,6 +133,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     if (headers.Cookie && !options.omitOrigin) headers.Origin = new URL(base).origin;
     const response = await fetch(base + url, { ...requestOptions, headers });
     const body = await response.json().catch(() => ({}));
+    body.apiReturnedToken = Object.hasOwn(body, "token");
     const setCookie = response.headers.get("set-cookie");
     if (setCookie) body.token = setCookie.split(";")[0]; // test-only cookie handle, not an API token
     return { response, body };
@@ -148,6 +149,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     })
   });
   assert.equal(registration.response.status, 201);
+  assert.equal(registration.body.apiReturnedToken, false, "registration must not expose a session token in JSON");
   const sessionCookie = registration.response.headers.get("set-cookie");
   assert.match(sessionCookie || "", /drivenow_customer_session=/);
   assert.match(sessionCookie || "", /HttpOnly/i);
@@ -156,6 +158,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const cookieValue = sessionCookie.split(";")[0];
   const cookieOnlySession = await call("/api/auth/me", { headers: { Cookie: cookieValue } });
   assert.equal(cookieOnlySession.response.status, 200, "HttpOnly session cookie must authenticate without a bearer token");
+  assert.equal(cookieOnlySession.body.apiReturnedToken, false);
+  const bearerOnlySession = await call("/api/auth/me", { headers: { Authorization: "Bearer eyJhbGciOiJIUzI1NiJ9.test.signature" } });
+  assert.equal(bearerOnlySession.response.status, 401, "Bearer-only authentication must be rejected");
+  const customerCookieInStaffPortal = await call("/api/auth/me", {
+    headers: { Cookie: cookieValue, "X-TopAvto-Portal": "staff" }
+  });
+  assert.equal(customerCookieInStaffPortal.response.status, 401, "customer cookie must not authenticate the staff portal");
   const blockedCrossSiteMutation = await call("/api/auth/logout", { method: "POST", headers: { Cookie: cookieValue }, omitOrigin: true });
   assert.equal(blockedCrossSiteMutation.response.status, 403, "cookie-authenticated mutations must reject requests without a same-origin Origin");
   const customerToken = registration.body.token;
@@ -166,6 +175,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     body: JSON.stringify({ phone: "+7 999 000-00-00", password: "customer-password-123", remember: true })
   });
   assert.equal(phoneLogin.response.status, 200);
+  assert.equal(phoneLogin.body.apiReturnedToken, false, "phone login must not return a token to JavaScript");
   assert.equal(phoneLogin.body.user.phone_e164, "+79990000000");
   assert.ok(phoneLogin.body.token);
   const badPhoneLogin = await call("/api/auth/login", {
@@ -240,6 +250,11 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     })
   });
   assert.equal(adminLogin.response.status, 200);
+  assert.equal(adminLogin.body.apiReturnedToken, false, "admin login must not return a token to JavaScript");
+  const customerCookieInAdminPortal = await call("/api/admin/session", {
+    headers: { Cookie: customerToken, "X-TopAvto-Portal": "staff" }
+  });
+  assert.equal(customerCookieInAdminPortal.response.status, 401, "customer cookie must not authenticate admin routes");
   const overview = await call("/api/admin/overview", {
     headers: { Authorization: `Bearer ${adminLogin.body.token}` }
   });
@@ -390,6 +405,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       body: JSON.stringify({ email, password: temporaryCredential, remember: false })
     });
     assert.equal(login.response.status, 200);
+    assert.equal(login.body.apiReturnedToken, false, "staff login must not return a token to JavaScript");
     assert.equal(login.body.user.staffRole, staffRole);
     assert.equal(login.body.user.mustChangePassword, true);
     const temporaryHeaders = { Authorization: `Bearer ${login.body.token}` };
