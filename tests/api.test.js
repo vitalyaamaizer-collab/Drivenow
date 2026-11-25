@@ -27,13 +27,14 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const port = await freePort();
   const tbankPort = await freePort();
   const mockPaymentId = "900001";
+  let mockPaymentSequence = 900001;
   const tbankServer = createServer((req,res)=>{
     let body="";
     req.on("data",chunk=>{body+=chunk.toString()});
     req.on("end",()=>{
       if(req.url==="/v2/Init"){
         res.writeHead(200,{"Content-Type":"application/json"});
-        res.end(JSON.stringify({Success:true,PaymentURL:"https://payments.example.test/checkout",PaymentId:mockPaymentId}));
+        res.end(JSON.stringify({Success:true,PaymentURL:"https://payments.example.test/checkout",PaymentId:String(mockPaymentSequence++)}));
       }else{
         res.writeHead(404,{"Content-Type":"application/json"});
         res.end(JSON.stringify({Success:false}));
@@ -360,6 +361,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal((await call("/api/admin/operations", { headers: operator.headers })).response.status, 200);
   assert.equal((await call("/api/admin/maintenance", { headers: operator.headers })).response.status, 403);
   assert.equal((await call("/api/admin/payments", { headers: operator.headers })).response.status, 403);
+  assert.equal((await call("/api/admin/refunds", { headers: operator.headers })).response.status, 403);
   assert.equal((await call("/api/admin/staff", { headers: operator.headers })).response.status, 403);
 
   const mechanic = await createStaff("Механик тест", "mechanic@example.test", "mechanic");
@@ -556,6 +558,97 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     method: "POST", body: JSON.stringify(notificationPayload)
   });
   assert.equal(notification.response.status, 200);
+
+  const refundBooking = await call("/api/bookings", {
+    method: "POST", headers: authHeaders,
+    body: JSON.stringify({
+      carId: cars.body.cars[7].id, startDate: dateOffset(120), endDate: dateOffset(123),
+      customerName: "Тестовый клиент", customerPhone: "+79990000000"
+    })
+  });
+  assert.equal(refundBooking.response.status, 201);
+  const refundBookingDocuments = await call("/api/admin/documents", { headers: adminHeaders });
+  const refundDocs = refundBookingDocuments.body.documents.filter(doc => doc.bookingId === refundBooking.body.booking.id);
+  assert.equal(refundDocs.length, 2);
+  for (const doc of refundDocs) {
+    const approved = await call(`/api/admin/documents/${doc.id}/review`, {
+      method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "approved", note: "Документы проверены" })
+    });
+    assert.equal(approved.response.status, 200);
+  }
+  const refundCheckout = await call(`/api/bookings/${refundBooking.body.booking.id}/checkout`, {
+    method: "POST", headers: authHeaders, body: JSON.stringify({})
+  });
+  assert.equal(refundCheckout.response.status, 201);
+  const refundNotificationPayload = {
+    TerminalKey: "test-terminal", PaymentId: "900002",
+    Amount: refundBooking.body.booking.totalPrice * 100, Status: "CONFIRMED", Success: true
+  };
+  const refundTokenValues = Object.entries(refundNotificationPayload).map(([key,value])=>[key,String(value)]);
+  refundTokenValues.push(["Password","test-password"]);
+  refundTokenValues.sort(([a],[b])=>a.localeCompare(b));
+  refundNotificationPayload.Token = crypto.createHash("sha256").update(refundTokenValues.map(([,value])=>value).join(""),"utf8").digest("hex");
+  const refundNotification = await call("/api/payments/tbank/notification", {
+    method: "POST", body: JSON.stringify(refundNotificationPayload)
+  });
+  assert.equal(refundNotification.response.status, 200);
+
+  const paidPaymentId = refundCheckout.body.paymentId;
+  assert.ok(paidPaymentId);
+  const refundTotal = refundBooking.body.booking.totalPrice;
+  const revenueBeforeRefund = await call("/api/admin/overview", { headers: adminHeaders });
+  const firstRefund = await call(`/api/admin/payments/${paidPaymentId}/refunds`, {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ amount: 500, reason: "Корректировка стоимости аренды" })
+  });
+  assert.equal(firstRefund.response.status, 201);
+  const excessiveRefund = await call(`/api/admin/payments/${paidPaymentId}/refunds`, {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ amount: refundTotal, reason: "Сумма сверх остатка" })
+  });
+  assert.equal(excessiveRefund.response.status, 409);
+  const approvedRefund = await call(`/api/admin/refunds/${firstRefund.body.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "approved" })
+  });
+  assert.equal(approvedRefund.response.status, 200);
+  const missingProviderId = await call(`/api/admin/refunds/${firstRefund.body.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "processed" })
+  });
+  assert.equal(missingProviderId.response.status, 400);
+  const processedPartialRefund = await call(`/api/admin/refunds/${firstRefund.body.id}/status`, {
+    method: "PATCH", headers: adminHeaders,
+    body: JSON.stringify({ status: "processed", providerRefundId: "RF-TEST-PARTIAL-1" })
+  });
+  assert.equal(processedPartialRefund.response.status, 200);
+  const partialPayment = await call("/api/admin/payments", { headers: adminHeaders });
+  const partialRow = partialPayment.body.payments.find(p => p.id === paidPaymentId);
+  assert.equal(partialRow.status, "paid");
+  assert.equal(partialRow.refundedAmount, 500);
+  assert.equal(partialRow.refundableAmount, refundTotal - 500);
+  const revenueAfterPartialRefund = await call("/api/admin/overview", { headers: adminHeaders });
+  assert.equal(revenueAfterPartialRefund.body.bookings.paidRevenue, revenueBeforeRefund.body.bookings.paidRevenue - 500);
+
+  const finalRefundAmount = refundTotal - 500;
+  const finalRefund = await call(`/api/admin/payments/${paidPaymentId}/refunds`, {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ amount: finalRefundAmount, reason: "Полный возврат оставшейся суммы" })
+  });
+  assert.equal(finalRefund.response.status, 201);
+  assert.equal((await call(`/api/admin/refunds/${finalRefund.body.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "approved" })
+  })).response.status, 200);
+  assert.equal((await call(`/api/admin/refunds/${finalRefund.body.id}/status`, {
+    method: "PATCH", headers: adminHeaders,
+    body: JSON.stringify({ status: "processed", providerRefundId: "RF-TEST-FINAL-2" })
+  })).response.status, 200);
+  const fullyRefundedPayments = await call("/api/admin/payments", { headers: adminHeaders });
+  const fullyRefundedRow = fullyRefundedPayments.body.payments.find(p => p.id === paidPaymentId);
+  assert.equal(fullyRefundedRow.status, "refunded");
+  assert.equal(fullyRefundedRow.refundedAmount, refundTotal);
+  assert.equal(fullyRefundedRow.refundableAmount, 0);
+  const refundLedger = await call("/api/admin/refunds", { headers: adminHeaders });
+  assert.ok(refundLedger.body.refunds.some(r => r.id === firstRefund.body.id && r.status === "processed"));
+  assert.ok(refundLedger.body.refunds.some(r => r.id === finalRefund.body.id && r.status === "processed"));
 
   const completedEarnBooking = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed" })

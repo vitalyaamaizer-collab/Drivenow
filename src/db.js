@@ -472,3 +472,22 @@ if (!englishFleetNamesMigration) {
  if (!mustChangePasswordColumns.some(column => column.name === "must_change_password")) {
   db.exec("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0 CHECK(must_change_password IN (0,1))");
  }
+
+ // Manual refund ledger: records requests and evidence without calling a payment provider.
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS payment_refunds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payment_id INTEGER NOT NULL REFERENCES payments(id),
+  amount INTEGER NOT NULL CHECK(amount>0),
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'requested' CHECK(status IN ('requested','approved','rejected','processed')),
+  requested_by INTEGER REFERENCES users(id),
+  reviewed_by INTEGER REFERENCES users(id),
+  provider_refund_id TEXT UNIQUE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT,
+  processed_at TEXT
+ );
+ CREATE INDEX IF NOT EXISTS idx_payment_refunds_payment ON payment_refunds(payment_id,status);
+ CREATE INDEX IF NOT EXISTS idx_payment_refunds_status ON payment_refunds(status,created_at DESC);
+ `);

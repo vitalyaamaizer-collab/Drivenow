@@ -36,7 +36,16 @@ img,video,canvas,svg{max-width:100%}
  </div>
  <div class="panel"><div class="row"><h2>Журнал инцидентов</h2><button class="btn" id="incidentRefresh">Обновить</button></div><div id="incidentRows"></div></div>
 </section>
-<section id="payments" class="view hidden" data-roles="admin,manager,accountant"><div class="panel"><h1>Журнал платежей</h1><p class="muted">Показывает реальные статусы платежей, полученные от платёжного провайдера. Этот журнал не запускает списания и не выполняет возвраты.</p><div id="paymentRows"></div></div></section><section id="maintenance" class="view hidden" data-roles="admin,manager,mechanic"><div class="panel"><h1>Обслуживание автопарка</h1><p class="muted">Планируйте ТО, замену расходников, шиномонтаж и ремонт. Записи сохраняются в базе данных.</p><form id="maintenanceForm"><div class="row"><label class="field">Автомобиль<select id="maintenanceCar" required></select></label><label class="field">Тип работ<input id="maintenanceType" required maxlength="60" placeholder="Например, замена масла"></label><label class="field">Дата обслуживания<input id="maintenanceDueDate" type="date" required></label><label class="field">Дата окончания (с этой даты авто снова доступно)<input id="maintenanceEndDate" type="date"></label></div><div class="row"><label class="field">Пробег, км<input id="maintenanceOdometer" type="number" min="0" max="10000000" placeholder="Необязательно"></label><label class="field">Стоимость, ₽<input id="maintenanceCost" type="number" min="0" max="10000000" value="0"></label></div><label class="field">Описание работ<textarea id="maintenanceDescription" required minlength="3" maxlength="500" placeholder="Что необходимо выполнить или что было сделано"></textarea></label><label class="field" style="display:flex;align-items:center;gap:8px;margin-top:10px"><input id="maintenanceBlocksBooking" type="checkbox" style="width:auto"> Автомобиль недоступен для аренды на этот период</label><div class="actions"><button class="btn primary" type="submit">Добавить запись</button><span class="muted" id="maintenanceMessage" aria-live="polite"></span></div></form></div><div class="panel"><h2>План и история работ</h2><div id="maintenanceRows"></div></div></section><section id="economy" class="view hidden" data-roles="admin,manager,accountant">
+<section id="payments" class="view hidden" data-roles="admin,manager,accountant">
+ <div class="panel"><h1>Журнал платежей</h1><p class="muted">Показывает статусы платежей и суммы возвратов. Запрос возврата не обращается к Т-Банку и не перемещает деньги.</p><div id="paymentRows"></div></div>
+ <div class="panel"><h2>Создать запрос на возврат</h2><p class="muted">Укажите оплаченный платёж, сумму и причину. После согласования выполните возврат в кабинете платёжного провайдера и внесите его ID в журнал.</p>
+  <form id="refundForm"><div class="row"><label class="field">Платёж<select id="refundPayment" required></select></label><label class="field">Сумма возврата, ₽<input id="refundAmount" type="number" min="1" max="10000000" step="1" required></label></div>
+   <label class="field">Причина<textarea id="refundReason" required minlength="3" maxlength="500" placeholder="Причина возврата клиенту"></textarea></label>
+   <div class="actions"><button class="btn primary" type="submit">Создать запрос</button><span class="muted" id="refundMessage" aria-live="polite"></span></div>
+  </form>
+ </div>
+ <div class="panel"><h2>Заявки на возврат</h2><div id="refundRows"></div></div>
+</section><section id="maintenance" class="view hidden" data-roles="admin,manager,mechanic"><div class="panel"><h1>Обслуживание автопарка</h1><p class="muted">Планируйте ТО, замену расходников, шиномонтаж и ремонт. Записи сохраняются в базе данных.</p><form id="maintenanceForm"><div class="row"><label class="field">Автомобиль<select id="maintenanceCar" required></select></label><label class="field">Тип работ<input id="maintenanceType" required maxlength="60" placeholder="Например, замена масла"></label><label class="field">Дата обслуживания<input id="maintenanceDueDate" type="date" required></label><label class="field">Дата окончания (с этой даты авто снова доступно)<input id="maintenanceEndDate" type="date"></label></div><div class="row"><label class="field">Пробег, км<input id="maintenanceOdometer" type="number" min="0" max="10000000" placeholder="Необязательно"></label><label class="field">Стоимость, ₽<input id="maintenanceCost" type="number" min="0" max="10000000" value="0"></label></div><label class="field">Описание работ<textarea id="maintenanceDescription" required minlength="3" maxlength="500" placeholder="Что необходимо выполнить или что было сделано"></textarea></label><label class="field" style="display:flex;align-items:center;gap:8px;margin-top:10px"><input id="maintenanceBlocksBooking" type="checkbox" style="width:auto"> Автомобиль недоступен для аренды на этот период</label><div class="actions"><button class="btn primary" type="submit">Добавить запись</button><span class="muted" id="maintenanceMessage" aria-live="polite"></span></div></form></div><div class="panel"><h2>План и история работ</h2><div id="maintenanceRows"></div></div></section><section id="economy" class="view hidden" data-roles="admin,manager,accountant">
  <div class="panel">
   <h1>Расходы и прибыль автопарка</h1>
   <p class="muted">Выручка считается по фактически оплаченным платежам. В расходы входят завершённое ТО и отдельные операционные затраты за выбранный период.</p>
@@ -221,6 +230,39 @@ $('maintenanceForm').onsubmit=async e=>{
  try{await api('/admin/maintenance',{method:'POST',body:JSON.stringify(payload)});$('maintenanceForm').reset();$('maintenanceDueDate').value=localDate(new Date());$('maintenanceEndDate').value='';$('maintenanceBlocksBooking').checked=false;$('maintenanceCost').value='0';syncMaintenanceDates();$('maintenanceMessage').textContent='Запись сохранена';await loadMaintenance()}
  catch(err){$('maintenanceMessage').textContent=err.message}
 };
-async function loadPayments(){try{const d=await api('/admin/payments');const rows=d.payments||[];$('paymentRows').innerHTML=rows.length?'<div style="overflow:auto"><table><thead><tr><th>Дата</th><th>Заказ</th><th>Автомобиль</th><th>Клиент</th><th>Провайдер</th><th>Сумма</th><th>Статус</th></tr></thead><tbody>'+rows.map(p=>{const state=({paid:'Оплачено',pending:'Ожидает оплаты',failed:'Ошибка',refunded:'Возврат'})[p.status]||p.status;return `<tr><td>${esc(p.paidAt||p.createdAt)}</td><td>#${p.bookingId}</td><td>${esc(p.carName)}</td><td>${esc(p.customerName)}<br><small>${esc(p.userEmail)}</small></td><td>${esc(p.provider)}</td><td>${money(p.amount)}</td><td>${state}</td></tr>`}).join('')+'</tbody></table></div>':'<p class="muted">Платежей пока нет.</p>'}catch(e){$('paymentRows').textContent=e.message}}
+async function loadPayments(){
+ try{
+  const [paymentData,refundData]=await Promise.all([api('/admin/payments'),api('/admin/refunds')]);
+  const rows=paymentData.payments||[],refunds=refundData.refunds||[];
+  $('paymentRows').innerHTML=rows.length?'<div style="overflow:auto"><table><thead><tr><th>Дата</th><th>Заказ</th><th>Автомобиль</th><th>Клиент</th><th>Провайдер</th><th>Оплачено</th><th>Возвращено</th><th>Доступно к возврату</th><th>Статус</th></tr></thead><tbody>'+rows.map(p=>{const state=({paid:'Оплачено',pending:'Ожидает оплаты',failed:'Ошибка',refunded:'Возвращено полностью'})[p.status]||p.status;return `<tr><td>${esc(p.paidAt||p.createdAt)}</td><td>#${p.bookingId}</td><td>${esc(p.carName)}</td><td>${esc(p.customerName)}<br><small>${esc(p.userEmail)}</small></td><td>${esc(p.provider)}</td><td>${money(p.amount)}</td><td>${money(p.refundedAmount)}</td><td>${money(p.refundableAmount)}</td><td>${state}</td></tr>`}).join('')+'</tbody></table></div>':'<p class="muted">Платежей пока нет.</p>';
+  $('refundPayment').innerHTML=rows.filter(p=>p.status==='paid'&&Number(p.refundableAmount)>0).map(p=>`<option value="${p.id}">Платёж #${p.id} · бронь #${p.bookingId} · остаток ${money(p.refundableAmount)}</option>`).join('')||'<option value="">Нет платежей с доступной суммой возврата</option>';
+  $('refundRows').innerHTML=refunds.length?'<div style="overflow:auto"><table><thead><tr><th>Заявка</th><th>Платёж</th><th>Клиент</th><th>Причина</th><th>Сумма</th><th>Статус</th><th>Действия</th></tr></thead><tbody>'+refunds.map(r=>{
+   const state=({requested:'Ожидает согласования',approved:'Согласован — ожидает выполнения',rejected:'Отклонён',processed:'Возврат выполнен'})[r.status]||r.status;
+   let actions='';
+   if(r.status==='requested')actions=`<button class="btn primary" type="button" onclick="updateRefundStatus(${r.id},'approved')">Согласовать</button> <button class="btn" type="button" onclick="updateRefundStatus(${r.id},'rejected')">Отклонить</button>`;
+   if(r.status==='approved')actions=`<input id="refundProviderId-${r.id}" placeholder="ID возврата в Т-Банке" style="min-width:150px;margin-bottom:6px"><button class="btn primary" type="button" onclick="updateRefundStatus(${r.id},'processed')">Зафиксировать возврат</button>`;
+   return `<tr><td>#${r.id}<br><small>${esc(r.createdAt)}</small></td><td>#${r.paymentId} / бронь #${r.bookingId}</td><td>${esc(r.customerName)}</td><td>${esc(r.reason)}</td><td>${money(r.amount)}</td><td>${state}</td><td>${actions||'—'}${r.providerRefundId?'<br><small>ID: '+esc(r.providerRefundId)+'</small>':''}</td></tr>`;
+  }).join('')+'</tbody></table></div>':'<p class="muted">Заявок на возврат пока нет.</p>';
+ }catch(e){$('paymentRows').textContent=e.message;$('refundRows').textContent=e.message}
+}
+$('refundForm').onsubmit=async e=>{
+ e.preventDefault();$('refundMessage').textContent='';
+ const paymentId=$('refundPayment').value;
+ try{
+  if(!paymentId)throw Error('Нет доступного платежа для возврата');
+  await api('/admin/payments/'+paymentId+'/refunds',{method:'POST',body:JSON.stringify({amount:Number($('refundAmount').value),reason:$('refundReason').value.trim()})});
+  $('refundForm').reset();$('refundMessage').textContent='Запрос создан. Денежная операция не выполнялась.';
+  await loadPayments();
+ }catch(err){$('refundMessage').textContent=err.message}
+};
+window.updateRefundStatus=async(id,status)=>{
+ const payload={status};
+ if(status==='processed'){
+  payload.providerRefundId=$('refundProviderId-'+id)?.value.trim();
+  if(!payload.providerRefundId){alert('Укажите ID фактически выполненного возврата у платёжного провайдера');return}
+ }
+ try{await api('/admin/refunds/'+id+'/status',{method:'PATCH',body:JSON.stringify(payload)});await loadPayments()}
+ catch(err){alert(err.message)}
+};
 async function loadSignatures(){try{let d=await api('/admin/signatures');$('signatureRows').innerHTML=d.signatures.map(x=>`<div class="item"><b>Бронирование #${x.bookingId}</b><p>${esc(x.signerName)} · ${esc(x.email)}</p><span class="muted">${esc(x.signedAt)} · ${esc(x.startDate)} — ${esc(x.endDate)}</span></div>`).join('')||'<p>Подтверждений пока нет.</p>'}catch(e){$('signatureRows').textContent=e.message}}init();
 </script></body></html>
