@@ -1,6 +1,6 @@
 {
-  "name": "DriveNow — аренда автомобилей",
-  "short_name": "DriveNow",
+  "name": "TopAvto — аренда автомобилей",
+  "short_name": "TopAvto",
   "description": "Аренда автомобилей с личным кабинетом и онлайн-бронированием",
   "start_url": "./",
   "scope": "./",
