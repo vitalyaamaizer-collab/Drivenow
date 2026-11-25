@@ -262,6 +262,12 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(overview.body.bookings.total, 1);
   const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
 
+  assert.equal(booking.body.booking.reviewStatus, "pending", "new bookings must await administrator review");
+  const prematureApproval = await call(`/api/admin/bookings/${booking.body.booking.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "confirmed" })
+  });
+  assert.equal(prematureApproval.response.status, 409, "admin cannot confirm before both documents are approved");
+
   const promo = await call("/api/admin/promos", {
     method: "POST",
     headers: { Authorization: `Bearer ${adminLogin.body.token}` },
