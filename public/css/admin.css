@@ -211,3 +211,18 @@ body.customer-modal-open{overflow:hidden}
  #financeTab .metric-value{font-size:18px}
  #financeTab .panel{padding:14px 12px}
 }
+
+#vehicleProfilePanel{margin-top:16px;scroll-margin-top:16px}
+#vehicleProfilePanel .panel{margin-top:14px}
+#vehicleProfilePanel .form-grid{margin:12px 0}
+#vehicleProfileMetrics{margin:14px 0}
+.fleet-alert-list{display:grid;gap:8px}
+.fleet-alert-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 0;border-bottom:1px solid var(--line,#e6e9ef)}
+.fleet-alert-item:last-child{border-bottom:0}
+#vehicleProfilePanel .table-wrap{overflow-x:auto}
+#vehicleProfilePanel table{min-width:680px}
+@media(max-width:680px){
+ #vehicleProfilePanel .panel-head{align-items:flex-start;gap:8px}
+ #vehicleProfilePanel .form-grid{grid-template-columns:1fr}
+ .fleet-alert-item{align-items:flex-start}
+}
