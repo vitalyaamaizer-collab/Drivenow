@@ -853,6 +853,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   handoverPhotos.append("odometerKm", "45000");
   handoverPhotos.append("fuelLevel", "80");
   handoverPhotos.append("conditionNotes", "Осмотр с двумя фотографиями");
+  handoverPhotos.append("damageMarkers", JSON.stringify([{x:48,y:22,zone:"front",damageType:"scratch",note:"Царапина на бампере"}]));
   handoverPhotos.append("signedBy", "Тестовый сотрудник");
   handoverPhotos.append("signatureText", "Тестовый сотрудник");
   const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0X8AAAAASUVORK5CYII=", "base64");
@@ -866,9 +867,34 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const inspectedBooking = operationsAfterPhotos.body.operations.find(row => row.bookingId === earnBooking.body.booking.id);
   const handoverEvent = inspectedBooking.events.find(event => event.type === "handover");
   assert.equal(handoverEvent.photos.length, 2);
+  assert.equal(handoverEvent.damages.length, 1);
+  assert.equal(handoverEvent.damages[0].damageType, "scratch");
+  const customerActs = await call(`/api/bookings/${earnBooking.body.booking.id}/inspection-acts`, { headers: authHeaders });
+  assert.equal(customerActs.response.status, 200);
+  assert.equal(customerActs.body.events.length, 1);
+  assert.equal(customerActs.body.events[0].damages.length, 1);
+  const acknowledged = await call(`/api/bookings/${earnBooking.body.booking.id}/inspection-acts/${handoverEvent.id}/acknowledge`, {
+    method: "POST", headers: authHeaders,
+    body: JSON.stringify({ signerName: "Тестовый клиент", strokes: [[{x:0.1,y:0.7},{x:0.3,y:0.4},{x:0.5,y:0.6}]] })
+  });
+  assert.equal(acknowledged.response.status, 201);
+  const duplicateAcknowledgement = await call(`/api/bookings/${earnBooking.body.booking.id}/inspection-acts/${handoverEvent.id}/acknowledge`, {
+    method: "POST", headers: authHeaders,
+    body: JSON.stringify({ signerName: "Тестовый клиент", strokes: [[{x:0.1,y:0.7},{x:0.3,y:0.4}]] })
+  });
+  assert.equal(duplicateAcknowledgement.response.status, 409);
+  const confirmedActs = await call(`/api/bookings/${earnBooking.body.booking.id}/inspection-acts`, { headers: authHeaders });
+  assert.equal(confirmedActs.body.events[0].acknowledgement.signerName, "Тестовый клиент");
+
   const protectedPhoto = await fetch(base + `/api/admin/vehicle-events/${handoverEvent.id}/photos/${handoverEvent.photos[0].id}`, { headers: adminHeaders });
   assert.equal(protectedPhoto.status, 200);
   assert.match(protectedPhoto.headers.get("content-type"), /image\/png/);
+  const printableActResponse = await fetch(base + `/api/admin/vehicle-events/${handoverEvent.id}/act`, { headers: adminHeaders });
+  assert.equal(printableActResponse.status, 200);
+  const printableAct = await printableActResponse.text();
+  assert.match(printableAct, /Подтверждение клиента/);
+  assert.match(printableAct, /Царапина на бампере/);
+  assert.match(printableAct, /inspection-act.css/);
   const anonymousPhoto = await fetch(base + `/api/admin/vehicle-events/${handoverEvent.id}/photos/${handoverEvent.photos[0].id}`);
   assert.equal(anonymousPhoto.status, 401);
 

@@ -1,0 +1,1 @@
+document.getElementById("printAct")?.addEventListener("click",()=>window.print());

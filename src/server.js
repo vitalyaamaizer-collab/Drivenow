@@ -555,6 +555,27 @@ app.get("/api/bookings",auth,(req,res)=>{
  FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.user_id=? ORDER BY b.created_at DESC`).all(req.user.id);
  res.json({bookings:rows.map(b=>({...bookingOut(b),cancellationRequestStatus:b.cancellationRequestStatus||null,extras:getBookingExtras(b.id)}))});
 });
+app.get("/api/bookings/:id/inspection-acts",auth,(req,res)=>{
+ const bookingId=Number(req.params.id),booking=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(bookingId,req.user.id);
+ if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
+ const events=db.prepare("SELECT id,event_type eventType,odometer_km odometerKm,fuel_level fuelLevel,condition_notes conditionNotes,created_at createdAt FROM vehicle_events WHERE booking_id=? ORDER BY id").all(bookingId);
+ res.json({events:events.map(event=>({...event,photos:db.prepare("SELECT COUNT(*) count FROM vehicle_event_photos WHERE vehicle_event_id=?").get(event.id).count,damages:db.prepare("SELECT zone,damage_type damageType,note FROM vehicle_event_damage WHERE vehicle_event_id=? ORDER BY id").all(event.id),acknowledgement:db.prepare("SELECT signer_name signerName,signed_at signedAt FROM vehicle_event_acknowledgements WHERE vehicle_event_id=?").get(event.id)||null}))});
+});
+app.post("/api/bookings/:id/inspection-acts/:eventId/acknowledge",auth,(req,res)=>{
+ const schema=z.object({strokes:z.array(z.array(z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1)})).min(2).max(500)).min(1).max(50),signerName:z.string().trim().min(2).max(100)});
+ const parsed=schema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:"Нарисуйте подпись пальцем перед подтверждением"});
+ const totalPoints=parsed.data.strokes.reduce((sum,stroke)=>sum+stroke.length,0);if(totalPoints>2000)return res.status(400).json({error:"Подпись слишком длинная"});
+ const bookingId=Number(req.params.id),eventId=Number(req.params.eventId);
+ const event=db.prepare("SELECT e.id,e.event_type eventType,b.id bookingId FROM vehicle_events e JOIN bookings b ON b.id=e.booking_id WHERE e.id=? AND b.id=? AND b.user_id=?").get(eventId,bookingId,req.user.id);
+ if(!event)return res.status(404).json({error:"Акт осмотра не найден"});
+ if(db.prepare("SELECT id FROM vehicle_event_acknowledgements WHERE vehicle_event_id=?").get(eventId))return res.status(409).json({error:"Этот акт уже подтверждён и не может быть изменён"});
+ const ipHash=crypto.createHash("sha256").update(String(req.ip||"")).digest("hex");
+ try{const result=db.prepare("INSERT INTO vehicle_event_acknowledgements(vehicle_event_id,user_id,signer_name,signature_points,ip_hash) VALUES(?,?,?,?,?)").run(eventId,req.user.id,parsed.data.signerName,JSON.stringify(parsed.data.strokes),ipHash);
+  writeAudit(req,"vehicle.inspection.acknowledge","vehicle_event",eventId,{bookingId,eventType:event.eventType,acknowledgementId:Number(result.lastInsertRowid),pointCount:totalPoints});
+  notifyAdmin("TopAvto: клиент подтвердил акт осмотра по бронированию №"+bookingId+".");
+  res.status(201).json({ok:true,signedAt:db.prepare("SELECT signed_at FROM vehicle_event_acknowledgements WHERE id=?").get(Number(result.lastInsertRowid)).signed_at,notice:"Подтверждение сохранено в журнале. Это не квалифицированная электронная подпись."});
+ }catch(error){if(String(error.message||"").includes("UNIQUE"))return res.status(409).json({error:"Акт уже подтверждён"});throw error;}
+});
 app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  const b=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
@@ -893,7 +914,7 @@ app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{
  (SELECT json_group_array(json_object('id',e.id,'type',e.event_type,'km',e.odometer_km,'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at,'legacyPhoto',CASE WHEN e.photo_name IS NOT NULL THEN 1 ELSE 0 END)) FROM vehicle_events e WHERE e.booking_id=b.id) events,
  (SELECT COUNT(*) FROM penalties p WHERE p.booking_id=b.id AND p.status='unpaid') unpaidPenalties
  FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 200`).all();
- res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]').map(e=>({...e,photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(e.id),legacyPhoto:!!e.legacyPhoto}))}))});
+ res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]').map(e=>({...e,photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(e.id),damages:db.prepare("SELECT id,x,y,zone,damage_type damageType,note FROM vehicle_event_damage WHERE vehicle_event_id=? ORDER BY id").all(e.id),acknowledgement:db.prepare("SELECT signer_name signerName,signed_at signedAt FROM vehicle_event_acknowledgements WHERE vehicle_event_id=?").get(e.id)||null,legacyPhoto:!!e.legacyPhoto}))}))});
 });
 app.get("/api/admin/vehicle-events/:eventId/photos/:photoId",auth,operationsAccess,(req,res)=>{
  const event=db.prepare("SELECT id,photo_name FROM vehicle_events WHERE id=?").get(Number(req.params.eventId));
@@ -904,12 +925,32 @@ app.get("/api/admin/vehicle-events/:eventId/photos/:photoId",auth,operationsAcce
  const file=path.join(privateDir,storedName);if(!fs.existsSync(file))return res.status(404).json({error:"Файл фотографии не найден"});
  res.type(mimeType);res.setHeader("Content-Disposition",'inline; filename="topavto-inspection-photo"');res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.sendFile(file);
 });
+app.get("/api/admin/vehicle-events/:eventId/act",auth,operationsAccess,(req,res)=>{
+ const e=db.prepare("SELECT e.*,b.customer_name customerName,b.customer_phone customerPhone,b.start_date startDate,b.end_date endDate,b.id bookingId,c.name carName FROM vehicle_events e JOIN bookings b ON b.id=e.booking_id JOIN cars c ON c.id=b.car_id WHERE e.id=?").get(Number(req.params.eventId));
+ if(!e)return res.status(404).send("Акт не найден");
+ const escHtml=v=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+ const damage=db.prepare("SELECT x,y,zone,damage_type damageType,note FROM vehicle_event_damage WHERE vehicle_event_id=? ORDER BY id").all(e.id);
+ const photos=db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(e.id);
+ const ack=db.prepare("SELECT signer_name signerName,signed_at signedAt,signature_points signaturePoints FROM vehicle_event_acknowledgements WHERE vehicle_event_id=?").get(e.id);
+ let strokes=[];try{strokes=JSON.parse(ack?.signaturePoints||"[]");}catch{}
+ const signature=strokes.map(stroke=>'<path d="'+stroke.map((p,i)=>(i?"L":"M")+(p.x*640).toFixed(1)+" "+(p.y*150).toFixed(1)).join(" ")+'" fill="none" stroke="#111" stroke-width="3" stroke-linecap="round"/>').join("");
+ const ids=photos.map(p=>p.id);if(!ids.length&&e.photo_name)ids.push("legacy");
+ const gallery=ids.map(id=>'<img src="/api/admin/vehicle-events/'+e.id+'/photos/'+id+'" alt="Фото осмотра">').join("");
+ const names={front:"Передняя часть",rear:"Задняя часть",left:"Левая сторона",right:"Правая сторона",roof:"Крыша",interior:"Салон",scratch:"Царапина",dent:"Вмятина",chip:"Скол",crack:"Трещина",other:"Другое"};
+ const list=damage.map(d=>'<li>'+escHtml(names[d.zone]||d.zone)+' · '+escHtml(names[d.damageType]||d.damageType)+(d.note?' — '+escHtml(d.note):"")+'</li>').join("")||"<li>Повреждения не отмечены</li>";
+ const dots=damage.map(d=>'<circle cx="'+(d.x*3.2)+'" cy="'+(d.y*1.8)+'" r="7" fill="#c21f3a" stroke="white" stroke-width="2"/>').join("");
+ const type=e.event_type==="handover"?"Выдача автомобиля":"Возврат автомобиля";
+ res.type("html").setHeader("Cache-Control","private, no-store").send('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TopAvto — '+type+' №'+e.bookingId+'</title><link rel="stylesheet" href="/css/inspection-act.css"><div class="actions"><button id="printAct" type="button">Печать / сохранить PDF</button></div><h1>TopAvto · '+type+'</h1><section class="meta"><b>Бронирование №'+e.bookingId+'</b><br>Автомобиль: '+escHtml(e.carName)+'<br>Клиент: '+escHtml(e.customerName)+' · '+escHtml(e.customerPhone)+'<br>Период: '+escHtml(e.start_date)+' — '+escHtml(e.end_date)+'<br>Дата осмотра: '+escHtml(e.created_at)+'</section><section><b>Показания</b><p>Пробег: '+e.odometer_km+' км · Топливо: '+e.fuel_level+'%</p><p>Сотрудник: '+escHtml(e.signed_by)+'</p><p>Комментарий: '+escHtml(e.condition_notes||"—")+'</p></section><section><b>Схема повреждений</b><svg class="car" viewBox="0 0 320 180"><rect x="95" y="8" width="130" height="164" rx="45" fill="#e8edf5" stroke="#64748b" stroke-width="3"/><rect x="111" y="42" width="98" height="92" rx="20" fill="#cbd5e1" stroke="#64748b"/><path d="M111 85H209M160 42V134" stroke="#94a3b8" stroke-dasharray="4 4"/>'+dots+'</svg><ul>'+list+'</ul></section><section><b>Фотографии</b><div class="photos">'+gallery+'</div></section><section><b>Подтверждение клиента</b>'+(ack?'<p>'+escHtml(ack.signerName)+' · '+escHtml(ack.signedAt)+'</p><svg class="signature" viewBox="0 0 640 150">'+signature+'</svg><p>Подтверждение зафиксировано в аккаунте клиента. Не является квалифицированной электронной подписью.</p>':'<p>Клиент ещё не подтвердил акт в личном кабинете.</p>')+'</section><script src="/js/inspection-act.js"></script></html>');
+});
 app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>upload.array("photos",8)(req,res,err=>{
  const files=req.files||[],cleanup=()=>files.forEach(file=>{try{fs.unlinkSync(file.path)}catch{}});
  if(err){cleanup();return res.status(400).json({error:err.message||"Не удалось загрузить фотографии"});}
  if(files.length>8||files.reduce((sum,file)=>sum+file.size,0)>32*1024*1024){cleanup();return res.status(400).json({error:"Можно приложить до 8 фотографий общим размером не более 32 МБ"});}
  if(files.some(file=>!validUploadSignature(file,{imagesOnly:true}))){cleanup();return res.status(400).json({error:"Каждая фотография должна быть настоящим файлом JPG или PNG"});}
- const p=z.object({eventType:z.enum(["handover","return"]),odometerKm:z.number().int().min(0),fuelLevel:z.number().int().min(0).max(100),conditionNotes:z.string().max(2000).optional().default(""),signedBy:z.string().trim().min(2).max(100),signatureText:z.string().trim().min(2).max(120)}).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel)});
+ let damageMarkers=[];try{damageMarkers=JSON.parse(req.body.damageMarkers||"[]");}catch{cleanup();return res.status(400).json({error:"Некорректный список повреждений"});}
+  const damageSchema=z.array(z.object({x:z.number().min(0).max(100),y:z.number().min(0).max(100),zone:z.enum(["front","rear","left","right","roof","interior"]),damageType:z.enum(["scratch","dent","chip","crack","other"]),note:z.string().max(300).default("")})).max(30);
+  const damageCheck=damageSchema.safeParse(damageMarkers);if(!damageCheck.success){cleanup();return res.status(400).json({error:"Проверьте отметки повреждений на схеме"});}damageMarkers=damageCheck.data;
+  const p=z.object({eventType:z.enum(["handover","return"]),odometerKm:z.number().int().min(0),fuelLevel:z.number().int().min(0).max(100),conditionNotes:z.string().max(2000).optional().default(""),signedBy:z.string().trim().min(2).max(100),signatureText:z.string().trim().min(2).max(120)}).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel)});
  if(!p.success){cleanup();return res.status(400).json({error:"Проверьте данные осмотра"});}
  if(p.data.signatureText!==p.data.signedBy){cleanup();return res.status(400).json({error:"Повторное ФИО должно полностью совпадать"});}
  const id=Number(req.params.id),b=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
@@ -927,6 +968,8 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
    const inserted=db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text) VALUES(?,?,?,?,?,?,?,?,?)`).run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,files[0]?.filename||null,p.data.signedBy,p.data.signatureText);
    const eventId=Number(inserted.lastInsertRowid),addPhoto=db.prepare("INSERT INTO vehicle_event_photos(vehicle_event_id,original_name,stored_name,mime_type) VALUES(?,?,?,?)");
    for(const file of files)addPhoto.run(eventId,path.basename(file.originalname).slice(0,180)||"photo",file.filename,file.mimetype);
+   const addDamage=db.prepare("INSERT INTO vehicle_event_damage(vehicle_event_id,x,y,zone,damage_type,note) VALUES(?,?,?,?,?,?)");
+   for(const marker of damageMarkers)addDamage.run(eventId,marker.x,marker.y,marker.zone,marker.damageType,marker.note);
    return eventId;
   });
   const eventId=save();

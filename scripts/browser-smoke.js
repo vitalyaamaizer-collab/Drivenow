@@ -112,6 +112,10 @@ try {
   const operationCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await operationCard.waitFor({timeout:10000});
   await operationCard.getByRole("button",{name:"Оформить выдачу"}).click();
+  await staff.locator("#damageType").selectOption("scratch");
+  const diagram=await staff.locator("#damageDiagram").boundingBox();
+  await staff.mouse.click(diagram.x+diagram.width*0.5,diagram.y+diagram.height*0.2);
+  assert.equal(await staff.locator("#damageMarkerList span").count(),1);
   await staff.locator("#inspectionPhoto").setInputFiles([
     {name:"front.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0X8AAAAASUVORK5CYII=","base64")},
     {name:"side.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0X8AAAAASUVORK5CYII=","base64")}
@@ -126,6 +130,27 @@ try {
   await staff.locator("#operationRows").locator("p.muted").filter({hasText:"handover: 45000 км"}).waitFor({timeout:10000});
   const handoverCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   assert.equal(await handoverCard.locator("img.inspection-photo-thumb").count(),2);
+  await mobile.locator('[data-page="bookingsPage"]').click();
+  const customerSignature=mobile.locator('canvas[data-signature-event]').first();
+  await customerSignature.waitFor({timeout:10000});
+  const signatureBounds=await customerSignature.boundingBox();
+  await mobile.mouse.move(signatureBounds.x+20,signatureBounds.y+95);
+  await mobile.mouse.down();
+  await mobile.mouse.move(signatureBounds.x+110,signatureBounds.y+45,{steps:8});
+  await mobile.mouse.move(signatureBounds.x+210,signatureBounds.y+85,{steps:8});
+  await mobile.mouse.up();
+  console.log("Customer signature stroke state:",await mobile.evaluate(()=>[...customerSignatureStrokes.entries()].map(([id,strokes])=>({id,points:strokes.map(stroke=>stroke.length)}))));
+  mobile.on("response",response=>{if(response.url().includes("/acknowledge"))console.log("Customer acknowledgement response:",response.status())});
+  mobile.once("dialog",dialog=>dialog.accept());
+  await mobile.locator('[data-signature-submit]').first().click();
+  await mobile.waitForTimeout(1200);
+  console.log("Customer inspection card after signing:",await mobile.locator('.inspection-act-card').first().innerText());
+  await mobile.locator('.inspection-act-card').filter({hasText:"подтверждён"}).waitFor({timeout:10000});
+  await staff.evaluate(()=>loadOperations());
+  await staff.locator("#operationRows").getByText("клиент подтвердил").waitFor({timeout:10000});
+  const printActLink=staff.locator('a[href*="/act"]').first();
+  assert.ok(await printActLink.count());
+
 
   const refreshedCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await refreshedCard.getByRole("button",{name:"Оформить возврат"}).click();

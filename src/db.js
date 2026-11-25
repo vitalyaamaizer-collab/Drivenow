@@ -146,6 +146,10 @@ CREATE TABLE IF NOT EXISTS vehicle_event_photos (
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_vehicle_event_photos_event ON vehicle_event_photos(vehicle_event_id);
+CREATE TABLE IF NOT EXISTS vehicle_event_damage (id INTEGER PRIMARY KEY AUTOINCREMENT,vehicle_event_id INTEGER NOT NULL REFERENCES vehicle_events(id) ON DELETE CASCADE,x REAL NOT NULL CHECK(x BETWEEN 0 AND 100),y REAL NOT NULL CHECK(y BETWEEN 0 AND 100),zone TEXT NOT NULL CHECK(zone IN ('front','rear','left','right','roof','interior')),damage_type TEXT NOT NULL CHECK(damage_type IN ('scratch','dent','chip','crack','other')),note TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE INDEX IF NOT EXISTS idx_vehicle_event_damage_event ON vehicle_event_damage(vehicle_event_id);
+CREATE TABLE IF NOT EXISTS vehicle_event_acknowledgements (id INTEGER PRIMARY KEY AUTOINCREMENT,vehicle_event_id INTEGER NOT NULL UNIQUE REFERENCES vehicle_events(id) ON DELETE CASCADE,user_id INTEGER NOT NULL REFERENCES users(id),signer_name TEXT NOT NULL,signature_points TEXT NOT NULL,signed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,ip_hash TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS idx_vehicle_event_ack_user ON vehicle_event_acknowledgements(user_id,signed_at DESC);
 CREATE TABLE IF NOT EXISTS penalties (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  booking_id INTEGER NOT NULL REFERENCES bookings(id),
