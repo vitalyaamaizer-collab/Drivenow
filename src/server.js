@@ -48,6 +48,7 @@ app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
 const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
 const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
 const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30)});
+const isDateOnly=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;};
 const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
 const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
@@ -87,9 +88,25 @@ app.get("/api/cars",(req,res)=>{
  if(req.query.search){sql+=" AND name LIKE ?";args.push("%"+String(req.query.search).slice(0,80)+"%");}
  res.json({cars:db.prepare(sql+" ORDER BY price_per_day").all(...args).map(carOut)});
 });
+app.get("/api/cars/:id/availability",(req,res)=>{
+ const carId=Number(req.params.id),from=String(req.query.from||""),to=String(req.query.to||"");
+ const datePattern=/^\d{4}-\d{2}-\d{2}$/;
+ if(!Number.isSafeInteger(carId)||carId<1||!isDateOnly(from)||!isDateOnly(to)||from>=to){
+  return res.status(400).json({error:"Укажите корректный автомобиль и период"});
+ }
+ const span=diff(from,to);
+ if(span<1||span>120)return res.status(400).json({error:"Период календаря должен быть от 1 до 120 дней"});
+ const car=db.prepare("SELECT id FROM cars WHERE id=? AND active=1").get(carId);
+ if(!car)return res.status(404).json({error:"Автомобиль не найден"});
+ const booked=db.prepare("SELECT start_date startDate,end_date endDate FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? ORDER BY start_date")
+  .all(carId,to,from);
+ res.setHeader("Cache-Control","no-store");
+ res.json({carId,from,to,busy:booked});
+});
 app.post("/api/bookings",auth,(req,res)=>{
  const p=booking.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте данные бронирования"});
  const {carId,startDate,endDate,customerName,customerPhone}=p.data,days=diff(startDate,endDate),today=new Date().toISOString().slice(0,10);
+ if(!isDateOnly(startDate)||!isDateOnly(endDate))return res.status(400).json({error:"Укажите существующие календарные даты"});
  if(days<1)return res.status(400).json({error:"Дата окончания должна быть позже даты начала"});
  if(startDate<today)return res.status(400).json({error:"Нельзя выбрать прошедшую дату"});
  const car=db.prepare("SELECT * FROM cars WHERE id=? AND active=1").get(carId);
