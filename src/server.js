@@ -450,7 +450,7 @@ app.get("/api/cars/:id/availability",(req,res)=>{
   CASE WHEN status='confirmed' THEN 'confirmed' ELSE 'pending' END bookingStatus
   FROM bookings WHERE car_id=? AND start_date<? AND end_date>? AND (
    (status='confirmed' AND review_status='approved') OR
-   (review_status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at>datetime('now'))
+   (status='confirmed' AND review_status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at>datetime('now'))
   ) ORDER BY start_date`)
   .all(carId,to,from).map(x=>({...x,source:"booking",status:x.bookingStatus}));
  const maintenance=db.prepare("SELECT due_date startDate,COALESCE(end_date,due_date) endDate FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? ORDER BY due_date")
@@ -497,7 +497,7 @@ app.post("/api/bookings",auth,(req,res)=>{
  const tx=db.transaction(()=>{
   const overlap=db.prepare(`SELECT id FROM bookings WHERE car_id=? AND start_date<? AND end_date>? AND (
    (status='confirmed' AND review_status='approved') OR
-   (review_status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at>datetime('now'))
+   (status='confirmed' AND review_status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at>datetime('now'))
   ) LIMIT 1`).get(carId,endDate,startDate);
   if(overlap)throw new Error("CAR_DATE_CONFLICT");
   const maintenanceConflict=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? LIMIT 1").get(carId,endDate,startDate);
@@ -569,7 +569,7 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
  if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером TopAvto."});
- db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);releasePromoRedemption(b.id);restoreLoyaltyForBooking(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
+ db.prepare("UPDATE bookings SET status='cancelled',hold_expires_at=NULL WHERE id=?").run(b.id);releasePromoRedemption(b.id);restoreLoyaltyForBooking(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
 });
 app.post("/api/bookings/:id/cancellation-request",auth,(req,res)=>{
  const p=z.object({reason:z.string().trim().min(3).max(500)}).safeParse(req.body);
@@ -676,14 +676,14 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
   if(missing.length)return res.status(409).json({error:"Нельзя подтвердить бронирование: сначала одобрите паспорт и водительское удостоверение",missingDocuments:missing});
   const overlap=db.prepare(`SELECT id FROM bookings WHERE car_id=? AND id<>? AND start_date<? AND end_date>? AND (
    (status='confirmed' AND review_status='approved') OR
-   (review_status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at>datetime('now'))
+   (status='confirmed' AND review_status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at>datetime('now'))
   ) LIMIT 1`).get(current.car_id,id,current.end_date,current.start_date);
   if(overlap)return res.status(409).json({error:"Нельзя подтвердить: автомобиль занят на эти даты"});
   db.prepare("UPDATE bookings SET status='confirmed',review_status='approved',hold_expires_at=NULL WHERE id=?").run(id);
  }else if(p.data.status==="pending_review"){
   db.prepare("UPDATE bookings SET review_status='pending' WHERE id=?").run(id);
  }else{
-  db.prepare("UPDATE bookings SET status=? WHERE id=?").run(p.data.status,id);
+  db.prepare("UPDATE bookings SET status=?,hold_expires_at=NULL WHERE id=?").run(p.data.status,id);
  }
  if(p.data.status==="cancelled"){releasePromoRedemption(id);restoreLoyaltyForBooking(id);}
  if(p.data.status==="completed")awardLoyaltyForBooking(id);
