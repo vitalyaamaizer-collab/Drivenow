@@ -35,3 +35,6 @@ img,video,canvas,svg{max-width:100%}
 .ops-js-style-1{justify-content:space-between;align-items:start}
 .ops-js-style-2{overflow:auto}
 .ops-js-style-3{min-width:150px;margin-bottom:6px}
+
+/* CSP-safe image fallbacks */
+.image-fallback-opacity{opacity:0}.image-fallback-hidden{visibility:hidden}
