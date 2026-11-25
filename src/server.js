@@ -223,6 +223,11 @@ const releasePromoRedemption=db.transaction(bookingId=>{
  db.prepare("UPDATE promo_codes SET used_count=MAX(0,used_count-1) WHERE id=?").run(redemption.promo_code_id);
 });
 const getLoyaltySettings=()=>db.prepare("SELECT earn_percent earnPercent,max_redeem_percent maxRedeemPercent FROM loyalty_settings WHERE id=1").get()||{earnPercent:0,maxRedeemPercent:0};
+const requireApprovedDocuments=()=>db.prepare("SELECT value FROM app_settings WHERE key='require_approved_documents'").get()?.value==="true";
+const missingApprovedDocuments=bookingId=>{
+ const rows=db.prepare("SELECT document_type documentType,status FROM documents WHERE booking_id=?").all(bookingId);
+ return ["passport","driver_license"].filter(type=>!rows.some(doc=>doc.documentType===type&&doc.status==="approved"));
+};
 const restoreLoyaltyForBooking=db.transaction(bookingId=>{
  if(db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId))return 0;
  const redemption=db.prepare("SELECT user_id userId,points FROM loyalty_ledger WHERE booking_id=? AND event_type='redeem'").get(bookingId);
@@ -551,6 +556,16 @@ app.get("/api/bookings/:id/documents",auth,(req,res)=>{
  const b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  const docs=db.prepare("SELECT id,document_type documentType,status,review_note reviewNote,created_at createdAt FROM documents WHERE booking_id=? AND user_id=? ORDER BY id DESC").all(b.id,req.user.id);res.json({documents:docs});
 });
+app.get("/api/admin/settings/document-verification",auth,admin,(req,res)=>{
+ res.json({requireApprovedDocuments:requireApprovedDocuments()});
+});
+app.put("/api/admin/settings/document-verification",auth,admin,(req,res)=>{
+ const p=z.object({required:z.boolean()}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите режим проверки документов"});
+ db.prepare("INSERT INTO app_settings(key,value) VALUES('require_approved_documents',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(p.data.required?"true":"false");
+ writeAudit(req,"documents.requirement.update","settings","document-verification",{required:p.data.required});
+ res.json({ok:true,requireApprovedDocuments:p.data.required});
+});
 app.get("/api/admin/documents",auth,admin,(req,res)=>res.json({documents:db.prepare("SELECT d.id,d.booking_id bookingId,d.user_id userId,d.document_type documentType,d.original_name originalName,d.status,d.review_note reviewNote,d.created_at createdAt,u.name customerName,u.email,b.start_date startDate,b.end_date endDate FROM documents d JOIN users u ON u.id=d.user_id JOIN bookings b ON b.id=d.booking_id ORDER BY d.created_at DESC").all()}));
 app.get("/api/admin/documents/:id/file",auth,admin,(req,res)=>{
  const d=db.prepare("SELECT * FROM documents WHERE id=?").get(Number(req.params.id));if(!d)return res.status(404).json({error:"Документ не найден"});
@@ -561,6 +576,7 @@ app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{
  const p=z.object({status:z.enum(["approved","rejected"]),note:z.string().max(500).optional().default("")}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Некорректное решение"});
  const d=db.prepare("SELECT * FROM documents WHERE id=?").get(Number(req.params.id));if(!d)return res.status(404).json({error:"Документ не найден"});
  db.prepare("UPDATE documents SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,p.data.note,d.id);
+ writeAudit(req,"document.review","document",d.id,{bookingId:d.booking_id,documentType:d.document_type,status:p.data.status});
  notify(d.user_id,p.data.status==="approved"?"Документ проверен":"Нужно загрузить документ повторно",p.data.status==="approved"?"Документ одобрен менеджером.":(p.data.note||"Документ отклонён менеджером."));res.json({ok:true,status:p.data.status});
 });
 app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
@@ -568,6 +584,7 @@ app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
  const b=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=? AND b.user_id=?").get(bookingId,req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  if(b.status!=="confirmed")return res.status(409).json({error:"Оплатить можно только подтверждённое бронирование"});
+ if(requireApprovedDocuments()){const missing=missingApprovedDocuments(bookingId);if(missing.length)return res.status(409).json({error:"Перед оплатой дождитесь проверки паспорта и водительского удостоверения",missingDocuments:missing});}
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId);
  if(paid)return res.status(409).json({error:"Это бронирование уже оплачено"});
  if(!tbankConfigured())return res.status(503).json({error:"Оплата Т-Банком пока не настроена. Добавьте ключи тестового терминала в Render."});
@@ -656,6 +673,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  const handover=db.prepare("SELECT id FROM vehicle_events WHERE booking_id=? AND event_type='handover'").get(id);
  if(p.data.eventType==="return"&&!handover){if(req.file)fs.unlinkSync(req.file.path);return res.status(409).json({error:"Сначала зарегистрируйте выдачу автомобиля"});}
  if(p.data.eventType==="handover"&&b.status!=="confirmed"){if(req.file)fs.unlinkSync(req.file.path);return res.status(409).json({error:"Выдавать можно только подтверждённое бронирование"});}
+ if(p.data.eventType==="handover"&&requireApprovedDocuments()){const missing=missingApprovedDocuments(id);if(missing.length){if(req.file)fs.unlinkSync(req.file.path);return res.status(409).json({error:"Выдача запрещена: паспорт и водительское удостоверение ещё не одобрены",missingDocuments:missing});}}
  const previous=db.prepare("SELECT odometer_km FROM vehicle_events WHERE booking_id=? ORDER BY id DESC LIMIT 1").get(id);
  if(previous&&p.data.odometerKm<previous.odometer_km){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Пробег не может быть меньше предыдущего показания"});}
  db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text) VALUES(?,?,?,?,?,?,?,?,?)`)
