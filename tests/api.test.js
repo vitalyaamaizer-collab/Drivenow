@@ -620,20 +620,20 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(maintenanceAlerts.body.alerts.some(a => a.id === dueSoonMaintenance.body.id && a.alertType === "due_soon"));
   assert.ok(maintenanceAlerts.body.alerts.some(a => a.id === overdueMaintenance.body.id && a.alertType === "overdue"));
   assert.equal((await call("/api/admin/maintenance/alerts?withinDays=31", { headers: adminHeaders })).response.status, 400);
-  assert.equal((await call("/api/admin/maintenance/alerts", { headers: operator.headers })).response.status, 403);
-  const mechanicNotificationsBefore = await call("/api/notifications", { headers: mechanic.headers });
+  assert.equal((await call("/api/admin/maintenance/alerts", { headers: authHeaders })).response.status, 403);
+  const mechanicNotificationsBefore = await call("/api/notifications", { headers: ownerAccount.headers });
   const maintenanceNotificationCount = mechanicNotificationsBefore.body.notifications.filter(n => n.title.includes("техническое обслуживание")).length;
   assert.equal(maintenanceNotificationCount, 2);
   await call("/api/admin/maintenance/alerts?withinDays=7", { headers: adminHeaders });
-  const mechanicNotificationsAfter = await call("/api/notifications", { headers: mechanic.headers });
+  const mechanicNotificationsAfter = await call("/api/notifications", { headers: ownerAccount.headers });
   assert.equal(mechanicNotificationsAfter.body.notifications.filter(n => n.title.includes("техническое обслуживание")).length, 2);
   const unreadMaintenanceNotification = mechanicNotificationsAfter.body.notifications.find(n => !n.readAt && n.title.includes("техническое обслуживание"));
   assert.ok(unreadMaintenanceNotification);
   const markNotificationRead = await call(`/api/notifications/${unreadMaintenanceNotification.id}/read`, {
-    method: "PATCH", headers: mechanic.headers, body: JSON.stringify({})
+    method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({})
   });
   assert.equal(markNotificationRead.response.status, 200);
-  const notificationsAfterRead = await call("/api/notifications", { headers: mechanic.headers });
+  const notificationsAfterRead = await call("/api/notifications", { headers: ownerAccount.headers });
   assert.ok(notificationsAfterRead.body.notifications.find(n => n.id === unreadMaintenanceNotification.id).readAt);
 
   const overlappingMaintenance = await call("/api/admin/maintenance", {
@@ -935,7 +935,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(duplicateCancellationRequest.response.status, 409);
   const customerBookingsAfterRequest = await call("/api/bookings", { headers: authHeaders });
   assert.equal(customerBookingsAfterRequest.body.bookings.find(b => b.id === refundBooking.body.booking.id).cancellationRequestStatus, "requested");
-  assert.equal((await call("/api/admin/cancellation-requests", { headers: mechanic.headers })).response.status, 403);
+  assert.equal((await call("/api/admin/cancellation-requests", { headers: ownerAccount.headers })).response.status, 403);
   const adminCancellationRequests = await call("/api/admin/cancellation-requests", { headers: adminHeaders });
   assert.equal(adminCancellationRequests.response.status, 200);
   assert.ok(adminCancellationRequests.body.requests.some(r => r.id === cancellationRequest.body.id && r.status === "requested"));
@@ -1083,11 +1083,11 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
 
   const operatorIncidentForm = new FormData();
   operatorIncidentForm.append("incidentType", "other");
-  operatorIncidentForm.append("description", "Проверка прав оператора");
+  operatorIncidentForm.append("description", "Проверка запрета клиенту");
   operatorIncidentForm.append("amount", "1000");
   operatorIncidentForm.append("chargeCustomer", "true");
   const operatorCharge = await fetch(base + `/api/admin/bookings/${booking.body.booking.id}/incidents`, {
-    method: "POST", headers: operator.headers, body: operatorIncidentForm
+    method: "POST", headers: authHeaders, body: operatorIncidentForm
   });
   assert.equal(operatorCharge.status, 403);
 
