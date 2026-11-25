@@ -365,3 +365,20 @@ if (!englishFleetNamesMigration) {
  CREATE INDEX IF NOT EXISTS idx_booking_extras_booking ON booking_extras(booking_id);
  CREATE INDEX IF NOT EXISTS idx_extra_services_active ON extra_services(active);
  `);
+
+ 
+ // Configurable long-rental tariff discounts.
+ const longRentalColumns = db.pragma("table_info(bookings)");
+ if (!longRentalColumns.some(column => column.name === "long_rental_discount")) {
+  db.exec("ALTER TABLE bookings ADD COLUMN long_rental_discount INTEGER NOT NULL DEFAULT 0");
+ }
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS rental_discount_rules (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  min_days INTEGER NOT NULL UNIQUE CHECK(min_days>=2),
+  discount_percent INTEGER NOT NULL CHECK(discount_percent BETWEEN 1 AND 90),
+  active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_rental_discount_rules_active ON rental_discount_rules(active,min_days DESC);
+ `);
