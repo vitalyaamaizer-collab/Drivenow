@@ -352,6 +352,9 @@ app.post("/api/bookings",auth,(req,res)=>{
   const promo=promoCode?getActivePromo(promoCode):null;
   if(promoCode&&!promo)throw new Error("PROMO_INVALID");
   const subtotal=days*car.price_per_day,longRentalDiscount=getLongRentalDiscount(days,subtotal),discountAmount=calculatePromoDiscount(promo,subtotal-longRentalDiscount);
+  const loyaltySettings=getLoyaltySettings(),userPoints=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id)?.loyalty_points||0;
+  const maxRedeem=Math.floor(Math.max(0,subtotal-longRentalDiscount-discountAmount)*loyaltySettings.maxRedeemPercent/100),loyaltyPointsUsed=p.data.loyaltyPoints,loyaltyDiscount=loyaltyPointsUsed;
+  if(loyaltyPointsUsed>userPoints||loyaltyPointsUsed>maxRedeem)throw new Error("LOYALTY_INVALID");
   const extras=p.data.extras.map(item=>{
    const service=db.prepare("SELECT * FROM extra_services WHERE id=? AND active=1").get(item.serviceId);
    if(!service)throw new Error("EXTRA_INVALID");
@@ -359,13 +362,19 @@ app.post("/api/bookings",auth,(req,res)=>{
    const total=service.price_type==="daily"?service.price*days*quantity:service.price*quantity;
    return {...service,quantity,total};
   });
-  const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-longRentalDiscount-discountAmount+extrasTotal;
-  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,promo_code,extras_total,customer_name,customer_phone)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
+  const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-longRentalDiscount-discountAmount-loyaltyDiscount+extrasTotal;
+  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,loyalty_points_used,loyalty_discount,promo_code,extras_total,customer_name,customer_phone)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
   if(promo){
    const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
    if(!used.changes)throw new Error("PROMO_INVALID");
    db.prepare("INSERT INTO promo_redemptions(promo_code_id,booking_id,user_id,discount_amount) VALUES(?,?,?,?)").run(promo.id,id,req.user.id,discountAmount);
+  }
+  if(loyaltyPointsUsed>0){
+   const updated=db.prepare("UPDATE users SET loyalty_points=loyalty_points-? WHERE id=? AND loyalty_points>=?").run(loyaltyPointsUsed,req.user.id,loyaltyPointsUsed);
+   if(!updated.changes)throw new Error("LOYALTY_INVALID");
+   const balance=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id).loyalty_points;
+   db.prepare("INSERT INTO loyalty_ledger(user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,? ,'redeem',?,?,?)").run(req.user.id,id,-loyaltyPointsUsed,balance,loyaltyDiscount);
   }
   for(const extra of extras)db.prepare("INSERT INTO booking_extras(booking_id,service_id,service_name,price_type,price_each,quantity,total_price) VALUES(?,?,?,?,?,?,?)").run(id,extra.id,extra.name,extra.price_type,extra.price,extra.quantity,extra.total);
   const saved=db.prepare("SELECT * FROM profile_documents WHERE user_id=? ORDER BY document_type").all(req.user.id);
@@ -391,6 +400,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   if(e.message==="CAR_MAINTENANCE_CONFLICT")return res.status(409).json({error:"Автомобиль будет недоступен из-за технического обслуживания"});
   if(e.message==="PROMO_INVALID")return res.status(400).json({error:"Промокод недействителен или уже исчерпан"});
   if(e.message==="EXTRA_INVALID")return res.status(400).json({error:"Одна из дополнительных услуг больше недоступна"});
+  if(e.message==="LOYALTY_INVALID")return res.status(400).json({error:"Недостаточно бонусных баллов или превышен лимит списания"});
   throw e;
  }
 });
