@@ -92,7 +92,7 @@ function auth(req,res,next){
  if(!token)return res.status(401).json({error:"Войдите в аккаунт, чтобы продолжить"});
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
-  const u=db.prepare("SELECT id,name,email,phone,phone_e164,role,staff_role staffRole,token_version tokenVersion,must_change_password mustChangePassword,is_active isActive FROM users WHERE id=?").get(p.sub);
+  const u=db.prepare("SELECT id,name,email,phone,phone_e164,role,COALESCE(staff_position,staff_role) staffRole,token_version tokenVersion,must_change_password mustChangePassword,is_active isActive FROM users WHERE id=?").get(p.sub);
   if(!u)return res.status(401).json({error:"Пользователь не найден"});
   if(!u.isActive)return res.status(403).json({error:"Учётная запись отключена. Обратитесь к администратору"});
   if((p.tokenVersion??0)!==u.tokenVersion)return res.status(401).json({error:"Сессия отозвана. Войдите снова"});
