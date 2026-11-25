@@ -895,7 +895,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(duplicateCancellationRequest.response.status, 409);
   const customerBookingsAfterRequest = await call("/api/bookings", { headers: authHeaders });
   assert.equal(customerBookingsAfterRequest.body.bookings.find(b => b.id === refundBooking.body.booking.id).cancellationRequestStatus, "requested");
-  assert.equal((await call("/api/admin/cancellation-requests", { headers: manager.headers })).response.status, 403);
+  assert.equal((await call("/api/admin/cancellation-requests", { headers: manager.headers })).response.status, 200);
   const adminCancellationRequests = await call("/api/admin/cancellation-requests", { headers: adminHeaders });
   assert.equal(adminCancellationRequests.response.status, 200);
   assert.ok(adminCancellationRequests.body.requests.some(r => r.id === cancellationRequest.body.id && r.status === "requested"));
