@@ -420,6 +420,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(carProfit.otherExpenses, 3000);
   assert.equal(carProfit.totalExpenses, 9500);
   assert.equal(carProfit.netProfit, -9500);
+  const backupResponse = await fetch(base + "/api/admin/backup", { headers: adminHeaders });
+  assert.equal(backupResponse.status, 200);
+  assert.ok((backupResponse.headers.get("content-type") || "").includes("gzip"));
+  const backupBytes = await backupResponse.arrayBuffer();
+  assert.ok(backupBytes.byteLength > 500);
+  assert.equal((await call("/api/admin/backup", { headers: authHeaders })).response.status, 403);
+
   const auditLog = await call("/api/admin/audit?limit=200", { headers: adminHeaders });
   assert.equal(auditLog.response.status, 200);
   const auditActions = auditLog.body.events.map(event => event.action);
@@ -430,6 +437,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(auditActions.includes("expense.create"));
   assert.ok(auditActions.includes("maintenance.create"));
   assert.ok(auditActions.includes("booking.create"));
+  assert.ok(auditActions.includes("backup.download"));
   assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
   assert.equal(JSON.stringify(auditLog.body.events).includes("operator@example.test"), false);
   assert.equal((await call("/api/admin/audit", { headers: operator.headers })).response.status, 403);
