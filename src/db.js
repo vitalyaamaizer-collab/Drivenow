@@ -344,7 +344,14 @@ if (!englishFleetNamesMigration) {
  `);
 
  
- // Maintenance windows can reserve a vehicle out of the rental fleet.
+ // Booking calendar: pending requests reserve a slot for a limited review window.
+const bookingHoldColumns = db.pragma("table_info(bookings)");
+if (!bookingHoldColumns.some(column => column.name === "hold_expires_at")) {
+ db.exec("ALTER TABLE bookings ADD COLUMN hold_expires_at TEXT");
+}
+db.exec("CREATE INDEX IF NOT EXISTS idx_bookings_hold_expiry ON bookings(car_id,hold_expires_at)");
+
+// Maintenance windows can reserve a vehicle out of the rental fleet.
  const maintenanceColumns = db.pragma("table_info(vehicle_maintenance)");
  if (!maintenanceColumns.some(column => column.name === "end_date")) {
   db.exec("ALTER TABLE vehicle_maintenance ADD COLUMN end_date TEXT");
