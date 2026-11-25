@@ -55,6 +55,24 @@ const fleetAccess=requireStaff("manager","mechanic");
 const fleetReadAccess=requireStaff("manager","operator","mechanic","accountant");
 
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
+app.get("/api/admin/tariffs",auth,admin,(req,res)=>{
+ const rules=db.prepare("SELECT id,min_days minDays,discount_percent discountPercent,active,created_at createdAt FROM rental_discount_rules ORDER BY min_days DESC").all().map(x=>({...x,active:!!x.active}));
+ res.json({rules});
+});
+app.post("/api/admin/tariffs",auth,admin,(req,res)=>{
+ const p=z.object({minDays:z.number().int().min(2).max(365),discountPercent:z.number().int().min(1).max(90),active:z.boolean().optional().default(true)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Минимальный срок должен быть от 2 до 365 дней, скидка — от 1 до 90%"});
+ if(db.prepare("SELECT id FROM rental_discount_rules WHERE min_days=?").get(p.data.minDays))return res.status(409).json({error:"Правило для такого срока уже существует"});
+ const r=db.prepare("INSERT INTO rental_discount_rules(min_days,discount_percent,active) VALUES(?,?,?)").run(p.data.minDays,p.data.discountPercent,p.data.active?1:0);
+ res.status(201).json({id:Number(r.lastInsertRowid)});
+});
+app.patch("/api/admin/tariffs/:id",auth,admin,(req,res)=>{
+ const p=z.object({active:z.boolean()}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите статус правила"});
+ const r=db.prepare("UPDATE rental_discount_rules SET active=? WHERE id=?").run(p.data.active?1:0,Number(req.params.id));
+ if(!r.changes)return res.status(404).json({error:"Правило не найдено"});
+ res.json({ok:true,active:p.data.active});
+});
 app.get("/api/admin/extras",auth,admin,(req,res)=>{
  const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price,active,created_at createdAt FROM extra_services ORDER BY name").all().map(x=>({...x,active:!!x.active}));
  res.json({extras});
@@ -210,6 +228,10 @@ app.get("/api/cars/:id/availability",(req,res)=>{
  const busy=[...booked,...maintenance].sort((a,b)=>a.startDate.localeCompare(b.startDate));
  res.setHeader("Cache-Control","no-store");
  res.json({carId,from,to,busy});
+});
+app.get("/api/pricing/long-rental-rules",(_,res)=>{
+ const rules=db.prepare("SELECT min_days minDays,discount_percent discountPercent FROM rental_discount_rules WHERE active=1 ORDER BY min_days").all();
+ res.json({rules});
 });
 app.get("/api/extras",(_,res)=>{
  const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price FROM extra_services WHERE active=1 ORDER BY name").all();
