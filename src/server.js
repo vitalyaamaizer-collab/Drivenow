@@ -88,7 +88,7 @@ function setSessionCookie(res,token,remember=false,staff=false){
 }
 function auth(req,res,next){
  const staffPortal=req.get("x-topavto-portal")==="staff";
- const token=cookieValue(req,staffPortal?"drivenow_staff_session":"drivenow_customer_session")||cookieValue(req,"drivenow_admin_session")||bearer;
+ const token=cookieValue(req,staffPortal?"drivenow_staff_session":"drivenow_customer_session")||cookieValue(req,"drivenow_admin_session");
  if(!token)return res.status(401).json({error:"Войдите в аккаунт, чтобы продолжить"});
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
