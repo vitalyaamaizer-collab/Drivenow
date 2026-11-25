@@ -1281,8 +1281,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(customerLogout.body.sessionsRevoked, true);
   assert.equal((await call("/api/auth/me", { headers: { Authorization: `Bearer ${newLogin.body.token}` } })).response.status, 401);
 
-  assert.equal((await call("/api/admin/cars/" + longCarId + "/profile", { headers: authHeaders })).response.status, 403, "customers cannot inspect internal vehicle profiles");
-  assert.equal((await call("/api/admin/vehicle-documents/alerts", { headers: authHeaders })).response.status, 403, "customers cannot read fleet document alerts");
+  const customerAccessLogin = await call("/api/auth/login", {
+    method: "POST", body: JSON.stringify({ phone: "+7 999 000-00-00", password: "new-customer-password-456" })
+  });
+  assert.equal(customerAccessLogin.response.status, 200);
+  const customerAccessHeaders = { Authorization: `Bearer ${customerAccessLogin.body.token}` };
+  assert.equal((await call("/api/admin/cars/" + longCarId + "/profile", { headers: customerAccessHeaders })).response.status, 403, "customers cannot inspect internal vehicle profiles");
+  assert.equal((await call("/api/admin/vehicle-documents/alerts", { headers: customerAccessHeaders })).response.status, 403, "customers cannot read fleet document alerts");
   const vehicleProfile = await call("/api/admin/cars/" + longCarId + "/profile", { headers: adminHeaders });
   assert.equal(vehicleProfile.response.status, 200);
   assert.equal(vehicleProfile.body.car.id, longCarId);
