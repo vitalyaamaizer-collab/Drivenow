@@ -323,3 +323,13 @@ if (!englishFleetNamesMigration) {
  );
  CREATE INDEX IF NOT EXISTS idx_promo_redemptions_code ON promo_redemptions(promo_code_id);
  `);
+
+ 
+ // Maintenance windows can reserve a vehicle out of the rental fleet.
+ const maintenanceColumns = db.pragma("table_info(vehicle_maintenance)");
+ if (!maintenanceColumns.some(column => column.name === "end_date")) {
+  db.exec("ALTER TABLE vehicle_maintenance ADD COLUMN end_date TEXT");
+ }
+ if (!maintenanceColumns.some(column => column.name === "blocks_booking")) {
+  db.exec("ALTER TABLE vehicle_maintenance ADD COLUMN blocks_booking INTEGER NOT NULL DEFAULT 0 CHECK(blocks_booking IN (0,1))");
+ }
