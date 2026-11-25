@@ -143,6 +143,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(overview.response.status, 200);
   assert.equal(overview.body.bookings.total, 1);
+  const adminHeaders = { Authorization: `Bearer ${adminLogin.body.token}` };
 
   const promo = await call("/api/admin/promos", {
     method: "POST",
@@ -189,7 +190,6 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const releasedPromo = await call("/api/admin/promos", { headers: adminHeaders });
   assert.equal(releasedPromo.body.promos[0].usedCount, 0);
 
-  const adminHeaders = { Authorization: `Bearer ${adminLogin.body.token}` };
   const temporaryCredential = "ci-only-staff-secret";
   const createStaff = async (name, email, staffRole) => {
     const created = await call("/api/admin/staff", {
