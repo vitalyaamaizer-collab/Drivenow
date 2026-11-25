@@ -321,6 +321,10 @@ if (!englishFleetNamesMigration) {
  if (!userColumns.some(column => column.name === "staff_role")) {
   db.exec("ALTER TABLE users ADD COLUMN staff_role TEXT CHECK(staff_role IS NULL OR staff_role IN ('manager','operator','mechanic','accountant'))");
  }
+ const staffPositionColumns=db.pragma("table_info(users)");
+ if(!staffPositionColumns.some(column=>column.name==="staff_position"))db.exec("ALTER TABLE users ADD COLUMN staff_position TEXT CHECK(staff_position IS NULL OR staff_position IN ('owner','manager'))");
+ // Legacy specialist roles become full-access manager accounts without deleting accounts or history.
+ db.exec("UPDATE users SET staff_position=COALESCE(staff_position,'manager'),staff_role='manager' WHERE staff_role IS NOT NULL");
 
  
  // Promo campaigns and one-time booking redemptions.
