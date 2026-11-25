@@ -262,6 +262,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(overview.response.status, 200);
   assert.equal(overview.body.bookings.total, 1);
   const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
+  const prematureDeposit = await call(`/api/admin/bookings/${booking.body.booking.id}/deposit`, {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ amount: 10000, note: "Залог" })
+  });
+  assert.equal(prematureDeposit.response.status, 409, "deposit must not be recorded before booking approval");
 
   const customerDirectory = await call("/api/admin/customers?segment=pending", { headers: adminHeaders });
   assert.equal(customerDirectory.response.status, 200);
@@ -808,6 +812,39 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(confirmEarnBooking.response.status, 200);
   assert.equal(confirmEarnBooking.body.reviewStatus, "approved");
+
+  const depositCreate = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/deposit`, {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ amount: 15000, note: "Залог при выдаче" })
+  });
+  assert.equal(depositCreate.response.status, 201);
+  assert.equal(depositCreate.body.status, "awaiting");
+  const duplicateDeposit = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/deposit`, {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ amount: 15000 })
+  });
+  assert.equal(duplicateDeposit.response.status, 409, "one deposit record per booking");
+  const invalidDepositTransition = await call(`/api/admin/deposits/${depositCreate.body.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "returned", note: "Вернули" })
+  });
+  assert.equal(invalidDepositTransition.response.status, 409, "deposit cannot be returned before it is received");
+  const markDepositHeld = await call(`/api/admin/deposits/${depositCreate.body.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "held" })
+  });
+  assert.equal(markDepositHeld.response.status, 200);
+  const missingDepositNote = await call(`/api/admin/deposits/${depositCreate.body.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "returned" })
+  });
+  assert.equal(missingDepositNote.response.status, 400, "return or retention requires a note");
+  const returnDeposit = await call(`/api/admin/deposits/${depositCreate.body.id}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "returned", note: "Залог возвращён при возврате авто" })
+  });
+  assert.equal(returnDeposit.response.status, 200);
+  const depositList = await call("/api/admin/deposits", { headers: adminHeaders });
+  assert.equal(depositList.response.status, 200);
+  assert.equal(depositList.body.deposits.find(item => item.id === depositCreate.body.id).status, "returned");
+  const financeSummary = await call("/api/admin/finance-summary?from=" + dateOffset(-2) + "&to=" + dateOffset(60), { headers: adminHeaders });
+  assert.equal(financeSummary.response.status, 200);
+  assert.equal(financeSummary.body.deposits.returned, 15000);
+
 
   const checkoutAfterApproval = await call(`/api/bookings/${earnBooking.body.booking.id}/checkout`, {
     method: "POST", headers: authHeaders, body: JSON.stringify({})
