@@ -143,4 +143,32 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(overview.response.status, 200);
   assert.equal(overview.body.bookings.total, 1);
+
+  const maintenance = await call("/api/admin/maintenance", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+    body: JSON.stringify({
+      carId, type: "Плановое ТО", description: "Замена масла и фильтров",
+      dueDate: dateOffset(20), odometerKm: 45000, cost: 6500
+    })
+  });
+  assert.equal(maintenance.response.status, 201);
+
+  const maintenanceList = await call("/api/admin/maintenance", {
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` }
+  });
+  assert.equal(maintenanceList.response.status, 200);
+  assert.equal(maintenanceList.body.maintenance.length, 1);
+  assert.equal(maintenanceList.body.maintenance[0].status, "planned");
+
+  const completed = await call(`/api/admin/maintenance/${maintenance.body.id}/status`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+    body: JSON.stringify({ status: "completed" })
+  });
+  assert.equal(completed.response.status, 200);
+  const afterCompletion = await call("/api/admin/maintenance", {
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` }
+  });
+  assert.equal(afterCompletion.body.maintenance[0].status, "completed");
 });
