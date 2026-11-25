@@ -158,8 +158,27 @@ app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,st
  const cleanup=()=>{try{fs.rmSync(tempDir,{recursive:true,force:true})}catch{}};
  try{
   await db.backup(databasePath);
+  const uploadFiles=[];
+  const collectUploads=(directory,relative="")=>{
+   for(const entry of fs.readdirSync(directory,{withFileTypes:true})){
+    const fullPath=path.join(directory,entry.name),relativePath=relative?path.posix.join(relative,entry.name):entry.name;
+    const stat=fs.lstatSync(fullPath);
+    if(stat.isSymbolicLink())throw new Error("Резервная копия не поддерживает символические ссылки");
+    if(stat.isDirectory())collectUploads(fullPath,relativePath);
+    else if(stat.isFile())uploadFiles.push({path:relativePath,size:stat.size,sha256:crypto.createHash("sha256").update(fs.readFileSync(fullPath)).digest("hex")});
+    else throw new Error("Обнаружен неподдерживаемый тип файла в каталоге документов");
+   }
+  };
+  collectUploads(privateDir);
+  uploadFiles.sort((a,b)=>a.path.localeCompare(b.path));
+  const manifest={
+   format:"topavto-backup",version:1,createdAt:new Date().toISOString(),
+   database:{file:"database.sqlite",size:fs.statSync(databasePath).size,sha256:crypto.createHash("sha256").update(fs.readFileSync(databasePath)).digest("hex")},
+   uploads:{directory:path.basename(privateDir),files:uploadFiles}
+  };
+  fs.writeFileSync(path.join(tempDir,"manifest.json"),JSON.stringify(manifest,null,2));
   await new Promise((resolve,reject)=>{
-   const tar=spawn("tar",["-czf",archivePath,"-C",tempDir,"database.sqlite","-C",path.dirname(privateDir),path.basename(privateDir)]);
+   const tar=spawn("tar",["-czf",archivePath,"-C",tempDir,"manifest.json","database.sqlite","-C",path.dirname(privateDir),path.basename(privateDir)]);
    let errorText="";
    tar.stderr.on("data",chunk=>{errorText+=chunk.toString()});
    tar.once("error",reject);
