@@ -399,3 +399,38 @@ if (!englishFleetNamesMigration) {
  CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC,id DESC);
  CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs(entity_type,entity_id);
  `);
+
+ 
+ // Configurable customer loyalty programme. Disabled until the operator chooses rates.
+ const loyaltyUserColumns = db.pragma("table_info(users)");
+ if (!loyaltyUserColumns.some(column => column.name === "loyalty_points")) {
+  db.exec("ALTER TABLE users ADD COLUMN loyalty_points INTEGER NOT NULL DEFAULT 0 CHECK(loyalty_points>=0)");
+ }
+ const loyaltyBookingColumns = db.pragma("table_info(bookings)");
+ if (!loyaltyBookingColumns.some(column => column.name === "loyalty_points_used")) {
+  db.exec("ALTER TABLE bookings ADD COLUMN loyalty_points_used INTEGER NOT NULL DEFAULT 0");
+ }
+ if (!loyaltyBookingColumns.some(column => column.name === "loyalty_discount")) {
+  db.exec("ALTER TABLE bookings ADD COLUMN loyalty_discount INTEGER NOT NULL DEFAULT 0");
+ }
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS loyalty_settings (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  earn_percent INTEGER NOT NULL DEFAULT 0 CHECK(earn_percent BETWEEN 0 AND 20),
+  max_redeem_percent INTEGER NOT NULL DEFAULT 0 CHECK(max_redeem_percent BETWEEN 0 AND 50),
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ INSERT OR IGNORE INTO loyalty_settings(id,earn_percent,max_redeem_percent) VALUES(1,0,0);
+ CREATE TABLE IF NOT EXISTS loyalty_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  booking_id INTEGER REFERENCES bookings(id),
+  event_type TEXT NOT NULL CHECK(event_type IN ('earn','redeem','refund')),
+  points INTEGER NOT NULL,
+  balance_after INTEGER NOT NULL,
+  amount_rub INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_loyalty_ledger_user ON loyalty_ledger(user_id,id DESC);
+ CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_ledger_booking_event ON loyalty_ledger(booking_id,event_type) WHERE booking_id IS NOT NULL;
+ `);
