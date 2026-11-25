@@ -90,6 +90,9 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(reportOnlyPolicy.includes("default-src 'self'"), "CSP report-only header must include a same-origin default policy");
   assert.ok(reportOnlyPolicy.includes("script-src 'self'"), "CSP report-only must report inline script usage");
   assert.ok(reportOnlyPolicy.includes("report-uri /api/csp-report"), "CSP violations must be sent to the report collector");
+  assert.ok(reportOnlyPolicy.includes("style-src 'self'"), "CSP must allow stylesheets only from the same origin");
+  assert.ok(reportOnlyPolicy.includes("style-src-attr 'none'"), "CSP must report all inline style attributes as violations");
+  assert.ok(!reportOnlyPolicy.includes("unsafe-inline"), "CSP must no longer allow inline styles");
   assert.equal(healthHeaders.headers.get("content-security-policy"), null, "CSP must remain report-only until violations are reviewed");
 
   const cspReport = await fetch(base + "/api/csp-report", {
@@ -1058,6 +1061,28 @@ test("TopAvto pages load JavaScript from external same-origin files", async () =
   }
 });
 
+
+test("TopAvto customer, admin and operations interfaces contain no inline style attributes", async () => {
+  for (const file of ["index.html", "admin.html", "operations.html"]) {
+    const html = await readFile(new URL(`../public/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(html, /\sstyle\s*=/i, `${file} must not contain inline style attributes`);
+    assert.doesNotMatch(html, /<style\b/i, `${file} must not contain inline style blocks`);
+  }
+  for (const file of ["customer.js", "admin.js", "operations.js"]) {
+    const script = await readFile(new URL(`../public/js/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(script, /\sstyle\s*=/i, `${file} must not generate inline style attributes`);
+    assert.doesNotMatch(script, /\.style\.(?:cssText|display|height|width|opacity|margin|padding|color|background|border)/i, `${file} must use CSS classes instead of inline style mutation`);
+  }
+  const actionDispatcher = await readFile(new URL("../public/js/csp-actions.js", import.meta.url), "utf8");
+  assert.doesNotMatch(actionDispatcher, /\.style\./i, "delegated image fallbacks must use CSS classes");
+  assert.ok(actionDispatcher.includes("image-fallback-opacity"), "opacity fallback class must be applied");
+  assert.ok(actionDispatcher.includes("image-fallback-hidden"), "visibility fallback class must be applied");
+  const server = await readFile(new URL("../src/server.js", import.meta.url), "utf8");
+  assert.ok(server.includes('<link rel="stylesheet" href="/css/contract.css">'), "contract must use an external stylesheet");
+  assert.doesNotMatch(server, /<style\b/i, "server-generated contract must not contain inline styles");
+  const contractCss = await readFile(new URL("../public/css/contract.css", import.meta.url), "utf8");
+  assert.ok(contractCss.includes("@media print"), "contract stylesheet must preserve print layout");
+});
 
 test("TopAvto page styles load from external same-origin stylesheets", async () => {
   const pages = [
