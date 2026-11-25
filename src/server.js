@@ -348,9 +348,11 @@ app.post("/api/auth/login",(req,res)=>{
  const phone=normalizeRuPhone(req.body?.phone);
  if(phone){const p=z.object({phone:z.string().min(10).max(30),password:z.string().min(1).max(100),remember:z.boolean().optional().default(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите номер телефона и пароль"});const row=db.prepare("SELECT * FROM users WHERE phone_e164=?").get(phone);if(!row||row.role!=="customer"||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const token=sign(user,p.data.remember?"30d":"7d");return res.json({token,user});}
  const p=staffLogin.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите рабочий email и пароль"});const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);if(!row||(!row.role||(row.role==="customer"&&!row.staff_role&&row.phone_e164))||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверные учётные данные"});const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const remember=p.data.remember,token=sign(user,remember?"30d":"7d");if(user.role==="admin")res.cookie("drivenow_admin_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/api/admin",maxAge:(remember?30:7)*24*60*60*1000});res.json({token,user});});
-app.post("/api/auth/logout",(req,res)=>{
+app.post("/api/auth/logout",auth,(req,res)=>{
+ db.prepare("UPDATE users SET token_version=token_version+1 WHERE id=?").run(req.user.id);
+ writeAudit(req,"auth.logout","user",req.user.id,{sessionsRevoked:true});
  res.clearCookie("drivenow_admin_session",{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/api/admin"});
- res.json({ok:true});
+ res.json({ok:true,sessionsRevoked:true});
 });
 app.get("/api/auth/me",auth,(req,res)=>res.json({user:req.user}));
 app.post("/api/auth/change-password",auth,(req,res)=>{

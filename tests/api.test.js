@@ -988,4 +988,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(adminPasswordChange.response.status, 403);
 
+  const customerLogout = await call("/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${newLogin.body.token}` } });
+  assert.equal(customerLogout.response.status, 200);
+  assert.equal(customerLogout.body.sessionsRevoked, true);
+  assert.equal((await call("/api/auth/me", { headers: { Authorization: `Bearer ${newLogin.body.token}` } })).response.status, 401);
+
+  const adminLogout = await call("/api/auth/logout", { method: "POST", headers: adminHeaders });
+  assert.equal(adminLogout.response.status, 200);
+  assert.equal((await call("/api/admin/session", { headers: adminHeaders })).response.status, 401);
+
 });
