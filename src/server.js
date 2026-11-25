@@ -1098,7 +1098,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
   conditionNotes:z.string().max(2000).optional().default(""),
   signedBy:z.string().trim().min(2).max(100),
   signatureText:z.string().trim().min(2).max(120),
-  signatureData:z.string().min(100).max(200000).regex(/^data:image\\/png;base64,[A-Za-z0-9+/]+={0,2}$/),
+  signatureData:z.string().min(100).max(200000).regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/),
   damageMarks:z.array(z.object({x:z.number().int().min(0).max(1000),y:z.number().int().min(0).max(1000),kind:z.enum(["scratch","dent","chip","crack"])})).max(30).default([])
  }).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel),damageMarks:damageMarksInput});
  if(!p.success){cleanup();return res.status(400).json({error:"Проверьте данные осмотра"});}
