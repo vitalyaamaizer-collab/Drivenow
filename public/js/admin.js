@@ -220,12 +220,17 @@ async function loadFinance(){
  try{
   if(!$('financeExpenseDate').value)$('financeExpenseDate').value=new Date().toISOString().slice(0,10);
   const range=financeDateRange(),query=new URLSearchParams(range).toString();
-  const [summary,payments,refunds,penalties,expenses,profitability,deposits,bookingData,carData]=await Promise.all([
+  const [summary,payments,refunds,penalties,expenses,profitability,deposits,bookingData,carData,reconciliation]=await Promise.all([
    api('/admin/finance-summary?'+query),api('/admin/payments'),api('/admin/refunds'),api('/admin/penalties'),
    api('/admin/expenses?'+query),api('/admin/fleet-profitability?'+query),api('/admin/deposits'),
-   api('/admin/bookings'),api('/admin/cars')
+   api('/admin/bookings'),api('/admin/cars'),api('/admin/finance-reconciliation?'+query)
   ]);
   const x=summary,dep=x.deposits||{};
+  $('financeReconciliationPeriod').textContent=range.from+' — '+range.to;
+  $('financeReconciliationMetrics').innerHTML=reconciliation.alerts.map(a=>'<div class="metric"><div class="metric-label">'+esc(a.title)+'</div><div class="metric-value">'+a.count+'</div><div class="metric-note">'+money(a.amount)+' · требуется внимания</div></div>').join('');
+  const reconciliationRows=reconciliation.alerts.flatMap(a=>a.items.map(item=>'<tr><td>'+esc(a.title)+'</td><td>#'+esc(item.id)+'</td><td>#'+esc(item.bookingId)+'</td><td>'+money(item.amount)+'</td><td>'+esc(item.issues||item.status||item.reason||item.note||'Проверить операцию')+'</td></tr>'));
+  $('financeReconciliationRows').innerHTML=table(['Проблема','ID записи','Бронь','Сумма','Комментарий'],reconciliationRows.length?reconciliationRows:['<tr><td colspan="5">За выбранный период незакрытых операций не обнаружено</td></tr>']);
+
   $('financeMetrics').innerHTML=[
    ['Платежи',money(x.payments),'Поступления по аренде и услугам'],
    ['Возвраты',money(x.refunds),'Фактически проведённые'],
@@ -290,5 +295,10 @@ $('financeExpenseForm').addEventListener('submit',async e=>{
  try{await api('/admin/expenses',{method:'POST',body:JSON.stringify(payload)});$('financeExpenseForm').reset();$('financeExpenseDate').value=new Date().toISOString().slice(0,10);$('financeExpenseMessage').textContent='Расход добавлен';await loadFinance()}catch(err){$('financeExpenseMessage').textContent=err.message}
 });
 
+$('financeExportBtn')?.addEventListener('click',()=>{
+ const range=financeDateRange(),type=$('financeExportType').value;
+ const query=new URLSearchParams(range).toString();
+ window.location.href='/api/admin/finance-export/'+encodeURIComponent(type)+'?'+query;
+});
 $('financeFrom')?.addEventListener('change',loadFinance);$('financeTo')?.addEventListener('change',loadFinance);
 boot();

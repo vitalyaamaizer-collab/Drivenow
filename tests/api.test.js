@@ -844,6 +844,29 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const financeSummary = await call("/api/admin/finance-summary?from=" + dateOffset(-2) + "&to=" + dateOffset(60), { headers: adminHeaders });
   assert.equal(financeSummary.response.status, 200);
   assert.equal(financeSummary.body.deposits.returned, 15000);
+  const financeReconciliation = await call("/api/admin/finance-reconciliation?from=" + dateOffset(-2) + "&to=" + dateOffset(60), { headers: adminHeaders });
+  assert.equal(financeReconciliation.response.status, 200);
+  assert.equal(financeReconciliation.body.totals.overdueDeposits, 0);
+  assert.ok(Array.isArray(financeReconciliation.body.alerts));
+  const invalidFinancePeriod = await call("/api/admin/finance-reconciliation?from=2026-99-99&to=2026-99-99", { headers: adminHeaders });
+  assert.equal(invalidFinancePeriod.response.status, 400, "reconciliation rejects invalid date ranges");
+  const depositCsvResponse = await fetch(base + "/api/admin/finance-export/deposits?from=" + dateOffset(-2) + "&to=" + dateOffset(60), {
+    headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin }
+  });
+  assert.equal(depositCsvResponse.status, 200);
+  assert.match(depositCsvResponse.headers.get("content-type") || "", /text\/csv/);
+  const depositCsvBytes = Buffer.from(await depositCsvResponse.arrayBuffer());
+  assert.deepEqual([...depositCsvBytes.subarray(0, 3)], [0xef, 0xbb, 0xbf], "CSV export includes UTF-8 BOM for spreadsheet compatibility");
+  const depositCsv = depositCsvBytes.toString("utf8");
+  assert.match(depositCsv, /ID залога/);
+  assert.match(depositCsv, /Залог возвращён при возврате авто/);
+  const summaryCsvResponse = await fetch(base + "/api/admin/finance-export/summary?from=" + dateOffset(-2) + "&to=" + dateOffset(60), {
+    headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin }
+  });
+  assert.equal(summaryCsvResponse.status, 200);
+  assert.match(await summaryCsvResponse.text(), /Операционный результат/);
+  const unauthorizedFinanceExport = await fetch(base + "/api/admin/finance-export/payments?from=" + dateOffset(-2) + "&to=" + dateOffset(60));
+  assert.equal(unauthorizedFinanceExport.status, 401, "finance exports require staff authentication");
 
 
   const checkoutAfterApproval = await call(`/api/bookings/${earnBooking.body.booking.id}/checkout`, {
