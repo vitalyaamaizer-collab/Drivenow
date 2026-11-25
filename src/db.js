@@ -70,7 +70,7 @@ CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,created_at);
 `);
 
-// Phone OTP authentication migration; user IDs and booking relations remain unchanged.
+// Phone/password authentication migration; user IDs and booking relations remain unchanged.
 const phoneUserColumns=new Set(db.prepare("PRAGMA table_info(users)").all().map(c=>c.name));
 if(!phoneUserColumns.has("phone_e164"))db.exec("ALTER TABLE users ADD COLUMN phone_e164 TEXT");
 const normalizeRuPhone=value=>{let d=String(value||"").replace(/\D/g,"");if(d.length===11&&d[0]==="8")d="7"+d.slice(1);if(d.length===10)d="7"+d;return /^7\d{10}$/.test(d)?"+"+d:null;};
