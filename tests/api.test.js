@@ -321,20 +321,6 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(revoked.response.status, 200);
   assert.equal((await call("/api/admin/operations", { headers: operator.headers })).response.status, 403);
 
-  const auditLog = await call("/api/admin/audit?limit=200", { headers: adminHeaders });
-  assert.equal(auditLog.response.status, 200);
-  const auditActions = auditLog.body.events.map(event => event.action);
-  assert.ok(auditActions.includes("staff.create"));
-  assert.ok(auditActions.includes("promo.create"));
-  assert.ok(auditActions.includes("extra.create"));
-  assert.ok(auditActions.includes("tariff.create"));
-  assert.ok(auditActions.includes("expense.create"));
-  assert.ok(auditActions.includes("maintenance.create"));
-  assert.ok(auditActions.includes("booking.create"));
-  assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
-  assert.equal(JSON.stringify(auditLog.body.events).includes("operator@example.test"), false);
-  assert.equal((await call("/api/admin/audit", { headers: operator.headers })).response.status, 403);
-
   const maintenance = await call("/api/admin/maintenance", {
     method: "POST",
     headers: { Authorization: `Bearer ${adminLogin.body.token}` },
@@ -434,4 +420,17 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(carProfit.otherExpenses, 3000);
   assert.equal(carProfit.totalExpenses, 9500);
   assert.equal(carProfit.netProfit, -9500);
+  const auditLog = await call("/api/admin/audit?limit=200", { headers: adminHeaders });
+  assert.equal(auditLog.response.status, 200);
+  const auditActions = auditLog.body.events.map(event => event.action);
+  assert.ok(auditActions.includes("staff.create"));
+  assert.ok(auditActions.includes("promo.create"));
+  assert.ok(auditActions.includes("extra.create"));
+  assert.ok(auditActions.includes("tariff.create"));
+  assert.ok(auditActions.includes("expense.create"));
+  assert.ok(auditActions.includes("maintenance.create"));
+  assert.ok(auditActions.includes("booking.create"));
+  assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
+  assert.equal(JSON.stringify(auditLog.body.events).includes("operator@example.test"), false);
+  assert.equal((await call("/api/admin/audit", { headers: operator.headers })).response.status, 403);
 });
