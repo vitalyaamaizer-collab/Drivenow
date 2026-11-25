@@ -397,6 +397,10 @@ app.post("/api/admin/bookings/:id/penalties",auth,admin,(req,res)=>{
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});const r=db.prepare("INSERT INTO penalties(booking_id,reason,amount) VALUES(?,?,?)").run(id,p.data.reason,p.data.amount);
  notify(b.user_id,"Дополнительный платёж",`По бронированию №${id} добавлено начисление: ${p.data.reason}. Сумма: ${p.data.amount}.`);res.status(201).json({id:Number(r.lastInsertRowid)});
 });
+app.get("/api/admin/payments",auth,admin,(req,res)=>{
+ const rows=db.prepare(`SELECT p.id,p.booking_id bookingId,p.provider,p.amount,p.currency,p.status,p.provider_order_id providerOrderId,p.created_at createdAt,p.paid_at paidAt,b.customer_name customerName,b.customer_phone customerPhone,c.name carName,u.email userEmail FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC LIMIT 500`).all();
+ res.json({payments:rows});
+});
 app.get("/api/admin/penalties",auth,admin,(req,res)=>res.json({penalties:db.prepare(`SELECT p.*,b.user_id userId,b.customer_name customerName,c.name carName FROM penalties p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id ORDER BY p.created_at DESC`).all()}));
 app.patch("/api/admin/penalties/:id/status",auth,admin,(req,res)=>{
  const p=z.object({status:z.enum(["paid","waived","unpaid"])}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Недопустимый статус"});
