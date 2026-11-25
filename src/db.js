@@ -593,3 +593,35 @@ if (!englishFleetNamesMigration) {
  );
  CREATE INDEX IF NOT EXISTS idx_maintenance_alerts_user ON maintenance_alerts(user_id,created_at DESC);
  `);
+
+ 
+ // Vehicle archive metadata and document expiry tracking.
+ const carColumns = db.pragma("table_info(cars)");
+ if (!carColumns.some(column => column.name === "archived_at")) db.exec("ALTER TABLE cars ADD COLUMN archived_at TEXT");
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS vehicle_documents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  car_id INTEGER NOT NULL REFERENCES cars(id),
+  document_type TEXT NOT NULL CHECK(document_type IN ('osago','kasko','sts','pts','diagnostic_card','other')),
+  document_number TEXT NOT NULL DEFAULT '',
+  issuer TEXT NOT NULL DEFAULT '',
+  issued_on TEXT,
+  expires_on TEXT,
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','archived')),
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT
+ );
+ CREATE INDEX IF NOT EXISTS idx_vehicle_documents_car ON vehicle_documents(car_id,status,expires_on);
+ CREATE INDEX IF NOT EXISTS idx_vehicle_documents_expiry ON vehicle_documents(status,expires_on);
+ CREATE TABLE IF NOT EXISTS vehicle_document_alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  vehicle_document_id INTEGER NOT NULL REFERENCES vehicle_documents(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  alert_type TEXT NOT NULL CHECK(alert_type IN ('due_30','due_7','overdue')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(vehicle_document_id,user_id,alert_type)
+ );
+ CREATE INDEX IF NOT EXISTS idx_vehicle_document_alerts_user ON vehicle_document_alerts(user_id,created_at DESC);
+ `);
