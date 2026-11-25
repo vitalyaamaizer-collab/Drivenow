@@ -26,7 +26,9 @@ let output="";
 server.stdout.on("data",x=>output+=x.toString());server.stderr.on("data",x=>output+=x.toString());
 let browser;
 async function drawCustomerSignature(page){
-  const box=await page.locator("#inspectionSignatureCanvas").boundingBox();
+  const canvas=page.locator("#inspectionSignatureCanvas");
+  await canvas.scrollIntoViewIfNeeded();
+  const box=await canvas.boundingBox();
   assert.ok(box,"signature canvas must be visible");
   await page.mouse.move(box.x+box.width*0.15,box.y+box.height*0.65);
   await page.mouse.down();
@@ -133,7 +135,8 @@ try {
   assert.equal(await staff.locator("#damageMarkCount").innerText(),"Отметок: 1");
   await drawCustomerSignature(staff);
   await staff.locator("#inspectionSubmit").click();
-  await staff.locator("#inspectionDialog.open").waitFor({state:"hidden",timeout:10000});
+  try{await staff.locator("#inspectionDialog.open").waitFor({state:"hidden",timeout:10000});}
+  catch(error){throw new Error("Inspection was not saved: "+await staff.locator("#inspectionError").innerText());}
   await staff.locator("#operationRows").locator("p.muted").filter({hasText:"Выдача: 45000 км"}).waitFor({timeout:10000});
   const handoverCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   assert.equal(await handoverCard.locator("img.inspection-photo-thumb").count(),2);
