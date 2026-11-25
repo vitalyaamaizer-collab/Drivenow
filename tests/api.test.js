@@ -461,6 +461,31 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(afterCompletion.body.maintenance[0].status, "completed");
 
+  const dueSoonMaintenance = await call("/api/admin/maintenance", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ carId: cars.body.cars[1].id, type: "Замена фильтров", description: "Плановое обслуживание через несколько дней", dueDate: dateOffset(3), cost: 1200 })
+  });
+  assert.equal(dueSoonMaintenance.response.status, 201);
+  const overdueMaintenance = await call("/api/admin/maintenance", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ carId: cars.body.cars[2].id, type: "Диагностика", description: "Просроченное обслуживание", dueDate: dateOffset(-2), cost: 0 })
+  });
+  assert.equal(overdueMaintenance.response.status, 201);
+  const maintenanceAlerts = await call("/api/admin/maintenance/alerts?withinDays=7", { headers: adminHeaders });
+  assert.equal(maintenanceAlerts.response.status, 200);
+  assert.equal(maintenanceAlerts.body.counts.overdue, 1);
+  assert.equal(maintenanceAlerts.body.counts.dueSoon, 1);
+  assert.ok(maintenanceAlerts.body.alerts.some(a => a.id === dueSoonMaintenance.body.id && a.alertType === "due_soon"));
+  assert.ok(maintenanceAlerts.body.alerts.some(a => a.id === overdueMaintenance.body.id && a.alertType === "overdue"));
+  assert.equal((await call("/api/admin/maintenance/alerts?withinDays=31", { headers: adminHeaders })).response.status, 400);
+  assert.equal((await call("/api/admin/maintenance/alerts", { headers: operator.headers })).response.status, 403);
+  const mechanicNotificationsBefore = await call("/api/notifications", { headers: mechanic.headers });
+  const maintenanceNotificationCount = mechanicNotificationsBefore.body.notifications.filter(n => n.title.includes("техническое обслуживание")).length;
+  assert.equal(maintenanceNotificationCount, 2);
+  await call("/api/admin/maintenance/alerts?withinDays=7", { headers: adminHeaders });
+  const mechanicNotificationsAfter = await call("/api/notifications", { headers: mechanic.headers });
+  assert.equal(mechanicNotificationsAfter.body.notifications.filter(n => n.title.includes("техническое обслуживание")).length, 2);
+
   const overlappingMaintenance = await call("/api/admin/maintenance", {
     method: "POST",
     headers: { Authorization: `Bearer ${adminLogin.body.token}` },

@@ -984,6 +984,31 @@ app.get("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
  const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.end_date endDate,m.blocks_booking blocksBooking,m.odometer_km odometerKm,m.cost,m.status,m.completed_at completedAt,m.created_at createdAt FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id ORDER BY CASE m.status WHEN 'planned' THEN 0 ELSE 1 END,m.due_date ASC,m.created_at DESC`).all().map(x=>({...x,blocksBooking:!!x.blocksBooking}));
  res.json({maintenance:rows});
 });
+app.get("/api/admin/maintenance/alerts",auth,fleetAccess,(req,res)=>{
+ const withinDays=Number(req.query.withinDays??7);
+ if(!Number.isInteger(withinDays)||withinDays<1||withinDays>30)return res.status(400).json({error:"Период напоминаний должен быть от 1 до 30 дней"});
+ const today=new Date().toISOString().slice(0,10),untilDate=new Date(today+"T00:00:00Z");
+ untilDate.setUTCDate(untilDate.getUTCDate()+withinDays);
+ const until=untilDate.toISOString().slice(0,10);
+ const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.end_date endDate,m.odometer_km odometerKm,m.blocks_booking blocksBooking
+  FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id
+  WHERE m.status='planned' AND m.due_date<=? ORDER BY m.due_date ASC,m.id ASC`).all(until);
+ const alerts=rows.map(row=>({...row,blocksBooking:!!row.blocksBooking,daysUntil:diff(today,row.dueDate),alertType:row.dueDate<today?"overdue":"due_soon"}));
+ const recipients=db.prepare("SELECT id FROM users WHERE role='customer' AND staff_role IN ('manager','mechanic') AND is_active=1").all();
+ const insertAlert=db.prepare("INSERT OR IGNORE INTO maintenance_alerts(maintenance_id,user_id,alert_type) VALUES(?,?,?)");
+ const insertNotification=db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)");
+ for(const alert of alerts){
+  for(const recipient of recipients){
+   const inserted=insertAlert.run(alert.id,recipient.id,alert.alertType);
+   if(inserted.changes){
+    const title=alert.alertType==="overdue"?"Просрочено техническое обслуживание":"Скоро техническое обслуживание";
+    const timing=alert.daysUntil<0?"Просрочено на "+Math.abs(alert.daysUntil)+" дн.":"До даты ТО "+alert.daysUntil+" дн.";
+    insertNotification.run(recipient.id,title,alert.carName+": "+alert.type+". "+timing+" Дата: "+alert.dueDate+".");
+   }
+  }
+ }
+ res.json({today,withinDays,alerts,counts:{overdue:alerts.filter(x=>x.alertType==="overdue").length,dueSoon:alerts.filter(x=>x.alertType==="due_soon").length}});
+});
 app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
  const p=z.object({
   carId:z.number().int().positive(),

@@ -515,3 +515,16 @@ if (!englishFleetNamesMigration) {
  CREATE INDEX IF NOT EXISTS idx_booking_cancellation_requests_status ON booking_cancellation_requests(status,created_at DESC);
  CREATE UNIQUE INDEX IF NOT EXISTS idx_booking_cancellation_requests_pending ON booking_cancellation_requests(booking_id) WHERE status='requested';
  `);
+
+ // Deduplicates in-app reminders for upcoming and overdue vehicle maintenance.
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS maintenance_alerts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  maintenance_id INTEGER NOT NULL REFERENCES vehicle_maintenance(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  alert_type TEXT NOT NULL CHECK(alert_type IN ('due_soon','overdue')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(maintenance_id,user_id,alert_type)
+ );
+ CREATE INDEX IF NOT EXISTS idx_maintenance_alerts_user ON maintenance_alerts(user_id,created_at DESC);
+ `);
