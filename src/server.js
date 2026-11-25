@@ -87,6 +87,21 @@ app.get("/api/cars",(req,res)=>{
  if(req.query.search){sql+=" AND name LIKE ?";args.push("%"+String(req.query.search).slice(0,80)+"%");}
  res.json({cars:db.prepare(sql+" ORDER BY price_per_day").all(...args).map(carOut)});
 });
+app.get("/api/cars/:id/availability",(req,res)=>{
+ const carId=Number(req.params.id),from=String(req.query.from||""),to=String(req.query.to||"");
+ const datePattern=/^\\d{4}-\\d{2}-\\d{2}$/;
+ if(!Number.isSafeInteger(carId)||carId<1||!datePattern.test(from)||!datePattern.test(to)||from>=to){
+  return res.status(400).json({error:"Укажите корректный автомобиль и период"});
+ }
+ const span=diff(from,to);
+ if(span<1||span>120)return res.status(400).json({error:"Период календаря должен быть от 1 до 120 дней"});
+ const car=db.prepare("SELECT id FROM cars WHERE id=? AND active=1").get(carId);
+ if(!car)return res.status(404).json({error:"Автомобиль не найден"});
+ const booked=db.prepare("SELECT start_date startDate,end_date endDate FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? ORDER BY start_date")
+  .all(carId,to,from);
+ res.setHeader("Cache-Control","no-store");
+ res.json({carId,from,to,busy:booked});
+});
 app.post("/api/bookings",auth,(req,res)=>{
  const p=booking.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте данные бронирования"});
  const {carId,startDate,endDate,customerName,customerPhone}=p.data,days=diff(startDate,endDate),today=new Date().toISOString().slice(0,10);
