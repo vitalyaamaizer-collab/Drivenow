@@ -1410,6 +1410,17 @@ app.get("/api/admin/finance-reconciliation",auth,financeAccess,(req,res)=>{
 app.get("/api/admin/finance-export/:type",auth,financeAccess,(req,res)=>{
  let period;try{period=financePeriod(req)}catch(e){return res.status(e.status||400).json({error:e.message})}
  const {from,to}=period,type=String(req.params.type||"");
+ if(type==="summary"){
+  const payments=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payments WHERE status IN ('paid','refunded') AND date(COALESCE(paid_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
+  const refunds=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE status='processed' AND date(COALESCE(processed_at,updated_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
+  const paidPenalties=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE status='paid' AND date(COALESCE(updated_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
+  const maintenance=Number(db.prepare("SELECT COALESCE(SUM(cost),0) total FROM vehicle_maintenance WHERE status='completed' AND date(COALESCE(completed_at,due_date)) BETWEEN ? AND ?").get(from,to).total||0);
+  const expenses=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM vehicle_expenses WHERE expense_date BETWEEN ? AND ?").get(from,to).total||0);
+  const deposits=db.prepare("SELECT status,COALESCE(SUM(amount),0) amount,COUNT(*) count FROM booking_deposits GROUP BY status").all();
+  const net=payments-refunds+paidPenalties,totalExpenses=maintenance+expenses;
+  const rows=[["Платежи",payments,"Оплаченные платежи за период"],["Возвраты",refunds,"Фактически проведённые возвраты"],["Оплаченные начисления",paidPenalties,"Штрафы и компенсации"],["Чистые поступления",net,"Платежи минус возвраты плюс начисления"],["Расходы на ТО",maintenance,"Завершённое обслуживание"],["Прочие расходы",expenses,"Зарегистрированные расходы автопарка"],["Всего расходов",totalExpenses,"ТО плюс прочие расходы"],["Операционный результат",net-totalExpenses,"Без учёта налогов и амортизации"],...deposits.map(d=>["Залоги: "+d.status,d.amount,"Количество: "+d.count+"; залог не включён в выручку"])];
+  return sendFinanceCsv(res,type,period,["Показатель","Сумма, RUB","Комментарий"],rows);
+ }
  if(type==="payments"){
   const rows=db.prepare(`SELECT p.id,p.booking_id,p.provider,p.provider_order_id,date(COALESCE(p.paid_at,p.created_at)) operation_date,p.amount,p.currency,p.status,COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0) refunded_amount,MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0)) net_amount,b.customer_name,c.name car_name FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id WHERE date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ? ORDER BY p.id DESC`).all(from,to);
   return sendFinanceCsv(res,type,period,["ID платежа","ID брони","Провайдер","ID заказа провайдера","Дата","Сумма","Валюта","Статус","Проведено возвратов","Чистая сумма","Клиент","Автомобиль"],rows.map(x=>[x.id,x.booking_id,x.provider,x.provider_order_id,x.operation_date,x.amount,x.currency,x.status,x.refunded_amount,x.net_amount,x.customer_name,x.car_name]));
