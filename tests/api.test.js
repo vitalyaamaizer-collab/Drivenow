@@ -1206,7 +1206,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   inspectionForm.append("conditionNotes","Кузов и салон осмотрены");
   inspectionForm.append("signedBy","Тестовый клиент");
   inspectionForm.append("signatureText","Тестовый клиент");
-  inspectionForm.append("signatureData","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB");
+  inspectionForm.append("signatureData","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
   inspectionForm.append("damageMarks",JSON.stringify([{x:420,y:210,kind:"scratch"},{x:620,y:680,kind:"dent"}]));
   const inspectionResponse=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection`,{method:"POST",headers:adminHeaders,body:inspectionForm});
   assert.equal(inspectionResponse.status,201);
@@ -1233,7 +1233,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   returnForm.append("conditionNotes","Возврат, дополнительный осмотр выполнен");
   returnForm.append("signedBy","Тестовый клиент");
   returnForm.append("signatureText","Тестовый клиент");
-  returnForm.append("signatureData","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB");
+  returnForm.append("signatureData","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
   returnForm.append("damageMarks","[]");
   const returnResponse=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection`,{method:"POST",headers:adminHeaders,body:returnForm});
   assert.equal(returnResponse.status,201);
