@@ -66,6 +66,11 @@ try {
   await mobile.locator("#sendBooking").click();
   await mobile.locator("#bookingsPage.active .booking").first().waitFor({timeout:10000});
   assert.match(await mobile.locator("#bookingsPage").innerText(),/Browser Test Client/);
+  const [contractPage]=await Promise.all([mobile.waitForEvent("popup"),mobile.locator('[data-contract]').first().click()]);
+  await contractPage.locator("#printContract").waitFor({timeout:10000});
+  assert.match(await contractPage.locator(".print-hint").innerText(),/Сохранить в Файлы/);
+  assert.ok((await contractPage.locator("link[rel=stylesheet]").getAttribute("href")).includes("contract.css"));
+  await contractPage.close();
 
   const admin=await browser.newPage({viewport:{width:1365,height:900}});
   admin.on("pageerror",e=>errors.push(e.message));
@@ -104,6 +109,11 @@ try {
   const operationCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await operationCard.waitFor({timeout:10000});
   await operationCard.getByRole("button",{name:"Оформить выдачу"}).click();
+  await staff.locator("#inspectionPhoto").setInputFiles([
+    {name:"front.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0X8AAAAASUVORK5CYII=","base64")},
+    {name:"side.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0X8AAAAASUVORK5CYII=","base64")}
+  ]);
+  assert.equal(await staff.locator("#inspectionPhotoPreview img").count(),2);
   await staff.locator("#inspectionKm").fill("45000");
   await staff.locator("#inspectionFuel").fill("85");
   await staff.locator("#inspectionSigner").fill("Тестовый менеджер");
@@ -111,8 +121,14 @@ try {
   await staff.locator("#inspectionSubmit").click();
   await staff.locator("#inspectionDialog.open").waitFor({state:"hidden",timeout:10000});
   await staff.locator("#operationRows").locator("p.muted").filter({hasText:"handover: 45000 км"}).waitFor({timeout:10000});
+  const handoverCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
+  assert.equal(await handoverCard.locator("img.inspection-photo-thumb").count(),2);
+
   const refreshedCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await refreshedCard.getByRole("button",{name:"Оформить возврат"}).click();
+  await staff.locator("#inspectionPhoto").setInputFiles([
+    {name:"return.png",mimeType:"image/png",buffer:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0X8AAAAASUVORK5CYII=","base64")}
+  ]);
   await staff.locator("#inspectionKm").fill("45020");
   await staff.locator("#inspectionFuel").fill("65");
   await staff.locator("#inspectionSigner").fill("Тестовый менеджер");
@@ -122,6 +138,8 @@ try {
   const completedCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await completedCard.getByText("completed").waitFor({timeout:10000});
   await completedCard.locator("p.muted").filter({hasText:"return: 45020 км"}).waitFor({timeout:10000});
+  assert.equal(await completedCard.locator("img.inspection-photo-thumb").count(),3);
+
 
   const accountantCreated=await admin.evaluate(async()=>{
     const r=await fetch("/api/admin/staff",{method:"POST",headers:{"Content-Type":"application/json","X-TopAvto-Portal":"staff"},body:JSON.stringify({name:"Browser Test Accountant",email:"browser-accountant@example.test",password:"TopAvto-Account-Temp-123",staffRole:"accountant"})});
