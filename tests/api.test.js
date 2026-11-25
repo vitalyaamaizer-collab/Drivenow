@@ -125,7 +125,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       headers.Cookie = headers.Authorization.slice(7);
       delete headers.Authorization;
     }
-    const response = await fetch(base + url, { ...options, headers });
+    const requestOptions = { ...options };
+    delete requestOptions.omitOrigin;
+    if (headers.Cookie && !options.omitOrigin) headers.Origin = new URL(base).origin;
+    const response = await fetch(base + url, { ...requestOptions, headers });
     const body = await response.json().catch(() => ({}));
     const setCookie = response.headers.get("set-cookie");
     if (setCookie) body.token = setCookie.split(";")[0]; // test-only cookie handle, not an API token
@@ -150,7 +153,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const cookieValue = sessionCookie.split(";")[0];
   const cookieOnlySession = await call("/api/auth/me", { headers: { Cookie: cookieValue } });
   assert.equal(cookieOnlySession.response.status, 200, "HttpOnly session cookie must authenticate without a bearer token");
-  const blockedCrossSiteMutation = await call("/api/auth/logout", { method: "POST", headers: { Cookie: cookieValue } });
+  const blockedCrossSiteMutation = await call("/api/auth/logout", { method: "POST", headers: { Cookie: cookieValue }, omitOrigin: true });
   assert.equal(blockedCrossSiteMutation.response.status, 403, "cookie-authenticated mutations must reject requests without a same-origin Origin");
   const customerToken = registration.body.token;
   assert.ok(customerToken);
@@ -174,7 +177,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const carId = cars.body.cars[0].id;
   const startDate = dateOffset(10);
   const endDate = dateOffset(13);
-  const authHeaders = { Cookie: customerToken };
+  const authHeaders = { Cookie: customerToken, Origin: new URL(base).origin };
 
   const forgedPdf = new FormData();
   forgedPdf.append("document", new Blob(["this is not a PDF"], { type: "application/pdf" }), "passport.pdf");
