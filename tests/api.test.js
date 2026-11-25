@@ -845,6 +845,19 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
 
   const auditLog = await call("/api/admin/audit?limit=200", { headers: adminHeaders });
   assert.equal(auditLog.response.status, 200);
+  assert.ok(auditLog.body.total >= auditLog.body.events.length);
+  const filteredAudit = await call("/api/admin/audit?actorRole=admin&action=staff.create", { headers: adminHeaders });
+  assert.equal(filteredAudit.response.status, 200);
+  assert.ok(filteredAudit.body.events.length > 0);
+  assert.ok(filteredAudit.body.events.every(event => event.actorRole === "admin" && event.action === "staff.create"));
+  assert.equal((await call("/api/admin/audit?from=not-a-date", { headers: adminHeaders })).response.status, 400);
+  const auditCsvResponse = await fetch(base + "/api/admin/audit/export?actorRole=admin", { headers: adminHeaders });
+  assert.equal(auditCsvResponse.status, 200);
+  assert.ok((auditCsvResponse.headers.get("content-type") || "").includes("text/csv"));
+  const auditCsv = await auditCsvResponse.text();
+  assert.ok(auditCsv.startsWith("\uFEFF"));
+  assert.ok(auditCsv.includes("staff.create"));
+  assert.equal((await fetch(base + "/api/admin/audit/export", { headers: authHeaders })).status, 403);
   const auditActions = auditLog.body.events.map(event => event.action);
   assert.ok(auditActions.includes("staff.create"));
   assert.ok(auditActions.includes("promo.create"));
