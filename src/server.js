@@ -1199,6 +1199,54 @@ app.post("/api/admin/bookings/:id/penalties",auth,financeAccess,(req,res)=>{
  notify(b.user_id,"Дополнительный платёж",`По бронированию №${id} добавлено начисление: ${p.data.reason}. Сумма: ${p.data.amount}.`);
  notifyAdmin("TopAvto: по бронированию №"+id+" добавлено дополнительное начисление "+p.data.amount+" ₽.");const penaltyId=Number(r.lastInsertRowid);writeAudit(req,"penalty.create","penalty",penaltyId,{bookingId:id,amount:p.data.amount});res.status(201).json({id:penaltyId});
 });
+app.get("/api/admin/finance-summary",auth,financeAccess,(req,res)=>{
+ const from=String(req.query.from||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
+ const to=String(req.query.to||new Date().toISOString().slice(0,10));
+ if(!isDateOnly(from)||!isDateOnly(to)||from>to)return res.status(400).json({error:"Укажите корректный период"});
+ const payments=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payments WHERE status IN ('paid','refunded') AND date(COALESCE(paid_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
+ const refunds=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE status='processed' AND date(COALESCE(processed_at,updated_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
+ const paidPenalties=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE status='paid' AND date(COALESCE(updated_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
+ const unpaidPenalties=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE status='unpaid'").get().total||0);
+ const maintenance=Number(db.prepare("SELECT COALESCE(SUM(cost),0) total FROM vehicle_maintenance WHERE status='completed' AND date(COALESCE(completed_at,due_date)) BETWEEN ? AND ?").get(from,to).total||0);
+ const expenses=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM vehicle_expenses WHERE expense_date BETWEEN ? AND ?").get(from,to).total||0);
+ const deposits=db.prepare("SELECT COALESCE(SUM(CASE WHEN status='awaiting' THEN amount ELSE 0 END),0) awaiting,COALESCE(SUM(CASE WHEN status='held' THEN amount ELSE 0 END),0) held,COALESCE(SUM(CASE WHEN status='returned' THEN amount ELSE 0 END),0) returned,COALESCE(SUM(CASE WHEN status='retained' THEN amount ELSE 0 END),0) retained FROM booking_deposits").get();
+ const netRevenue=payments-refunds+paidPenalties,totalExpenses=maintenance+expenses;
+ res.json({from,to,payments,refunds,paidPenalties,unpaidPenalties,maintenanceExpenses:maintenance,otherExpenses:expenses,totalExpenses,netRevenue,operatingResult:netRevenue-totalExpenses,deposits});
+});
+app.get("/api/admin/deposits",auth,financeAccess,(req,res)=>{
+ const deposits=db.prepare(`SELECT d.id,d.booking_id bookingId,d.user_id userId,d.amount,d.status,d.note,d.created_at createdAt,d.received_at receivedAt,d.resolved_at resolvedAt,b.customer_name customerName,b.customer_phone customerPhone,c.name carName,b.start_date startDate,b.end_date endDate FROM booking_deposits d JOIN bookings b ON b.id=d.booking_id JOIN cars c ON c.id=b.car_id ORDER BY d.created_at DESC,d.id DESC LIMIT 500`).all();
+ res.json({deposits});
+});
+app.post("/api/admin/bookings/:id/deposit",auth,financeAccess,(req,res)=>{
+ const p=z.object({amount:z.number().int().positive().max(10000000),note:z.string().trim().max(300).optional().default("")}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите корректную сумму залога"});
+ const bookingId=Number(req.params.id),booking=db.prepare("SELECT id,user_id userId,status,review_status reviewStatus FROM bookings WHERE id=?").get(bookingId);
+ if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
+ if(booking.status!=="confirmed"||booking.reviewStatus!=="approved")return res.status(409).json({error:"Залог можно учитывать только после подтверждения бронирования"});
+ try{
+  const result=db.prepare("INSERT INTO booking_deposits(booking_id,user_id,amount,note,created_by) VALUES(?,?,?,?,?)").run(bookingId,booking.userId,p.data.amount,p.data.note,req.user.id);
+  const depositId=Number(result.lastInsertRowid);
+  notify(booking.userId,"Залог по бронированию",`По бронированию №${bookingId} зафиксирован залог ${p.data.amount.toLocaleString("ru-RU")} ₽. Ожидается внесение.`);
+  writeAudit(req,"deposit.create","booking_deposit",depositId,{bookingId,amount:p.data.amount});
+  res.status(201).json({id:depositId,status:"awaiting"});
+ }catch(error){if(String(error.message||"").includes("UNIQUE"))return res.status(409).json({error:"Для этого бронирования залог уже создан"});throw error;}
+});
+app.patch("/api/admin/deposits/:id/status",auth,financeAccess,(req,res)=>{
+ const p=z.object({status:z.enum(["held","returned","retained"]),note:z.string().trim().min(3).max(300).optional()}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Проверьте новый статус и комментарий"});
+ const id=Number(req.params.id),deposit=db.prepare("SELECT * FROM booking_deposits WHERE id=?").get(id);
+ if(!deposit)return res.status(404).json({error:"Залог не найден"});
+ const allowed=deposit.status==="awaiting"&&p.data.status==="held"||deposit.status==="held"&&["returned","retained"].includes(p.data.status);
+ if(!allowed)return res.status(409).json({error:"Недопустимый переход статуса залога"});
+ if(["returned","retained"].includes(p.data.status)&&!p.data.note)return res.status(400).json({error:"Укажите комментарий о возврате или удержании залога"});
+ db.prepare("UPDATE booking_deposits SET status=?,note=CASE WHEN ?<>'' THEN ? ELSE note END,received_at=CASE WHEN ?='held' THEN CURRENT_TIMESTAMP ELSE received_at END,resolved_at=CASE WHEN ? IN ('returned','retained') THEN CURRENT_TIMESTAMP ELSE resolved_at END,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+  .run(p.data.status,p.data.note||"",p.data.note||"",p.data.status,p.data.status,id);
+ const booking=db.prepare("SELECT user_id userId,booking_id bookingId FROM booking_deposits WHERE id=?").get(id);
+ const messages={held:"Залог по бронированию №"+booking.bookingId+" отмечен как полученный.",returned:"Залог по бронированию №"+booking.bookingId+" возвращён клиенту.",retained:"Залог по бронированию №"+booking.bookingId+" удержан. Подробности доступны у администратора."};
+ notify(booking.userId,"Изменение статуса залога",messages[p.data.status]);
+ writeAudit(req,"deposit.status.update","booking_deposit",id,{status:p.data.status});
+ res.json({ok:true,status:p.data.status});
+});
 app.get("/api/admin/payments",auth,financeAccess,(req,res)=>{
  const rows=db.prepare(`SELECT p.id,p.booking_id bookingId,p.provider,p.amount,p.currency,p.status,p.provider_order_id providerOrderId,p.created_at createdAt,p.paid_at paidAt,b.customer_name customerName,b.customer_phone customerPhone,c.name carName,u.email userEmail,
   COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0) refundedAmount,
