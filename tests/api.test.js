@@ -485,6 +485,14 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   await call("/api/admin/maintenance/alerts?withinDays=7", { headers: adminHeaders });
   const mechanicNotificationsAfter = await call("/api/notifications", { headers: mechanic.headers });
   assert.equal(mechanicNotificationsAfter.body.notifications.filter(n => n.title.includes("техническое обслуживание")).length, 2);
+  const unreadMaintenanceNotification = mechanicNotificationsAfter.body.notifications.find(n => !n.readAt && n.title.includes("техническое обслуживание"));
+  assert.ok(unreadMaintenanceNotification);
+  const markNotificationRead = await call(`/api/notifications/${unreadMaintenanceNotification.id}/read`, {
+    method: "PATCH", headers: mechanic.headers, body: JSON.stringify({})
+  });
+  assert.equal(markNotificationRead.response.status, 200);
+  const notificationsAfterRead = await call("/api/notifications", { headers: mechanic.headers });
+  assert.ok(notificationsAfterRead.body.notifications.find(n => n.id === unreadMaintenanceNotification.id).readAt);
 
   const overlappingMaintenance = await call("/api/admin/maintenance", {
     method: "POST",
