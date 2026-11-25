@@ -48,7 +48,7 @@ img,video,canvas,svg{max-width:100%}
 <div class="overlay" id="modal"><div class="sheet"><div class="sheettop"><h2 id="modalTitle">Бронирование</h2><button class="x" id="closeModal">×</button></div><div id="modalBody"></div></div></div>
 <div class="toast" id="toast"></div>
 <script>
-const API="/api"; let token=localStorage.getItem("drivenow_token")||"";let user=null,cars=[],activeClass="",selectedCar=null,authMode="login",availabilityRanges=[];
+const API="/api"; let token=localStorage.getItem("drivenow_token")||"";let user=null,cars=[],activeClass="",selectedCar=null,authMode="login",availabilityRanges=[],availabilityLoaded=false;
 const $=s=>document.querySelector(s), money=n=>new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:0}).format(Number(n||0));
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(path,options={}){const headers={"Content-Type":"application/json",...(options.headers||{})};if(token)headers.Authorization="Bearer "+token;let response;try{response=await fetch(API+path,{...options,headers})}catch{throw new Error("Не удалось связаться с сервером. Проверьте подключение.");}const data=await response.json().catch(()=>({}));if(!response.ok){if(response.status===401&&token){logout(false)}throw new Error(data.error||"Ошибка запроса");}return data}
@@ -120,19 +120,19 @@ async function loadAvailability(carId){
  try{
   const from=today(),to=plusDays(from,90),q=new URLSearchParams({from,to});
   const data=await api(`/cars/${carId}/availability?${q}`);
-  availabilityRanges=data.busy||[];
+  availabilityRanges=data.busy||[];availabilityLoaded=true;
   box.textContent=availabilityRanges.length
    ?"Занятые периоды на ближайшие 90 дней: "+availabilityRanges.map(x=>dateFmt(x.startDate)+" — "+dateFmt(x.endDate)).join("; ")+"."
    :"На ближайшие 90 дней подтверждённых броней нет — автомобиль свободен.";
   updateTotal();
- }catch(error){availabilityRanges=[];box.textContent="Не удалось загрузить календарь. Доступность будет дополнительно проверена при отправке заявки.";updateTotal()}
+ }catch(error){availabilityRanges=[];availabilityLoaded=true;box.textContent="Не удалось загрузить календарь. Доступность будет дополнительно проверена при отправке заявки.";updateTotal()}
 }
 function updateTotal(){
  const start=$("#startDate").value,end=$("#endDate").value,n=daysBetween(start,end);
  const conflict=n>0&&availabilityRanges.some(x=>x.startDate<end&&x.endDate>start);
  $("#totalLabel").textContent=n>0?(conflict?"Выбранный период занят":`${n} суток аренды`):"Выберите корректные даты";
  $("#totalPrice").textContent=money(Math.max(0,n)*selectedCar.pricePerDay);
- $("#sendBooking").disabled=n<1||conflict;
+ $("#sendBooking").disabled=n<1||conflict||!availabilityLoaded;
 }
 async function sendBooking(){const body={carId:selectedCar.id,startDate:$("#startDate").value,endDate:$("#endDate").value,customerName:$("#customerName").value.trim(),customerPhone:$("#customerPhone").value.trim()};try{const d=await api("/bookings",{method:"POST",body:JSON.stringify(body)});closeModal();toast("Бронирование сохранено на сервере");showPage("bookingsPage")}catch(e){toast(e.message)}}
 async function loadBookings(){
