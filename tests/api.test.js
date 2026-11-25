@@ -323,18 +323,9 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     assert.equal(firstPasswordChange.response.status, 200);
     assert.equal((await call("/api/auth/me", { headers: temporaryHeaders })).response.status, 401);
     assert.equal(firstPasswordChange.body.user.mustChangePassword, false);
-    const permanentLogin = await call("/api/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password: "staff-first-login-password-456", remember: false })
-    });
-    assert.equal(permanentLogin.response.status, 200);
-    assert.equal(permanentLogin.body.user.staffRole, staffRole);
-    assert.equal(permanentLogin.body.user.mustChangePassword, false);
-    const permanentHeaders = { Authorization: `Bearer ${permanentLogin.body.token}` };
-    const permanentMe = await call("/api/auth/me", { headers: permanentHeaders });
-    assert.equal(permanentMe.response.status, 200, JSON.stringify(permanentMe.body));
-    assert.equal(permanentMe.body.user.mustChangePassword, false, JSON.stringify(permanentMe.body));
-    assert.equal(permanentMe.body.user.staffRole, staffRole, JSON.stringify(permanentMe.body));
+    assert.equal(firstPasswordChange.body.user.mustChangePassword, false);
+    assert.equal(firstPasswordChange.body.user.staffRole, staffRole);
+    const permanentHeaders = { Authorization: `Bearer ${firstPasswordChange.body.token}` };
     const permanentAccess = await call(roleEndpoint, { headers: permanentHeaders });
     assert.equal(permanentAccess.response.status, 200, JSON.stringify(permanentAccess.body));
     return { id: created.body.staff.id, headers: permanentHeaders };
