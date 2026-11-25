@@ -465,13 +465,13 @@ const carSchema=z.object({
 });
 app.get("/api/admin/overview",auth,admin,(req,res)=>{
  const totals=db.prepare(`SELECT COUNT(*) total, SUM(status='confirmed') active, SUM(status='completed') completed, SUM(status='cancelled') cancelled, COALESCE(SUM(CASE WHEN status IN ('confirmed','completed') THEN total_price ELSE 0 END),0) bookedRevenue FROM bookings`).get();
- const paid=db.prepare("SELECT COALESCE(SUM(amount),0) paidRevenue FROM payments WHERE status='paid'").get();
+ const paid=db.prepare("SELECT COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))),0) paidRevenue FROM payments p WHERE p.status IN ('paid','refunded')").get();
  const customers=db.prepare("SELECT COUNT(*) count FROM users WHERE role='customer'").get().count;
  const cars=db.prepare("SELECT COUNT(*) total,SUM(active=1) active FROM cars").get();
  const occupied=db.prepare(`SELECT COALESCE(SUM(MAX(0,julianday(MIN(end_date,date('now','+1 day')))-julianday(MAX(start_date,date('now','-29 days'))))),0) bookedDays FROM bookings WHERE status IN ('confirmed','completed') AND start_date<date('now','+1 day') AND end_date>date('now','-29 days')`).get().bookedDays;
  const fleetSize=Number(cars.active||0),utilization=fleetSize?Math.min(100,Math.round(occupied/(fleetSize*30)*100)):0;
  const recent=db.prepare("SELECT b.id,b.start_date startDate,b.end_date endDate,b.total_price totalPrice,b.status,b.customer_name customerName,c.name carName FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 6").all();
- const monthly=db.prepare(`SELECT strftime('%Y-%m',paid_at) month,COUNT(*) bookings,COALESCE(SUM(amount),0) revenue FROM payments WHERE status='paid' AND paid_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',paid_at) ORDER BY month`).all();
+ const monthly=db.prepare(`SELECT strftime('%Y-%m',p.paid_at) month,COUNT(*) bookings,COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))),0) revenue FROM payments p WHERE p.status IN ('paid','refunded') AND p.paid_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',p.paid_at) ORDER BY month`).all();
  res.json({bookings:{...totals,...paid},customers,cars,utilization,recent,monthly});
 });
 app.get("/api/admin/cars",auth,fleetReadAccess,(_,res)=>res.json({cars:db.prepare("SELECT * FROM cars ORDER BY id DESC").all().map(c=>({...carOut(c),active:!!c.active}))}));
@@ -771,8 +771,60 @@ app.post("/api/admin/bookings/:id/penalties",auth,financeAccess,(req,res)=>{
  notifyAdmin("TopAvto: по бронированию №"+id+" добавлено дополнительное начисление "+p.data.amount+" ₽.");const penaltyId=Number(r.lastInsertRowid);writeAudit(req,"penalty.create","penalty",penaltyId,{bookingId:id,amount:p.data.amount});res.status(201).json({id:penaltyId});
 });
 app.get("/api/admin/payments",auth,financeAccess,(req,res)=>{
- const rows=db.prepare(`SELECT p.id,p.booking_id bookingId,p.provider,p.amount,p.currency,p.status,p.provider_order_id providerOrderId,p.created_at createdAt,p.paid_at paidAt,b.customer_name customerName,b.customer_phone customerPhone,c.name carName,u.email userEmail FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC LIMIT 500`).all();
+ const rows=db.prepare(`SELECT p.id,p.booking_id bookingId,p.provider,p.amount,p.currency,p.status,p.provider_order_id providerOrderId,p.created_at createdAt,p.paid_at paidAt,b.customer_name customerName,b.customer_phone customerPhone,c.name carName,u.email userEmail,
+  COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0) refundedAmount,
+  MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status IN ('requested','approved','processed')),0)) refundableAmount
+ FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC LIMIT 500`).all();
  res.json({payments:rows});
+});
+app.get("/api/admin/refunds",auth,financeAccess,(req,res)=>{
+ const refunds=db.prepare(`SELECT r.id,r.payment_id paymentId,r.amount,r.reason,r.status,r.provider_refund_id providerRefundId,r.created_at createdAt,r.updated_at updatedAt,r.processed_at processedAt,
+  p.booking_id bookingId,p.provider,p.status paymentStatus,p.amount paymentAmount,b.customer_name customerName,c.name carName,
+  requester.name requestedBy,reviewer.name reviewedBy
+ FROM payment_refunds r JOIN payments p ON p.id=r.payment_id JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id
+ LEFT JOIN users requester ON requester.id=r.requested_by LEFT JOIN users reviewer ON reviewer.id=r.reviewed_by
+ ORDER BY r.created_at DESC,r.id DESC LIMIT 500`).all();
+ res.json({refunds});
+});
+app.post("/api/admin/payments/:id/refunds",auth,financeAccess,(req,res)=>{
+ const p=z.object({amount:z.number().int().positive().max(10000000),reason:z.string().trim().min(3).max(500)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите корректную сумму и причину возврата"});
+ const paymentId=Number(req.params.id),payment=db.prepare("SELECT id,booking_id bookingId,amount,status FROM payments WHERE id=?").get(paymentId);
+ if(!payment)return res.status(404).json({error:"Платёж не найден"});
+ if(payment.status!=="paid")return res.status(409).json({error:"Запрос возврата доступен только для оплаченного платежа"});
+ const reserved=Number(db.prepare("SELECT COALESCE(SUM(amount),0) amount FROM payment_refunds WHERE payment_id=? AND status IN ('requested','approved','processed')").get(paymentId).amount||0);
+ if(p.data.amount>payment.amount-reserved)return res.status(409).json({error:"Сумма возврата превышает доступный остаток"});
+ const result=db.prepare("INSERT INTO payment_refunds(payment_id,amount,reason,status,requested_by) VALUES(?,?,?,'requested',?)").run(paymentId,p.data.amount,p.data.reason,req.user.id);
+ const refundId=Number(result.lastInsertRowid);
+ writeAudit(req,"payment.refund.request","payment_refund",refundId,{paymentId,bookingId:payment.bookingId,amount:p.data.amount});
+ notifyAdmin("TopAvto: создан запрос возврата №"+refundId+" по платежу №"+paymentId+" на сумму "+p.data.amount+" ₽. Возврат не выполнен автоматически.");
+ res.status(201).json({id:refundId,status:"requested"});
+});
+app.patch("/api/admin/refunds/:id/status",auth,financeAccess,(req,res)=>{
+ const p=z.object({status:z.enum(["approved","rejected","processed"]),providerRefundId:z.string().trim().min(1).max(120).optional()}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Проверьте статус и идентификатор возврата"});
+ const id=Number(req.params.id),refund=db.prepare("SELECT * FROM payment_refunds WHERE id=?").get(id);
+ if(!refund)return res.status(404).json({error:"Запрос возврата не найден"});
+ if(refund.status==="processed"||refund.status==="rejected")return res.status(409).json({error:"Запрос уже завершён"});
+ if(p.data.status==="approved"&&refund.status!=="requested")return res.status(409).json({error:"Согласовать можно только новый запрос"});
+ if(p.data.status==="processed"&&refund.status!=="approved")return res.status(409).json({error:"Сначала согласуйте запрос"});
+ if(p.data.status==="processed"&&!p.data.providerRefundId)return res.status(400).json({error:"Для фиксации возврата укажите ID операции у платёжного провайдера"});
+ try{
+  db.transaction(()=>{
+   db.prepare("UPDATE payment_refunds SET status=?,reviewed_by=?,provider_refund_id=?,updated_at=CURRENT_TIMESTAMP,processed_at=CASE WHEN ?='processed' THEN CURRENT_TIMESTAMP ELSE processed_at END WHERE id=?")
+    .run(p.data.status,req.user.id,p.data.status==="processed"?p.data.providerRefundId:null,p.data.status,id);
+   if(p.data.status==="processed"){
+    const totals=db.prepare("SELECT COALESCE(SUM(amount),0) refunded FROM payment_refunds WHERE payment_id=? AND status='processed'").get(refund.payment_id);
+    const payment=db.prepare("SELECT amount FROM payments WHERE id=?").get(refund.payment_id);
+    if(totals.refunded>=payment.amount)db.prepare("UPDATE payments SET status='refunded' WHERE id=? AND status='paid'").run(refund.payment_id);
+   }
+  })();
+ }catch(error){
+  if(String(error.message||"").includes("UNIQUE"))return res.status(409).json({error:"Этот ID возврата уже использован"});
+  throw error;
+ }
+ writeAudit(req,"payment.refund.status","payment_refund",id,{status:p.data.status,providerRefundId:p.data.status==="processed"?p.data.providerRefundId:null});
+ res.json({ok:true,status:p.data.status});
 });
 app.get("/api/admin/penalties",auth,financeAccess,(req,res)=>res.json({penalties:db.prepare(`SELECT p.*,b.user_id userId,b.customer_name customerName,c.name carName FROM penalties p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id ORDER BY p.created_at DESC`).all()}));
 app.patch("/api/admin/penalties/:id/status",auth,financeAccess,(req,res)=>{
@@ -807,7 +859,7 @@ app.get("/api/admin/fleet-profitability",auth,financeAccess,(req,res)=>{
  if(!isDateOnly(from)||!isDateOnly(to)||from>to)return res.status(400).json({error:"Укажите корректный период"});
  const rows=db.prepare(`
   SELECT c.id carId,c.name carName,
-   COALESCE((SELECT SUM(p.amount) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.car_id=c.id AND p.status='paid' AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
+   COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.car_id=c.id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
    COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
    COALESCE((SELECT SUM(e.amount) FROM vehicle_expenses e WHERE e.car_id=c.id AND e.expense_date BETWEEN ? AND ?),0) otherExpenses
   FROM cars c WHERE c.active=1 ORDER BY c.name
