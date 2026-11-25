@@ -378,12 +378,59 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal((await call("/api/admin/maintenance", { headers: manager.headers })).response.status, 200);
   assert.equal((await call("/api/admin/payments", { headers: manager.headers })).response.status, 200);
 
+  const staffBeforeStatusChange = await call("/api/admin/staff", { headers: adminHeaders });
+  assert.equal(staffBeforeStatusChange.response.status, 200);
+  assert.equal(staffBeforeStatusChange.body.staff.find(item => item.id === manager.id).isActive, true);
+  const disabledStaff = await call("/api/admin/staff/" + manager.id + "/status", {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ active: false })
+  });
+  assert.equal(disabledStaff.response.status, 200);
+  assert.equal((await call("/api/auth/me", { headers: manager.headers })).response.status, 403);
+  const disabledLogin = await call("/api/auth/login", {
+    method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
+  });
+  assert.equal(disabledLogin.response.status, 401);
+  const staffWhileDisabled = await call("/api/admin/staff", { headers: adminHeaders });
+  assert.equal(staffWhileDisabled.body.staff.find(item => item.id === manager.id).isActive, false);
+  const enabledStaff = await call("/api/admin/staff/" + manager.id + "/status", {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ active: true })
+  });
+  assert.equal(enabledStaff.response.status, 200);
+  assert.equal((await call("/api/auth/me", { headers: manager.headers })).response.status, 401);
+  const managerRelogin = await call("/api/auth/login", {
+    method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
+  });
+  assert.equal(managerRelogin.response.status, 200);
+  assert.equal(managerRelogin.body.user.staffRole, "manager");
+  const managerReloginHeaders = { Authorization: `Bearer ${managerRelogin.body.token}` };
+  const roleChange = await call("/api/admin/staff/" + manager.id + "/role", {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ staffRole: "accountant" })
+  });
+  assert.equal(roleChange.response.status, 200);
+  assert.equal(roleChange.body.sessionsRevoked, true);
+  assert.equal((await call("/api/auth/me", { headers: managerReloginHeaders })).response.status, 401);
+  const accountantRelogin = await call("/api/auth/login", {
+    method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
+  });
+  assert.equal(accountantRelogin.response.status, 200);
+  assert.equal(accountantRelogin.body.user.staffRole, "accountant");
+  assert.equal((await call("/api/admin/staff/" + manager.id + "/status", {
+    method: "PATCH", headers: operator.headers, body: JSON.stringify({ active: false })
+  })).response.status, 403);
+
   const revoked = await call("/api/admin/staff/" + operator.id + "/role", {
     method: "PATCH",
     headers: adminHeaders,
     body: JSON.stringify({ staffRole: null })
   });
   assert.equal(revoked.response.status, 200);
+  assert.equal(revoked.body.sessionsRevoked, true);
+  assert.equal((await call("/api/auth/me", { headers: operator.headers })).response.status, 401);
+  const demotedOperatorLogin = await call("/api/auth/login", {
+    method: "POST", body: JSON.stringify({ email: "operator@example.test", password: "operator-new-password-456", remember: false })
+  });
+  assert.equal(demotedOperatorLogin.response.status, 200);
+  operator.headers = { Authorization: `Bearer ${demotedOperatorLogin.body.token}` };
   assert.equal((await call("/api/admin/operations", { headers: operator.headers })).response.status, 403);
 
   const maintenance = await call("/api/admin/maintenance", {
