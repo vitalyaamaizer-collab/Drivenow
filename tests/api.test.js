@@ -424,9 +424,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
 
   const longCarId = cars.body.cars[3].id;
   const longCar = (await call("/api/admin/cars", { headers: adminHeaders })).body.cars.find(car => car.id === longCarId);
+  const weeklyRate = Math.max(1, longCar.pricePerDay - 100), fortnightRate = Math.max(1, longCar.pricePerDay - 200);
   const configuredRates = await call(`/api/admin/cars/${longCarId}`, {
     method: "PUT", headers: adminHeaders,
-    body: JSON.stringify({name:longCar.name,year:longCar.year,class:longCar.class,pricePerDay:longCar.pricePerDay,price7To13:2500,price14Plus:2200,transmission:longCar.transmission,fuel:longCar.fuel,seats:longCar.seats,imageUrl:longCar.imageUrl,active:longCar.active})
+    body: JSON.stringify({name:longCar.name,year:longCar.year,class:longCar.class,pricePerDay:longCar.pricePerDay,price7To13:weeklyRate,price14Plus:fortnightRate,transmission:longCar.transmission,fuel:longCar.fuel,seats:longCar.seats,imageUrl:longCar.imageUrl,active:longCar.active})
   });
   assert.equal(configuredRates.response.status, 200);
   const publicRules = await call("/api/pricing/long-rental-rules");
@@ -435,16 +436,16 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const weekStart = dateOffset(45), weekEnd = dateOffset(52);
   const weekBooking = await call("/api/bookings", {method:"POST",headers:authHeaders,body:JSON.stringify({carId:longCarId,startDate:weekStart,endDate:weekEnd,customerName:"Тестовый клиент",customerPhone:"+79990000000"})});
   assert.equal(weekBooking.response.status,201);
-  assert.equal(weekBooking.body.booking.pricePerDay,2500);
-  assert.equal(weekBooking.body.booking.longRentalDiscount,7*(longCar.pricePerDay-2500));
-  assert.equal(weekBooking.body.booking.totalPrice,7*2500);
+  assert.equal(weekBooking.body.booking.pricePerDay,weeklyRate);
+  assert.equal(weekBooking.body.booking.longRentalDiscount,7*(longCar.pricePerDay-weeklyRate));
+  assert.equal(weekBooking.body.booking.totalPrice,7*weeklyRate);
 
   const longStart = dateOffset(60), longEnd = dateOffset(74);
   const longBooking = await call("/api/bookings", {method:"POST",headers:authHeaders,body:JSON.stringify({carId:longCarId,startDate:longStart,endDate:longEnd,customerName:"Тестовый клиент",customerPhone:"+79990000000"})});
   assert.equal(longBooking.response.status,201);
-  assert.equal(longBooking.body.booking.pricePerDay,2200);
-  assert.equal(longBooking.body.booking.longRentalDiscount,14*(longCar.pricePerDay-2200));
-  assert.equal(longBooking.body.booking.totalPrice,14*2200);
+  assert.equal(longBooking.body.booking.pricePerDay,fortnightRate);
+  assert.equal(longBooking.body.booking.longRentalDiscount,14*(longCar.pricePerDay-fortnightRate));
+  assert.equal(longBooking.body.booking.totalPrice,14*fortnightRate);
 
   const holdCarId = cars.body.cars[4].id;
   const holdStart = dateOffset(100), holdEnd = dateOffset(103);
