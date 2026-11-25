@@ -137,6 +137,15 @@ CREATE TABLE IF NOT EXISTS vehicle_events (
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  UNIQUE(booking_id,event_type)
 );
+CREATE TABLE IF NOT EXISTS vehicle_event_photos (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ vehicle_event_id INTEGER NOT NULL REFERENCES vehicle_events(id) ON DELETE CASCADE,
+ original_name TEXT NOT NULL,
+ stored_name TEXT NOT NULL UNIQUE,
+ mime_type TEXT NOT NULL CHECK(mime_type IN ('image/jpeg','image/png')),
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_vehicle_event_photos_event ON vehicle_event_photos(vehicle_event_id);
 CREATE TABLE IF NOT EXISTS penalties (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  booking_id INTEGER NOT NULL REFERENCES bookings(id),
