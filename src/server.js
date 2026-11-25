@@ -382,7 +382,7 @@ const awardLoyaltyForBooking=db.transaction(bookingId=>{
 
 
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
-const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,loyaltyPointsUsed:b.loyalty_points_used||0,loyaltyDiscount:b.loyalty_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,reviewStatus:b.review_status||"approved",customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
+const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,loyaltyPointsUsed:b.loyalty_points_used||0,loyaltyDiscount:b.loyalty_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,reviewStatus:b.review_status||"approved",holdExpiresAt:b.review_status==="pending"&&b.status==="confirmed"&&b.created_at?new Date(new Date(String(b.created_at).replace(" ","T")+"Z").getTime()+4*60*60*1000).toISOString():null,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
 const getBookingExtras=bookingId=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE booking_id=?").all(bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
@@ -437,6 +437,7 @@ app.get("/api/cars",(req,res)=>{
  res.json({cars:db.prepare(sql+" ORDER BY price_per_day").all(...args).map(carOut)});
 });
 app.get("/api/cars/:id/availability",(req,res)=>{
+ expirePendingBookingHolds();
  const carId=Number(req.params.id),from=String(req.query.from||""),to=String(req.query.to||"");
  const datePattern=/^\d{4}-\d{2}-\d{2}$/;
  if(!Number.isSafeInteger(carId)||carId<1||!isDateOnly(from)||!isDateOnly(to)||from>=to){
@@ -481,6 +482,7 @@ app.post("/api/promos/validate",auth,(req,res)=>{
  res.json({code:promo.code,discountAmount,longRentalDiscount,subtotal,totalPrice:subtotal-longRentalDiscount-discountAmount,discountType:promo.discount_type,discountValue:promo.discount_value});
 });
 app.post("/api/bookings",auth,(req,res)=>{
+ expirePendingBookingHolds();
  const p=booking.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте данные бронирования"});
  const {carId,startDate,endDate,customerName,customerPhone,promoCode}=p.data,days=diff(startDate,endDate),today=new Date().toISOString().slice(0,10);
  if(!isDateOnly(startDate)||!isDateOnly(endDate))return res.status(400).json({error:"Укажите существующие календарные даты"});
@@ -550,6 +552,7 @@ app.post("/api/bookings",auth,(req,res)=>{
  }
 });
 app.get("/api/bookings",auth,(req,res)=>{
+ expirePendingBookingHolds();
  const rows=db.prepare(`SELECT b.*,c.name car_name,
   (SELECT cr.status FROM booking_cancellation_requests cr WHERE cr.booking_id=b.id ORDER BY cr.id DESC LIMIT 1) cancellationRequestStatus
  FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.user_id=? ORDER BY b.created_at DESC`).all(req.user.id);
@@ -636,6 +639,7 @@ app.patch("/api/admin/cancellation-requests/:id/status",auth,financeAccess,(req,
  res.json({ok:true,status:p.data.status,refundRequestId,refundAmount});
 });
 app.get("/api/admin/fleet-calendar",auth,admin,(req,res)=>{
+ expirePendingBookingHolds();
  const today=new Date().toISOString().slice(0,10);
  const from=String(req.query.from||today),to=String(req.query.to||from);
  const carId=req.query.carId?Number(req.query.carId):null;
@@ -645,12 +649,12 @@ app.get("/api/admin/fleet-calendar",auth,admin,(req,res)=>{
  const bookingArgs=carId?[to,from,carId]:[to,from];
  const bookings=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.status,b.review_status reviewStatus,b.customer_name customerName
   FROM bookings b JOIN cars c ON c.id=b.car_id
-  WHERE b.start_date<=? AND b.end_date>=? AND b.status IN ('confirmed','completed')${carFilter}
+  WHERE b.start_date<=? AND b.end_date>=? AND b.status IN ('confirmed','completed') AND b.review_status='approved'${carFilter}
   ORDER BY b.start_date,b.car_id`).all(...bookingArgs);
  const pendingArgs=carId?[to,from,carId]:[to,from];
  const pending=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.customer_name customerName
   FROM bookings b JOIN cars c ON c.id=b.car_id
-  WHERE b.start_date<=? AND b.end_date>=? AND b.status='confirmed' AND b.review_status='pending'${carFilter}
+  WHERE b.start_date<=? AND b.end_date>=? AND b.status='confirmed' AND b.review_status='pending' AND b.created_at>datetime('now','-4 hours')${carFilter}
   ORDER BY b.start_date,b.car_id`).all(...pendingArgs);
  const maintenanceArgs=carId?[to,from,carId]:[to,from];
  const maintenance=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date startDate,COALESCE(m.end_date,m.due_date) endDate
@@ -661,18 +665,21 @@ app.get("/api/admin/fleet-calendar",auth,admin,(req,res)=>{
  res.json({from,to,cars,bookings,pending,maintenance,summary:{confirmed:bookings.length,pending:pending.length,maintenance:maintenance.length}});
 });
 app.get("/api/admin/bookings",auth,admin,(req,res)=>{
+ expirePendingBookingHolds();
  const rows=db.prepare("SELECT b.*,c.name car_name,u.email user_email FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC").all();
  res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email,extras:getBookingExtras(b.id)}))});
 });
 app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
+ expirePendingBookingHolds();
  const p=z.object({status:z.enum(["pending_review","confirmed","cancelled","completed"])}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Недопустимый статус"});
  const id=Number(req.params.id),current=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
  if(!current)return res.status(404).json({error:"Заявка не найдена"});
+ if(p.data.status==="confirmed"&&current.status!=="confirmed")return res.status(409).json({error:"Срок временного резерва истёк. Автомобиль уже освобождён; попросите клиента оформить новую заявку."});
  if(p.data.status==="confirmed"){
   const missing=missingApprovedDocuments(id);
   if(missing.length)return res.status(409).json({error:"Нельзя подтвердить бронирование: сначала одобрите паспорт и водительское удостоверение",missingDocuments:missing});
-  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status='confirmed' AND review_status='approved' AND start_date<? AND end_date>? LIMIT 1").get(current.car_id,id,current.end_date,current.start_date);
+  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status='confirmed' AND (review_status='approved' OR (review_status='pending' AND created_at>datetime('now','-4 hours'))) AND start_date<? AND end_date>? LIMIT 1").get(current.car_id,id,current.end_date,current.start_date);
   if(overlap)return res.status(409).json({error:"Нельзя подтвердить: автомобиль занят на эти даты"});
   db.prepare("UPDATE bookings SET status='confirmed',review_status='approved' WHERE id=?").run(id);
  }else if(p.data.status==="pending_review"){
@@ -760,6 +767,23 @@ const notifyAdmin=(message)=>{
   .then(response=>{if(!response.ok)throw new Error("Telegram API returned non-success");})
   .catch(()=>console.error("Telegram operations notification failed"));
 };
+// A document-review request reserves the selected car for four hours only.
+const expirePendingBookingHolds=()=>{
+ const expired=db.prepare("SELECT id,user_id userId FROM bookings WHERE status='confirmed' AND review_status='pending' AND created_at<=datetime('now','-4 hours')").all();
+ let count=0;
+ for(const row of expired){
+  const changed=db.prepare("UPDATE bookings SET status='cancelled' WHERE id=? AND status='confirmed' AND review_status='pending' AND created_at<=datetime('now','-4 hours')").run(row.id);
+  if(!changed.changes)continue;
+  releasePromoRedemption(row.id);
+  restoreLoyaltyForBooking(row.id);
+  notify(row.userId,"Временный резерв снят","Прошло 4 часа с момента отправки заявки №"+row.id+". Автомобиль освобождён. Вы можете оформить новую заявку, если он ещё доступен.");
+  count++;
+ }
+ return count;
+};
+expirePendingBookingHolds();
+const bookingHoldExpiryTimer=setInterval(expirePendingBookingHolds,60_000);
+bookingHoldExpiryTimer.unref?.();
 app.post("/api/payments/tbank/notification",(req,res)=>{
  const payload=req.body||{};
  if(!verifyTbankNotification(payload))return res.status(403).type("text/plain").send("Invalid token");

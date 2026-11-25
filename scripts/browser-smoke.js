@@ -94,14 +94,12 @@ try {
   await staff.goto(base+"/operations.html",{waitUntil:"networkidle"});
   await staff.locator("#staffLoginEmail").fill("browser-manager@example.test");
   await staff.locator("#staffLoginPassword").fill("TopAvto-Manager-Temp-123");
-  await staff.locator("#staffLoginForm button[type=submit]").click();
-  await staff.waitForLoadState("networkidle");
+  await Promise.all([staff.waitForNavigation({waitUntil:"networkidle"}),staff.locator("#staffLoginForm button[type=submit]").click()]);
   await staff.locator("#staffPasswordForm").waitFor();
   await staff.locator("#staffCurrentPassword").fill("TopAvto-Manager-Temp-123");
   await staff.locator("#staffNewPassword").fill("TopAvto-Manager-Long-456");
   await staff.locator("#staffConfirmPassword").fill("TopAvto-Manager-Long-456");
-  await staff.locator("#staffPasswordForm button[type=submit]").click();
-  await staff.waitForLoadState("networkidle");
+  await Promise.all([staff.waitForNavigation({waitUntil:"networkidle"}),staff.locator("#staffPasswordForm button[type=submit]").click()]);
   await staff.locator('[data-tab="operations"]:not(.hidden)').waitFor({timeout:10000});
   const staffDimensions=await staff.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth}));
   assert.ok(staffDimensions.scrollWidth<=staffDimensions.width+1,"staff mobile horizontal overflow: "+JSON.stringify(staffDimensions));
@@ -154,14 +152,12 @@ try {
   await accountant.goto(base+"/operations.html",{waitUntil:"networkidle"});
   await accountant.locator("#staffLoginEmail").fill("browser-accountant@example.test");
   await accountant.locator("#staffLoginPassword").fill("TopAvto-Account-Temp-123");
-  await accountant.locator("#staffLoginForm button[type=submit]").click();
-  await accountant.waitForLoadState("networkidle");
+  await Promise.all([accountant.waitForNavigation({waitUntil:"networkidle"}),accountant.locator("#staffLoginForm button[type=submit]").click()]);
   await accountant.locator("#staffPasswordForm").waitFor();
   await accountant.locator("#staffCurrentPassword").fill("TopAvto-Account-Temp-123");
   await accountant.locator("#staffNewPassword").fill("TopAvto-Account-Long-456");
   await accountant.locator("#staffConfirmPassword").fill("TopAvto-Account-Long-456");
-  await accountant.locator("#staffPasswordForm button[type=submit]").click();
-  await accountant.waitForLoadState("networkidle");
+  await Promise.all([accountant.waitForNavigation({waitUntil:"networkidle"}),accountant.locator("#staffPasswordForm button[type=submit]").click()]);
   await accountant.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));
   const accountantPermissions=await accountant.evaluate(async()=>{
     const operations=await fetch("/api/admin/operations",{headers:{"X-TopAvto-Portal":"staff"}});
