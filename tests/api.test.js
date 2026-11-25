@@ -129,6 +129,18 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const endDate = dateOffset(13);
   const authHeaders = { Authorization: `Bearer ${customerToken}` };
 
+  const forgedPdf = new FormData();
+  forgedPdf.append("document", new Blob(["this is not a PDF"], { type: "application/pdf" }), "passport.pdf");
+  forgedPdf.append("documentType", "passport");
+  const forgedUpload = await fetch(base + "/api/profile/documents", {
+    method: "POST",
+    headers: authHeaders,
+    body: forgedPdf
+  });
+  assert.equal(forgedUpload.status, 400, "server must reject files with a forged PDF MIME type and extension");
+  const profileDocsAfterForgery = await call("/api/profile/documents", { headers: authHeaders });
+  assert.equal(profileDocsAfterForgery.body.documents.length, 0, "rejected uploads must not be saved");
+
   const invalidDate = await call("/api/bookings", {
     method: "POST",
     headers: authHeaders,
