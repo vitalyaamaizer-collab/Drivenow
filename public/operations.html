@@ -28,7 +28,7 @@ img,video,canvas,svg{max-width:100%}
    <div class="row"><label class="field">Бронирование<select id="incidentBooking" required></select></label><label class="field">Тип инцидента<select id="incidentType"><option value="damage">Повреждение</option><option value="accident">ДТП</option><option value="traffic_fine">Штраф ПДД</option><option value="fuel">Топливо</option><option value="other">Другое</option></select></label></div>
    <label class="field">Описание<textarea id="incidentDescription" required minlength="3" maxlength="1000" placeholder="Опишите происшествие и обстоятельства"></textarea></label>
    <div class="row"><label class="field">Сумма, ₽<input id="incidentAmount" type="number" min="0" max="1000000" step="1" value="0" required></label><label class="field">Фото доказательства<input id="incidentPhoto" type="file" accept="image/*"></label></div>
-   <label class="field" style="display:flex;align-items:center;gap:8px"><input id="incidentChargeCustomer" type="checkbox" style="width:auto"> Начислить сумму клиенту (создать дополнительный платёж)</label>
+   <label class="field" id="incidentChargeLabel" style="display:flex;align-items:center;gap:8px"><input id="incidentChargeCustomer" type="checkbox" style="width:auto"> Начислить сумму клиенту (создать дополнительный платёж)</label>
    <div class="actions"><button class="btn primary" type="submit">Зафиксировать инцидент</button><span class="muted" id="incidentMessage" aria-live="polite"></span></div>
   </form>
  </div>
@@ -62,7 +62,7 @@ async function init(){
  if(!token){$('login').classList.remove('hidden');return}
  try{
   const d=await api('/auth/me');
-  currentRole=d.user.role==='admin'?'admin':d.user.staffRole;
+  currentRole=d.user.role==='admin'?'admin':d.user.staffRole;if(currentRole==='operator')$('incidentChargeLabel')?.classList.add('hidden');
   if(!['admin','manager','operator','mechanic','accountant'].includes(currentRole))throw Error('У этой учётной записи нет рабочего доступа');
   $('app').classList.remove('hidden');
   document.querySelectorAll('[data-roles]').forEach(el=>{if(!el.dataset.roles.split(',').includes(currentRole))el.classList.add('hidden')});
@@ -116,7 +116,7 @@ async function loadIncidents(){
   const rows=data.incidents||[];
   const typeLabels={damage:'Повреждение',accident:'ДТП',traffic_fine:'Штраф ПДД',fuel:'Топливо',other:'Другое'};
   const statusLabels={reported:'Зафиксирован',charged:'Начислено клиенту',resolved:'Решён',waived:'Списан'};
-  $('incidentRows').innerHTML=rows.length?'<div style="overflow:auto"><table><thead><tr><th>Дата</th><th>Бронь / авто</th><th>Тип и описание</th><th>Сумма</th><th>Статус</th><th>Фото / действия</th></tr></thead><tbody>'+rows.map(x=>`<tr><td>${esc(x.createdAt)}</td><td>#${x.bookingId}<br>${esc(x.carName)}<br><small>${esc(x.customerName)}</small></td><td><b>${typeLabels[x.incidentType]||x.incidentType}</b><br>${esc(x.description)}</td><td>${money(x.amount)}</td><td>${statusLabels[x.status]||x.status}</td><td>${x.photoAvailable?`<button class="btn" onclick="openIncidentPhoto(${x.id})">Фото</button>`:'—'} ${x.status==='reported'||x.status==='charged'?`<button class="btn" onclick="setIncidentStatus(${x.id},'resolved')">Решён</button><button class="btn" onclick="setIncidentStatus(${x.id},'waived')">Списать</button>`:''}</td></tr>`).join('')+'</tbody></table></div>':'<p class="muted">Инцидентов пока нет.</p>';
+  $('incidentRows').innerHTML=rows.length?'<div style="overflow:auto"><table><thead><tr><th>Дата</th><th>Бронь / авто</th><th>Тип и описание</th><th>Сумма</th><th>Статус</th><th>Фото / действия</th></tr></thead><tbody>'+rows.map(x=>`<tr><td>${esc(x.createdAt)}</td><td>#${x.bookingId}<br>${esc(x.carName)}<br><small>${esc(x.customerName)}</small></td><td><b>${typeLabels[x.incidentType]||x.incidentType}</b><br>${esc(x.description)}</td><td>${money(x.amount)}</td><td>${statusLabels[x.status]||x.status}</td><td>${x.photoAvailable?`<button class="btn" onclick="openIncidentPhoto(${x.id})">Фото</button>`:'—'} ${(['admin','manager','accountant'].includes(currentRole)&&(x.status==='reported'||x.status==='charged'))?`<button class="btn" onclick="setIncidentStatus(${x.id},'resolved')">Решён</button><button class="btn" onclick="setIncidentStatus(${x.id},'waived')">Списать</button>`:''}</td></tr>`).join('')+'</tbody></table></div>':'<p class="muted">Инцидентов пока нет.</p>';
  }catch(e){$('incidentRows').textContent=e.message}
 }
 window.openIncidentPhoto=async id=>{
