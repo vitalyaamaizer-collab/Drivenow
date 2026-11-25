@@ -508,7 +508,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     method: "POST", body: JSON.stringify({ email: "operator@example.test", password: "operator-new-password-456", remember: false })
   });
   assert.equal(demotedOperatorLogin.response.status, 200);
-  operator.headers = { Authorization: `Bearer ${demotedOperatorLogin.body.token}` };
+  operator.headers = { Cookie: demotedOperatorLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
   assert.equal((await call("/api/admin/operations", { headers: operator.headers })).response.status, 403);
 
   const maintenance = await call("/api/admin/maintenance", {
