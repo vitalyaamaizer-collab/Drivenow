@@ -5,8 +5,8 @@ const date=s=>s?new Date(s+'T00:00:00').toLocaleDateString('ru-RU'):'—';
 const status=s=>`<span class="pill ${s}">${({pending_review:'Ожидает проверки',confirmed:'Подтверждено',cancelled:'Отменено',rejected:'Отказано',completed:'Завершено'}[s]||s)}</span>`;
 async function api(url,opts={}){const r=await fetch('/api'+url,{...opts,headers:{'Content-Type':'application/json','X-TopAvto-Portal':'staff',...(opts.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||'Ошибка запроса');return d}
 function showApp(user){me=user;$('loginView').classList.add('hidden');$('app').classList.remove('hidden');$('adminEmail').textContent=user.email;}
-async function boot(){try{const d=await api('/admin/session');if(d.user.role!=='admin')throw Error('Эта учётная запись не является администратором');showApp(d.user);await loadOverview()}catch(e){$('loginView').classList.remove('hidden');$('app').classList.add('hidden');$('loginError').textContent=e.message}}
-$('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value,remember:$('remember').checked})});if(d.user.role!=='admin')throw Error('Недостаточно прав: требуется роль admin');showApp(d.user);await loadOverview()}catch(err){$('loginError').textContent=err.message}});
+async function boot(){try{const d=await api('/admin/session');if(!['admin','owner','manager'].includes(d.user.role==='admin'?'admin':d.user.staffRole))throw Error('Для входа нужен аккаунт владельца или управляющего');showApp(d.user);await loadOverview()}catch(e){$('loginView').classList.remove('hidden');$('app').classList.add('hidden');$('loginError').textContent=e.message}}
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value,remember:$('remember').checked})});if(!['admin','owner','manager'].includes(d.user.role==='admin'?'admin':d.user.staffRole))throw Error('Недостаточно прав: нужен аккаунт владельца или управляющего');showApp(d.user);await loadOverview()}catch(err){$('loginError').textContent=err.message}});
 $('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}finally{location.reload()}};
 function activate(tab){document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['overview','finance','calendar','bookings','cars','customers','documents','staff','promos','extras','tariffs','audit','loyalty'].forEach(t=>$(t+'Tab').classList.toggle('hidden',t!==tab));$('pageTitle').textContent=({overview:'Обзор',finance:'Финансы',calendar:'Календарь автопарка',bookings:'Бронирования',cars:'Автопарк',customers:'Клиенты',documents:'Документы',staff:'Сотрудники',promos:'Промокоды',extras:'Дополнительные услуги',tariffs:'Тарифы',audit:'Журнал действий',loyalty:'Лояльность'})[tab];({overview:loadOverview,finance:loadFinance,calendar:loadFleetCalendar,bookings:loadBookings,cars:loadCars,customers:loadCustomers,documents:loadDocuments,staff:loadStaff,promos:loadPromos,extras:loadExtras,tariffs:loadTariffs,audit:loadAudit,loyalty:loadLoyaltySettings})[tab]()}
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>activate(b.dataset.tab));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>activate(b.dataset.go));
@@ -153,7 +153,7 @@ async function loadAudit(){
   const d=await api('/admin/audit?'+params.toString());
   const actions={ 'staff.create':'Создание сотрудника','staff.role.update':'Изменение роли','staff.status.update':'Статус учётной записи','promo.create':'Создание промокода','promo.active.update':'Статус промокода','extra.create':'Создание услуги','extra.active.update':'Статус услуги','tariff.create':'Создание тарифа','tariff.active.update':'Статус тарифа','expense.create':'Добавление расхода','maintenance.create':'Планирование ТО','maintenance.status.update':'Статус ТО','booking.create':'Создание брони','booking.cancel':'Отмена брони','booking.status.update':'Статус брони','booking.cancellation_request.create':'Запрос на отмену брони','booking.cancellation_request.status':'Решение по запросу отмены','penalty.create':'Доп. начисление','penalty.status.update':'Статус начисления','vehicle.inspection':'Осмотр автомобиля','incident.create':'Регистрация инцидента','incident.status.update':'Статус инцидента','loyalty.settings.update':'Настройки лояльности','backup.download':'Скачивание бэкапа','documents.requirement.update':'Требование проверки документов','document.review':'Решение по документу','auth.password.change':'Смена пароля','payment.refund.request':'Запрос возврата','payment.refund.status':'Статус возврата','deposit.create':'Создание залога','deposit.status.update':'Статус залога' };
   $('auditSummary').textContent='Найдено событий: '+d.total+'. Показано: '+(d.events||[]).length+'.';
-  $('auditRows').innerHTML=table(['Дата','Сотрудник','Роль','Действие','Объект','Детали'],(d.events||[]).map(e=>`<tr><td>${esc(e.createdAt)}</td><td>${e.actorUserId?'#'+e.actorUserId:'Система'}</td><td>${esc(e.actorRole)}</td><td>${esc(actions[e.action]||e.action)}</td><td>${esc(e.entityType)} ${esc(e.entityId)}</td><td><small>${esc(JSON.stringify(e.details||{}))}</small></td></tr>`));
+  $('auditRows').innerHTML=table(['Дата','Сотрудник','Роль','Действие','Объект','Детали'],(d.events||[]).map(e=>'<tr><td>'+esc(e.createdAt)+'</td><td>'+(e.actorUserId?'#'+e.actorUserId+' · '+esc(e.actorName):'Система')+'</td><td>'+esc(({owner:'Владелец',manager:'Управляющий',admin:'Владелец'}[e.actorRole]||e.actorRole))+'</td><td>'+esc(actions[e.action]||e.action)+'</td><td>'+esc(e.entityType)+' '+esc(e.entityId)+'</td><td><small>'+esc(JSON.stringify(e.details||{}))+'</small></td></tr>'));
  }catch(e){$('auditRows').textContent=e.message;$('auditSummary').textContent='Не удалось загрузить журнал'}
 }
 window.exportAuditCsv=async()=>{
@@ -198,28 +198,32 @@ $('promoForm').onsubmit=async e=>{
  try{await api('/admin/promos',{method:'POST',body:JSON.stringify(payload)});$('promoForm').reset();$('promoMessage').textContent='Промокод создан';await loadPromos()}
  catch(err){$('promoMessage').textContent=err.message}
 };
-const staffRoleNames={manager:'Менеджер',operator:'Оператор',mechanic:'Механик',accountant:'Бухгалтер'};
+const staffRoleNames={owner:'Владелец',manager:'Управляющий'};
 async function loadStaff(){
  try{
   const d=await api('/admin/staff');
-  $('staffRows').innerHTML=table(['Сотрудник','Email','Телефон','Статус аккаунта','Роль'],(d.staff||[]).map(s=>`<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.email)}</td><td>${esc(s.phone||'—')}</td><td><span class="pill ${s.isActive?'confirmed':'cancelled'}">${s.isActive?'Активен':'Отключён'}</span><br><button class="btn ${s.isActive?'danger':'primary'} admin-js-style-3" data-action="toggleStaffStatus" data-action-event="click" data-action-args='[${s.id},${!s.isActive}]'>${s.isActive?'Отключить':'Включить'}</button></td><td><select class="field admin-js-style-4" data-action="changeStaffRole" data-action-event="change" data-action-args='[${s.id}]' data-action-value="value"><option value="manager" ${s.staffRole==='manager'?'selected':''}>Менеджер</option><option value="operator" ${s.staffRole==='operator'?'selected':''}>Оператор</option><option value="mechanic" ${s.staffRole==='mechanic'?'selected':''}>Механик</option><option value="accountant" ${s.staffRole==='accountant'?'selected':''}>Бухгалтер</option><option value="revoke">Снять роль сотрудника</option></select></td></tr>`));
+  $('staffRows').innerHTML=table(['Сотрудник','Email','Телефон','Статус аккаунта','Тип аккаунта'],(d.staff||[]).map(s=>{
+   const protectedLabel=s.isProtected?'<small class="sub">Основной аккаунт владельца · пароль управляется в Render</small>':'';
+   const statusControl=s.isProtected?'—':'<button class="btn '+(s.isActive?'danger':'primary')+' admin-js-style-3" data-action="toggleStaffStatus" data-action-event="click" data-action-args="['+s.id+','+(!s.isActive)+']">'+(s.isActive?'Отключить':'Включить')+'</button>';
+   const roleControl=s.isProtected?'<b>Владелец</b>':'<select class="field admin-js-style-4" data-action="changeStaffRole" data-action-event="change" data-action-args="['+s.id+']" data-action-value="value"><option value="owner" '+(s.staffRole==='owner'?'selected':'')+'>Владелец</option><option value="manager" '+(s.staffRole==='manager'?'selected':'')+'>Управляющий</option></select>';
+   return '<tr><td><b>'+esc(s.name)+'</b>'+protectedLabel+'</td><td>'+esc(s.email)+'</td><td>'+esc(s.phone||'—')+'</td><td><span class="pill '+(s.isActive?'confirmed':'cancelled')+'">'+(s.isActive?'Активен':'Отключён')+'</span><br>'+statusControl+'</td><td>'+roleControl+'</td></tr>';
+  }));
  }catch(e){$('staffRows').textContent=e.message}
 }
 window.toggleStaffStatus=async(id,active)=>{
- const action=active?'включить':'отключить';
- if(!confirm((active?'Восстановить':'Полностью отключить')+' учётную запись сотрудника? Все его текущие сессии будут отозваны.')){await loadStaff();return}
+ if(!confirm((active?'Восстановить':'Отключить')+' этот рабочий аккаунт? Все его текущие сессии будут отозваны.')){await loadStaff();return}
  try{await api('/admin/staff/'+id+'/status',{method:'PATCH',body:JSON.stringify({active})});await loadStaff()}
  catch(e){alert(e.message);await loadStaff()}
 };
 window.changeStaffRole=async(id,value)=>{
- if(value==='revoke'&&!confirm('Снять роль сотрудника? Аккаунт останется клиентским.')){await loadStaff();return}
- try{await api('/admin/staff/'+id+'/role',{method:'PATCH',body:JSON.stringify({staffRole:value==='revoke'?null:value})});await loadStaff()}
+ if(!confirm('Изменить тип аккаунта? Все его текущие сессии будут отозваны. Права после смены останутся полными.')){await loadStaff();return}
+ try{await api('/admin/staff/'+id+'/role',{method:'PATCH',body:JSON.stringify({staffRole:value})});await loadStaff()}
  catch(e){alert(e.message);await loadStaff()}
 };
 $('staffForm').onsubmit=async e=>{
  e.preventDefault();$('staffMessage').textContent='';
  const payload={name:$('staffName').value.trim(),email:$('staffEmail').value.trim(),phone:$('staffPhone').value.trim(),password:$('staffPassword').value,staffRole:$('staffRole').value};
- try{await api('/admin/staff',{method:'POST',body:JSON.stringify(payload)});$('staffForm').reset();$('staffMessage').textContent='Сотрудник создан. Передайте ему логин и временный пароль.';await loadStaff()}
+ try{await api('/admin/staff',{method:'POST',body:JSON.stringify(payload)});$('staffForm').reset();$('staffMessage').textContent='Аккаунт создан. При первом входе нужно заменить временный пароль.';await loadStaff()}
  catch(err){$('staffMessage').textContent=err.message}
 };
 async function loadCustomers(){try{customers=(await api('/admin/customers?search='+encodeURIComponent($('customerSearch').value)+'&segment='+encodeURIComponent($('customerSegment').value))).customers;renderCustomers()}catch(e){alert(e.message)}}
