@@ -72,7 +72,7 @@ try {
   await admin.goto(base+"/admin.html",{waitUntil:"networkidle"});
   await admin.locator("#email").fill(adminEmail);
   await admin.locator("#password").fill(adminPassword);
-  await admin.locator("#loginForm button[type=submit]").click();
+  await admin.locator("#loginForm button").click();
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
   await admin.locator("#metrics .metric").first().waitFor();
   assert.match(await admin.locator("#adminEmail").innerText(),/browser-admin@example.test/);
