@@ -190,6 +190,59 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const releasedPromo = await call("/api/admin/promos", { headers: adminHeaders });
   assert.equal(releasedPromo.body.promos[0].usedCount, 0);
 
+  const dailyExtra = await call("/api/admin/extras", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ code: "CHILD_SEAT", name: "Детское кресло", description: "Кресло для ребёнка", priceType: "daily", price: 300, active: true })
+  });
+  assert.equal(dailyExtra.response.status, 201);
+
+  const fixedExtra = await call("/api/admin/extras", {
+    method: "POST",
+    headers: adminHeaders,
+    body: JSON.stringify({ code: "DELIVERY", name: "Доставка автомобиля", description: "Подача автомобиля по адресу", priceType: "fixed", price: 1000, active: true })
+  });
+  assert.equal(fixedExtra.response.status, 201);
+
+  const publicExtras = await call("/api/extras");
+  assert.equal(publicExtras.response.status, 200);
+  assert.equal(publicExtras.body.extras.length, 2);
+
+  const extraCarId = cars.body.cars[2].id;
+  const extraStart = dateOffset(26), extraEnd = dateOffset(28);
+  const extraBooking = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId: extraCarId, startDate: extraStart, endDate: extraEnd,
+      customerName: "Тестовый клиент", customerPhone: "+79990000000",
+      extras: [{ serviceId: dailyExtra.body.id, quantity: 1 }, { serviceId: fixedExtra.body.id, quantity: 1 }]
+    })
+  });
+  assert.equal(extraBooking.response.status, 201);
+  assert.equal(extraBooking.body.booking.extrasTotal, 1600);
+  assert.equal(extraBooking.body.booking.totalPrice, 2 * cars.body.cars[2].pricePerDay + 1600);
+
+  const customerBookings = await call("/api/bookings", { headers: authHeaders });
+  const storedExtraBooking = customerBookings.body.bookings.find(item => item.id === extraBooking.body.booking.id);
+  assert.equal(storedExtraBooking.extras.length, 2);
+  assert.equal(storedExtraBooking.extrasTotal, 1600);
+
+  const deactivateExtra = await call("/api/admin/extras/" + fixedExtra.body.id, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ active: false })
+  });
+  assert.equal(deactivateExtra.response.status, 200);
+  const inactiveExtraBooking = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId: extraCarId, startDate: dateOffset(30), endDate: dateOffset(32),
+      customerName: "Тестовый клиент", customerPhone: "+79990000000",
+      extras: [{ serviceId: fixedExtra.body.id, quantity: 1 }]
+    })
+  });
+  assert.equal(inactiveExtraBooking.response.status, 400);
+
   const temporaryCredential = "ci-only-staff-secret";
   const createStaff = async (name, email, staffRole) => {
     const created = await call("/api/admin/staff", {
