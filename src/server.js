@@ -22,7 +22,7 @@ app.use(helmet({contentSecurityPolicy:false}));
 app.use(cors({origin:process.env.CORS_ORIGIN?.split(",")||true}));
 app.use(express.json({limit:"30kb",verify:(req,res,buf)=>{req.rawBody=Buffer.from(buf);}}));
 app.use("/api",rateLimit({windowMs:15*60*1000,limit:300,standardHeaders:"draft-7"}));
-app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:"draft-7"}));
+app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:Number(process.env.AUTH_RATE_LIMIT||20),standardHeaders:"draft-7"}));
 app.use(express.static(path.resolve(here,"../public")));
 
 const sign=(user,expiresIn="7d")=>jwt.sign({sub:user.id,role:user.role,email:user.email,tokenVersion:user.tokenVersion??0},process.env.JWT_SECRET,{expiresIn,issuer:"drivenow-api"});
