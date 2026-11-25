@@ -570,14 +570,17 @@ app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
   type:z.string().trim().min(2).max(60),
   description:z.string().trim().min(3).max(500),
   dueDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  endDate:z.string().nullable().optional().default(null),
+  blocksBooking:z.boolean().optional().default(false),
   odometerKm:z.number().int().min(0).max(10000000).nullable().optional(),
   cost:z.number().int().min(0).max(10000000).optional().default(0)
  }).safeParse(req.body);
- if(!p.success||!isDateOnly(p.data?.dueDate))return res.status(400).json({error:"Проверьте тип обслуживания, описание и дату"});
+ if(!p.success||!isDateOnly(p.data?.dueDate)||(p.data.endDate&&(!isDateOnly(p.data.endDate)||p.data.endDate<p.data.dueDate)))return res.status(400).json({error:"Проверьте тип работ, даты и остальные данные"});
  const car=db.prepare("SELECT id FROM cars WHERE id=?").get(p.data.carId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
- const r=db.prepare("INSERT INTO vehicle_maintenance(car_id,maintenance_type,description,due_date,odometer_km,cost) VALUES(?,?,?,?,?,?)")
-  .run(p.data.carId,p.data.type,p.data.description,p.data.dueDate,p.data.odometerKm??null,p.data.cost);
+ const endDate=p.data.endDate||p.data.dueDate;
+ const r=db.prepare("INSERT INTO vehicle_maintenance(car_id,maintenance_type,description,due_date,end_date,blocks_booking,odometer_km,cost) VALUES(?,?,?,?,?,?,?,?)")
+  .run(p.data.carId,p.data.type,p.data.description,p.data.dueDate,endDate,p.data.blocksBooking?1:0,p.data.odometerKm??null,p.data.cost);
  res.status(201).json({id:Number(r.lastInsertRowid)});
 });
 app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
