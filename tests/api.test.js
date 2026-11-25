@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import net from "node:net";
@@ -1012,4 +1012,25 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(adminLogout.response.status, 200);
   assert.equal((await call("/api/admin/session", { headers: adminHeaders })).response.status, 401);
 
+});
+
+
+test("TopAvto pages load JavaScript from external same-origin files", async () => {
+  const pages = [
+    ["index.html", "customer.js"],
+    ["admin.html", "admin.js"],
+    ["operations.html", "operations.js"]
+  ];
+  for (const [page, script] of pages) {
+    const html = await readFile(new URL(`../public/${page}`, import.meta.url), "utf8");
+    const tags = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+    assert.equal(tags.length, 1, `${page} should have exactly one application script`);
+    assert.match(tags[0][1], new RegExp(`src=["']\\/js\\/${script}["']`));
+    assert.equal(tags[0][2].trim(), "", `${page} must not contain inline JavaScript`);
+    const jsPath = new URL(`../public/js/${script}`, import.meta.url);
+    const js = await readFile(jsPath, "utf8");
+    assert.ok(js.trim().length > 0, `${script} should not be empty`);
+    const syntax = spawnSync(process.execPath, ["--check", jsPath.pathname], { encoding: "utf8" });
+    assert.equal(syntax.status, 0, `${script} syntax error: ${syntax.stderr}`);
+  }
 });
