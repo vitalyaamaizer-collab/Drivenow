@@ -171,4 +171,42 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     headers: { Authorization: `Bearer ${adminLogin.body.token}` }
   });
   assert.equal(afterCompletion.body.maintenance[0].status, "completed");
+
+  const invalidExpense = await call("/api/admin/expenses", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+    body: JSON.stringify({
+      carId, category: "fuel", expenseDate: "2027-02-31",
+      amount: 3000, description: "Некорректная дата"
+    })
+  });
+  assert.equal(invalidExpense.response.status, 400);
+
+  const expense = await call("/api/admin/expenses", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+    body: JSON.stringify({
+      carId, category: "fuel", expenseDate: dateOffset(21),
+      amount: 3000, description: "Тестовая заправка"
+    })
+  });
+  assert.equal(expense.response.status, 201);
+
+  const expenseList = await call(`/api/admin/expenses?from=${dateOffset(-1)}&to=${dateOffset(30)}`, {
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` }
+  });
+  assert.equal(expenseList.response.status, 200);
+  assert.equal(expenseList.body.expenses.length, 1);
+  assert.equal(expenseList.body.expenses[0].amount, 3000);
+
+  const profitability = await call(`/api/admin/fleet-profitability?from=${dateOffset(-1)}&to=${dateOffset(30)}`, {
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` }
+  });
+  assert.equal(profitability.response.status, 200);
+  const carProfit = profitability.body.items.find(item => item.carId === carId);
+  assert.ok(carProfit);
+  assert.equal(carProfit.maintenanceExpenses, 6500);
+  assert.equal(carProfit.otherExpenses, 3000);
+  assert.equal(carProfit.totalExpenses, 9500);
+  assert.equal(carProfit.netProfit, -9500);
 });

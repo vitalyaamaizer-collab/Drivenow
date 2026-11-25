@@ -266,3 +266,20 @@ if (!englishFleetNamesMigration) {
  CREATE INDEX IF NOT EXISTS idx_vehicle_maintenance_car ON vehicle_maintenance(car_id,due_date);
  CREATE INDEX IF NOT EXISTS idx_vehicle_maintenance_status ON vehicle_maintenance(status,due_date);
  `);
+
+ 
+ // Additional per-vehicle operating expenses (maintenance costs are recorded in vehicle_maintenance).
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS vehicle_expenses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  car_id INTEGER NOT NULL REFERENCES cars(id),
+  category TEXT NOT NULL CHECK(category IN ('fuel','insurance','wash','tax','parking','fine','other')),
+  expense_date TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK(amount>0),
+  description TEXT NOT NULL,
+  created_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_vehicle_expenses_car_date ON vehicle_expenses(car_id,expense_date);
+ CREATE INDEX IF NOT EXISTS idx_vehicle_expenses_date ON vehicle_expenses(expense_date);
+ `);
