@@ -1362,11 +1362,11 @@ const financePeriod=(req)=>{
 };
 const financeCsvCell=value=>{
  let s=value===null||value===undefined?"":String(value);
- if(typeof value==="string"&&/^[=+@\\-\\t\\r]/.test(s))s="'"+s;
+ if(typeof value==="string"&&(/^[=+\-@]/.test(s)||s.startsWith("\t")||s.startsWith("\r")))s="'"+s;
  return '"'+s.replace(/"/g,'""')+'"';
 };
 const sendFinanceCsv=(res,type,period,headers,rows)=>{
- const body="\\uFEFF"+[headers,...rows].map(row=>row.map(financeCsvCell).join(";")).join("\\r\\n");
+ const body="\uFEFF"+[headers,...rows].map(row=>row.map(financeCsvCell).join(";")).join("\r\n");
  res.set({"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="topavto-'+type+'-'+period.from+'-'+period.to+'.csv"',"Cache-Control":"no-store"});
  res.send(body);
 };
