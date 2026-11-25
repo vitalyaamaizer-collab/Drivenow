@@ -1059,6 +1059,21 @@ test("TopAvto pages load JavaScript from external same-origin files", async () =
 });
 
 
+test("TopAvto page styles load from external same-origin stylesheets", async () => {
+  const pages = [
+    ["index.html", "customer.css"],
+    ["admin.html", "admin.css"],
+    ["operations.html", "operations.css"]
+  ];
+  for (const [page, stylesheet] of pages) {
+    const html = await readFile(new URL(`../public/${page}`, import.meta.url), "utf8");
+    assert.doesNotMatch(html, /<style\b/i, `${page} must not contain an inline style block`);
+    assert.ok(html.includes(`<link rel="stylesheet" href="/css/${stylesheet}">`), `${page} must load its same-origin stylesheet`);
+    const css = await readFile(new URL(`../public/css/${stylesheet}`, import.meta.url), "utf8");
+    assert.ok(css.trim().length > 0, `${stylesheet} must not be empty`);
+  }
+});
+
 test("TopAvto pages use delegated actions without inline event handlers", async () => {
   const pages = [
     ["index.html", "customer.js"],
