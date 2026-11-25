@@ -516,9 +516,8 @@ app.post("/api/bookings",auth,(req,res)=>{
    return {...service,quantity,total};
   });
   const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-longRentalDiscount-discountAmount-loyaltyDiscount+extrasTotal;
-  const holdExpiresAt=new Date(Date.now()+30*60*1000).toISOString();
   const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,loyalty_points_used,loyalty_discount,promo_code,extras_total,customer_name,customer_phone,review_status,hold_expires_at)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending',?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone,holdExpiresAt).lastInsertRowid);
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending',datetime('now','+30 minutes'))`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
   if(promo){
    const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
    if(!used.changes)throw new Error("PROMO_INVALID");
