@@ -20,7 +20,7 @@
   document.addEventListener("error", event => {
     const image = event.target;
     if (!(image instanceof HTMLImageElement)) return;
-    if (image.dataset.imageFallback === "opacity") image.style.opacity = "0";
-    if (image.dataset.imageFallback === "visibility") image.style.visibility = "hidden";
+    if (image.dataset.imageFallback === "opacity") image.classList.add("image-fallback-opacity");
+    if (image.dataset.imageFallback === "visibility") image.classList.add("image-fallback-hidden");
   }, true);
 })();
