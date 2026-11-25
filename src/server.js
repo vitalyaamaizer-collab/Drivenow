@@ -55,6 +55,32 @@ const fleetAccess=requireStaff("manager","mechanic");
 const fleetReadAccess=requireStaff("manager","operator","mechanic","accountant");
 
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
+app.get("/api/admin/extras",auth,admin,(req,res)=>{
+ const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price,active,created_at createdAt FROM extra_services ORDER BY name").all().map(x=>({...x,active:!!x.active}));
+ res.json({extras});
+});
+app.post("/api/admin/extras",auth,admin,(req,res)=>{
+ const p=z.object({
+  code:z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,32}$/),
+  name:z.string().trim().min(2).max(80),
+  description:z.string().trim().max(300).optional().default(""),
+  priceType:z.enum(["daily","fixed"]),
+  price:z.number().int().min(0).max(1000000),
+  active:z.boolean().optional().default(true)
+ }).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Проверьте код, название, тип тарифа и стоимость"});
+ if(db.prepare("SELECT id FROM extra_services WHERE code=? COLLATE NOCASE").get(p.data.code))return res.status(409).json({error:"Услуга с таким кодом уже существует"});
+ const r=db.prepare("INSERT INTO extra_services(code,name,description,price_type,price,active) VALUES(?,?,?,?,?,?)")
+  .run(p.data.code,p.data.name,p.data.description,p.data.priceType,p.data.price,p.data.active?1:0);
+ res.status(201).json({id:Number(r.lastInsertRowid),code:p.data.code});
+});
+app.patch("/api/admin/extras/:id",auth,admin,(req,res)=>{
+ const p=z.object({active:z.boolean()}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите статус услуги"});
+ const r=db.prepare("UPDATE extra_services SET active=? WHERE id=?").run(p.data.active?1:0,Number(req.params.id));
+ if(!r.changes)return res.status(404).json({error:"Услуга не найдена"});
+ res.json({ok:true,active:p.data.active});
+});
 app.get("/api/admin/promos",auth,admin,(req,res)=>{
  const promos=db.prepare("SELECT id,code,discount_type discountType,discount_value discountValue,max_uses maxUses,used_count usedCount,starts_at startsAt,ends_at endsAt,active,created_at createdAt FROM promo_codes ORDER BY created_at DESC").all();
  res.json({promos:promos.map(p=>({...p,active:!!p.active}))});
@@ -109,7 +135,7 @@ app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
 
 const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
 const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
-const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30),promoCode:z.string().trim().max(32).optional().default("")});
+const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30),promoCode:z.string().trim().max(32).optional().default(""),extras:z.array(z.object({serviceId:z.number().int().positive(),quantity:z.number().int().min(1).max(10).optional().default(1)})).max(10).optional().default([])});
 const isDateOnly=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;};
 const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
 const getActivePromo=code=>{
@@ -128,7 +154,7 @@ const releasePromoRedemption=db.transaction(bookingId=>{
 });
 
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
-const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,promoCode:b.promo_code||null,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
+const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
 app.post("/api/auth/register",(req,res)=>{
@@ -182,6 +208,10 @@ app.get("/api/cars/:id/availability",(req,res)=>{
  const busy=[...booked,...maintenance].sort((a,b)=>a.startDate.localeCompare(b.startDate));
  res.setHeader("Cache-Control","no-store");
  res.json({carId,from,to,busy});
+});
+app.get("/api/extras",(_,res)=>{
+ const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price FROM extra_services WHERE active=1 ORDER BY name").all();
+ res.json({extras});
 });
 app.post("/api/promos/validate",auth,(req,res)=>{
  const p=z.object({code:z.string().trim().min(3).max(32),carId:z.number().int().positive(),startDate:z.string(),endDate:z.string()}).safeParse(req.body);
