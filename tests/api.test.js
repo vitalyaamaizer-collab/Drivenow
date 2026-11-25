@@ -1281,6 +1281,44 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(customerLogout.body.sessionsRevoked, true);
   assert.equal((await call("/api/auth/me", { headers: { Authorization: `Bearer ${newLogin.body.token}` } })).response.status, 401);
 
+  const vehicleProfile = await call("/api/admin/cars/" + longCarId + "/profile", { headers: adminHeaders });
+  assert.equal(vehicleProfile.response.status, 200);
+  assert.equal(vehicleProfile.body.car.id, longCarId);
+  assert.ok(Array.isArray(vehicleProfile.body.timeline));
+  assert.ok(vehicleProfile.body.timeline.some(item => item.kind === "booking"), "vehicle profile includes booking history");
+  const invalidVehicleDocument = await call("/api/admin/cars/" + longCarId + "/documents", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({documentType:"osago",issuedOn:dateOffset(10),expiresOn:dateOffset(5)})
+  });
+  assert.equal(invalidVehicleDocument.response.status, 400, "document expiry cannot precede issue date");
+  const vehicleDocument = await call("/api/admin/cars/" + longCarId + "/documents", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({documentType:"osago",documentNumber:"TEST-OSAGO-001",issuer:"Тестовая страховая",issuedOn:dateOffset(-10),expiresOn:dateOffset(15),notes:"Тестовый полис"})
+  });
+  assert.equal(vehicleDocument.response.status, 201);
+  const vehicleDocuments = await call("/api/admin/cars/" + longCarId + "/documents", { headers: adminHeaders });
+  assert.equal(vehicleDocuments.response.status, 200);
+  assert.ok(vehicleDocuments.body.documents.some(item => item.id === vehicleDocument.body.id));
+  const documentAlerts = await call("/api/admin/vehicle-documents/alerts?withinDays=60", { headers: adminHeaders });
+  assert.equal(documentAlerts.response.status, 200);
+  assert.ok(documentAlerts.body.alerts.some(item => item.id === vehicleDocument.body.id && item.alertType === "due_30"));
+  const archivedVehicleDocument = await call("/api/admin/vehicle-documents/" + vehicleDocument.body.id + "/archive", { method: "PATCH", headers: adminHeaders, body: JSON.stringify({}) });
+  assert.equal(archivedVehicleDocument.response.status, 200);
+  const archivedDocProfile = await call("/api/admin/cars/" + longCarId + "/profile", { headers: adminHeaders });
+  assert.equal(archivedDocProfile.response.status, 200);
+  assert.equal(archivedDocProfile.body.documents.find(item => item.id === vehicleDocument.body.id).status, "archived");
+
+  const newFleetCar = await call("/api/admin/cars", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({name:"Архивный тестовый автомобиль",year:2022,class:"Комфорт",pricePerDay:3000,price7To13:null,price14Plus:null,transmission:"Автомат",fuel:"Бензин",seats:5,imageUrl:"https://example.test/car.jpg",active:true})
+  });
+  assert.equal(newFleetCar.response.status, 201);
+  const archivedCar = await call("/api/admin/cars/" + newFleetCar.body.car.id, { method: "DELETE", headers: adminHeaders });
+  assert.equal(archivedCar.response.status, 200);
+  assert.equal(archivedCar.body.archived, true, "vehicle deletion is always a soft archive");
+  const restoredCar = await call("/api/admin/cars/" + newFleetCar.body.car.id + "/restore", { method: "PATCH", headers: adminHeaders, body: JSON.stringify({}) });
+  assert.equal(restoredCar.response.status, 200);
+
   const adminLogout = await call("/api/auth/logout", { method: "POST", headers: adminHeaders });
   assert.equal(adminLogout.response.status, 200);
   assert.equal((await call("/api/admin/session", { headers: adminHeaders })).response.status, 401);
