@@ -161,32 +161,33 @@ try {
   assert.equal(await completedCard.getByRole("link",{name:"Открыть акт / PDF"}).count(),2);
 
 
-  const accountantCreated=await admin.evaluate(async()=>{
-    const r=await fetch("/api/admin/staff",{method:"POST",headers:{"Content-Type":"application/json","X-TopAvto-Portal":"staff"},body:JSON.stringify({name:"Browser Test Accountant",email:"browser-accountant@example.test",password:"TopAvto-Account-Temp-123",staffRole:"accountant"})});
+  const managerCreated=await admin.evaluate(async()=>{
+    const r=await fetch("/api/admin/staff",{method:"POST",headers:{"Content-Type":"application/json","X-TopAvto-Portal":"staff"},body:JSON.stringify({name:"Browser Test Manager",email:"browser-manager@example.test",password:"TopAvto-Manager-Temp-123",staffRole:"manager"})});
     return {status:r.status};
   });
-  assert.equal(accountantCreated.status,201,"admin must be able to provision an accountant account");
-  const accountantContext=await browser.newContext();
-  const accountant=await accountantContext.newPage();
-  await accountant.goto(base+"/operations.html",{waitUntil:"networkidle"});
-  await accountant.locator("#staffLoginEmail").fill("browser-accountant@example.test");
-  await accountant.locator("#staffLoginPassword").fill("TopAvto-Account-Temp-123");
-  await Promise.all([accountant.waitForNavigation({waitUntil:"networkidle"}),accountant.locator("#staffLoginForm button[type=submit]").click()]);
-  await accountant.locator("#staffPasswordForm").waitFor();
-  await accountant.locator("#staffCurrentPassword").fill("TopAvto-Account-Temp-123");
-  await accountant.locator("#staffNewPassword").fill("TopAvto-Account-Long-456");
-  await accountant.locator("#staffConfirmPassword").fill("TopAvto-Account-Long-456");
-  await Promise.all([accountant.waitForNavigation({waitUntil:"networkidle"}),accountant.locator("#staffPasswordForm button[type=submit]").click()]);
-  await accountant.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));
-  const accountantPermissions=await accountant.evaluate(async()=>{
+  assert.equal(managerCreated.status,201,"owner must be able to provision a manager account");
+  const managerContext=await browser.newContext();
+  const manager=await managerContext.newPage();
+  await manager.goto(base+"/operations.html",{waitUntil:"networkidle"});
+  await manager.locator("#staffLoginEmail").fill("browser-manager@example.test");
+  await manager.locator("#staffLoginPassword").fill("TopAvto-Manager-Temp-123");
+  await Promise.all([manager.waitForNavigation({waitUntil:"networkidle"}),manager.locator("#staffLoginForm button[type=submit]").click()]);
+  await manager.locator("#staffPasswordForm").waitFor();
+  await manager.locator("#staffCurrentPassword").fill("TopAvto-Manager-Temp-123");
+  await manager.locator("#staffNewPassword").fill("TopAvto-Manager-Long-456");
+  await manager.locator("#staffConfirmPassword").fill("TopAvto-Manager-Long-456");
+  await Promise.all([manager.waitForNavigation({waitUntil:"networkidle"}),manager.locator("#staffPasswordForm button[type=submit]").click()]);
+  await manager.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));
+  const managerPermissions=await manager.evaluate(async()=>{
     const operations=await fetch("/api/admin/operations",{headers:{"X-TopAvto-Portal":"staff"}});
     const payments=await fetch("/api/admin/payments",{headers:{"X-TopAvto-Portal":"staff"}});
-    return {operations:operations.status,payments:payments.status};
+    const audit=await fetch("/api/admin/audit",{headers:{"X-TopAvto-Portal":"staff"}});
+    return {operations:operations.status,payments:payments.status,audit:audit.status};
   });
-  assert.deepEqual(accountantPermissions,{operations:403,payments:200},"accountant must be denied fleet operations but allowed finance data");
-  assert.ok(await accountant.locator('[data-tab="operations"]').evaluate(el=>el.classList.contains("hidden")));
-  assert.ok(!(await accountant.locator('[data-tab="payments"]').evaluate(el=>el.classList.contains("hidden"))));
-  await accountantContext.close();
+  assert.deepEqual(managerPermissions,{operations:200,payments:200,audit:200},"manager must have the same full permissions as the owner");
+  assert.ok(!(await manager.locator("[data-tab=operations]").evaluate(el=>el.classList.contains("hidden"))));
+  assert.ok(!(await manager.locator("[data-tab=payments]").evaluate(el=>el.classList.contains("hidden"))));
+  await managerContext.close();
   await staffContext.close();
 
   const cookies=await admin.context().cookies(base + "/api");
