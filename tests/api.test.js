@@ -108,6 +108,19 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const customerToken = registration.body.token;
   assert.ok(customerToken);
 
+  const phoneLogin = await call("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ phone: "+7 999 000-00-00", password: "customer-password-123", remember: true })
+  });
+  assert.equal(phoneLogin.response.status, 200);
+  assert.equal(phoneLogin.body.user.phone_e164, "+79990000000");
+  assert.ok(phoneLogin.body.token);
+  const badPhoneLogin = await call("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ phone: "+7 999 000-00-00", password: "wrong-password" })
+  });
+  assert.equal(badPhoneLogin.response.status, 401);
+
   const cars = await call("/api/cars");
   assert.equal(cars.response.status, 200);
   assert.ok(cars.body.cars.length > 0);
@@ -952,7 +965,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(newSession.response.status, 200);
   const newLogin = await call("/api/auth/login", {
     method: "POST",
-    body: JSON.stringify({ email: "client@example.test", password: "new-customer-password-456", remember: false })
+    body: JSON.stringify({ phone: "+7 999 000-00-00", password: "new-customer-password-456", remember: false })
   });
   assert.equal(newLogin.response.status, 200);
 

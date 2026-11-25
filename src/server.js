@@ -40,7 +40,7 @@ function auth(req,res,next){
  if(!token)return res.status(401).json({error:"Войдите в аккаунт, чтобы продолжить"});
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
-  const u=db.prepare("SELECT id,name,email,phone,role,staff_role staffRole,token_version tokenVersion,must_change_password mustChangePassword,is_active isActive FROM users WHERE id=?").get(p.sub);
+  const u=db.prepare("SELECT id,name,email,phone,phone_e164,role,staff_role staffRole,token_version tokenVersion,must_change_password mustChangePassword,is_active isActive FROM users WHERE id=?").get(p.sub);
   if(!u)return res.status(401).json({error:"Пользователь не найден"});
   if(!u.isActive)return res.status(403).json({error:"Учётная запись отключена. Обратитесь к администратору"});
   if((p.tokenVersion??0)!==u.tokenVersion)return res.status(401).json({error:"Сессия отозвана. Войдите снова"});
@@ -275,8 +275,7 @@ app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
  res.json({ok:true,active:p.data.active,sessionsRevoked:true});
 });
 
-const register=z.object({name:z.string().trim().min(2).max(80),email:z.string().trim().email().max(160),password:z.string().min(8).max(100),phone:z.string().trim().max(30).optional().default("")});
-const login=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
+const normalizeRuPhone=value=>{let d=String(value||"").replace(/\D/g,"");if(d.length===11&&d[0]==="8")d="7"+d.slice(1);if(d.length===10)d="7"+d;return /^7\d{10}$/.test(d)?"+"+d:null;};
 const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30),promoCode:z.string().trim().max(32).optional().default(""),extras:z.array(z.object({serviceId:z.number().int().positive(),quantity:z.number().int().min(1).max(10).optional().default(1)})).max(10).optional().default([]),loyaltyPoints:z.number().int().min(0).max(1000000).optional().default(0)});
 const isDateOnly=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;};
 const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
@@ -335,22 +334,20 @@ const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.star
 const getBookingExtras=bookingId=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE booking_id=?").all(bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
+const staffLogin=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
+// Keep password login for administrators and staff consoles; customer login is phone OTP only.
 app.post("/api/auth/register",(req,res)=>{
- const p=register.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте введённые данные"});
- const {name,email,password,phone}=p.data;
- if(db.prepare("SELECT id FROM users WHERE email=?").get(email))return res.status(409).json({error:"Этот email уже зарегистрирован"});
- const id=Number(db.prepare("INSERT INTO users(name,email,phone,password_hash) VALUES(?,?,?,?)").run(name,email,phone,bcrypt.hashSync(password,12)).lastInsertRowid);
- const user={id,name,email,phone,role:"customer"};res.status(201).json({token:sign(user),user});
+ const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().min(10).max(30),password:z.string().min(8).max(100)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите имя, корректный российский номер и пароль не короче 8 символов"});
+ const phone=normalizeRuPhone(p.data.phone);if(!phone)return res.status(400).json({error:"Введите российский номер в формате +7 900 000-00-00"});
+ if(db.prepare("SELECT id FROM users WHERE phone_e164=?").get(phone))return res.status(409).json({error:"Этот номер уже зарегистрирован. Войдите в аккаунт"});
+ const email="phone."+phone.slice(1)+"@phone.topavto.local";
+ try{const id=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash) VALUES(?,?,?,?,?)").run(p.data.name,email,phone,phone,bcrypt.hashSync(p.data.password,12)).lastInsertRowid);const row=db.prepare("SELECT * FROM users WHERE id=?").get(id);const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:false,isActive:true};const token=sign(user,"30d");res.status(201).json({token,user});}catch(error){if(String(error.message).includes("UNIQUE"))return res.status(409).json({error:"Этот номер уже зарегистрирован"});throw error;}
 });
 app.post("/api/auth/login",(req,res)=>{
- const p=login.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
- const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);
- if(!row||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный email или пароль"});
- const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};
- const remember=p.data.remember,expiresIn=remember?"30d":"7d",token=sign(user,expiresIn);
- if(user.role==="admin")res.cookie("drivenow_admin_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/api/admin",maxAge:(remember?30:7)*24*60*60*1000});
- res.json({token,user});
-});
+ const phone=normalizeRuPhone(req.body?.phone);
+ if(phone){const p=z.object({phone:z.string().min(10).max(30),password:z.string().min(1).max(100),remember:z.boolean().optional().default(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите номер телефона и пароль"});const row=db.prepare("SELECT * FROM users WHERE phone_e164=?").get(phone);if(!row||row.role!=="customer"||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const token=sign(user,p.data.remember?"30d":"7d");return res.json({token,user});}
+ const p=staffLogin.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите рабочий email и пароль"});const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);if(!row||(!row.role||(row.role==="customer"&&!row.staff_role&&row.phone_e164))||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверные учётные данные"});const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const remember=p.data.remember,token=sign(user,remember?"30d":"7d");if(user.role==="admin")res.cookie("drivenow_admin_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/api/admin",maxAge:(remember?30:7)*24*60*60*1000});res.json({token,user});});
 app.post("/api/auth/logout",(req,res)=>{
  res.clearCookie("drivenow_admin_session",{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"lax",path:"/api/admin"});
  res.json({ok:true});
@@ -371,8 +368,9 @@ app.post("/api/auth/change-password",auth,(req,res)=>{
 });
 app.patch("/api/profile",auth,(req,res)=>{
  const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().max(30).optional().default("")}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Имя должно содержать минимум 2 символа; проверьте телефон"});
- db.prepare("UPDATE users SET name=?,phone=? WHERE id=?").run(p.data.name,p.data.phone,req.user.id);
+ if(!p.success)return res.status(400).json({error:"Проверьте имя и телефон"});
+ if(normalizeRuPhone(p.data.phone)!==req.user.phone_e164)return res.status(409).json({error:"Для смены номера обратитесь в поддержку TopAvto, чтобы сохранить безопасность аккаунта"});
+ db.prepare("UPDATE users SET name=? WHERE id=?").run(p.data.name,req.user.id);
  const user=db.prepare("SELECT id,name,email,phone,role FROM users WHERE id=?").get(req.user.id);
  res.json({user});
 });
