@@ -1150,7 +1150,7 @@ app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>up
  if(rejectInvalidUpload(req,res,{imagesOnly:true}))return;
  const chargeCustomer=req.body.chargeCustomer==="true"||req.body.chargeCustomer==="1";
  const currentRole=req.user.role==="admin"?"admin":req.user.staffRole;
- if(chargeCustomer&&!["admin","manager"].includes(currentRole)){if(req.file)fs.unlinkSync(req.file.path);return res.status(403).json({error:"Только менеджер может начислить платёж клиенту"});}
+ if(chargeCustomer&&!["admin","owner","manager"].includes(currentRole)){if(req.file)fs.unlinkSync(req.file.path);return res.status(403).json({error:"Только менеджер может начислить платёж клиенту"});}
  const p=z.object({
   incidentType:z.enum(["damage","accident","traffic_fine","fuel","other"]),
   description:z.string().trim().min(3).max(1000),
