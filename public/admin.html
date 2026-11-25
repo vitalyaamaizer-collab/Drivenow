@@ -130,7 +130,21 @@ html{width:100%;max-width:100%;overflow-x:hidden;-webkit-text-size-adjust:100%;}
 </section>
 <section id="auditTab" class="hidden">
  <div class="heading"><div><h1>Журнал действий</h1><div class="sub">История изменений сотрудников и ключевых операций в системе</div></div><button class="btn" onclick="loadAudit()">↻ Обновить</button></div>
- <div class="panel"><div class="notice">Журнал не хранит пароли, паспортные данные, телефоны, email клиентов или содержимое документов. Отображаются только технические события и безопасные метаданные.</div><div class="table-wrap" id="auditRows"></div></div>
+ <div class="panel">
+  <div class="notice">Журнал не хранит пароли, паспортные данные, телефоны, email клиентов или содержимое документов. Отображаются только технические события и безопасные метаданные.</div>
+  <div class="row" style="flex-wrap:wrap;align-items:end;margin:14px 0">
+   <label class="field">С даты<input id="auditFrom" type="date"></label>
+   <label class="field">По дату<input id="auditTo" type="date"></label>
+   <label class="field">Роль<select id="auditRole"><option value="">Все роли</option><option value="admin">Администратор</option><option value="manager">Менеджер</option><option value="operator">Оператор</option><option value="mechanic">Механик</option><option value="accountant">Бухгалтер</option><option value="customer">Клиент</option><option value="system">Система</option></select></label>
+   <label class="field">Действие<input id="auditAction" maxlength="100" placeholder="Например, booking.cancel"></label>
+   <label class="field">Тип объекта<input id="auditEntityType" maxlength="100" placeholder="booking, payment…"></label>
+   <label class="field">Поиск<input id="auditSearch" maxlength="120" placeholder="Текст, ID, действие"></label>
+   <button class="btn primary" type="button" onclick="loadAudit()">Применить</button>
+   <button class="btn" type="button" onclick="exportAuditCsv()">Экспорт CSV</button>
+  </div>
+  <div class="sub" id="auditSummary" aria-live="polite"></div>
+  <div class="table-wrap" id="auditRows"></div>
+ </div>
 </section>
 <section id="loyaltyTab" class="hidden">
  <div class="heading"><div><h1>Программа лояльности</h1><div class="sub">Настройте начисление и списание баллов. Значение 0 отключает соответствующую функцию</div></div><button class="btn" onclick="loadLoyaltySettings()">↻ Обновить</button></div>
