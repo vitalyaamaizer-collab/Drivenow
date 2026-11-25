@@ -323,6 +323,9 @@ if (!englishFleetNamesMigration) {
  }
 
  
+ // Legacy staff roles are consolidated into the single manager account type.
+ db.exec("UPDATE users SET staff_role = \"manager\" WHERE staff_role IN (\"operator\",\"mechanic\",\"accountant\")");
+
  // Promo campaigns and one-time booking redemptions.
  const bookingColumns = db.pragma("table_info(bookings)");
  if (!bookingColumns.some(column => column.name === "review_status")) {
