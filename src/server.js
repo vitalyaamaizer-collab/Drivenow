@@ -381,7 +381,7 @@ app.post("/api/auth/change-password",auth,(req,res)=>{
  if(p.data.currentPassword===p.data.newPassword)return res.status(400).json({error:"Новый пароль должен отличаться от текущего"});
  const nextVersion=row.token_version+1;
  db.prepare("UPDATE users SET password_hash=?,token_version=?,must_change_password=0 WHERE id=?").run(bcrypt.hashSync(p.data.newPassword,12),nextVersion,req.user.id);
- const user={...req.user,tokenVersion:nextVersion,mustChangePassword:false},token=sign(user,"30d");setSessionCookie(res,token,true);
+ const user={...req.user,tokenVersion:nextVersion,mustChangePassword:false},token=sign(user,"30d");setSessionCookie(res,token,true,req.user.role!=="customer"||!!req.user.staffRole);
  writeAudit(req,"auth.password.change","user",req.user.id,{sessionsRevoked:true});
  res.json({ok:true,token,user});
 });
