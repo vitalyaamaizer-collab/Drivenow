@@ -25,6 +25,16 @@ const server=spawn(process.execPath,["src/server.js"],{cwd:process.cwd(),env:{
 let output="";
 server.stdout.on("data",x=>output+=x.toString());server.stderr.on("data",x=>output+=x.toString());
 let browser;
+async function drawCustomerSignature(page){
+  const box=await page.locator("#inspectionSignatureCanvas").boundingBox();
+  assert.ok(box,"signature canvas must be visible");
+  await page.mouse.move(box.x+box.width*0.15,box.y+box.height*0.65);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width*0.32,box.y+box.height*0.35,{steps:4});
+  await page.mouse.move(box.x+box.width*0.48,box.y+box.height*0.68,{steps:4});
+  await page.mouse.move(box.x+box.width*0.72,box.y+box.height*0.38,{steps:4});
+  await page.mouse.up();
+}
 try {
   let ready=false;
   for(let i=0;i<80;i++){
@@ -117,13 +127,17 @@ try {
   assert.equal(await staff.locator("#inspectionPhotoPreview img").count(),2);
   await staff.locator("#inspectionKm").fill("45000");
   await staff.locator("#inspectionFuel").fill("85");
-  await staff.locator("#inspectionSigner").fill("Тестовый менеджер");
-  await staff.locator("#inspectionSignature").fill("Тестовый менеджер");
+  await staff.locator("#inspectionSigner").fill("Browser Test Client");
+  await staff.locator("#inspectionSignature").fill("Browser Test Client");
+  await staff.locator("#damageMap").click({position:{x:110,y:140}});
+  assert.equal(await staff.locator("#damageMarkCount").innerText(),"Отметок: 1");
+  await drawCustomerSignature(staff);
   await staff.locator("#inspectionSubmit").click();
   await staff.locator("#inspectionDialog.open").waitFor({state:"hidden",timeout:10000});
-  await staff.locator("#operationRows").locator("p.muted").filter({hasText:"handover: 45000 км"}).waitFor({timeout:10000});
+  await staff.locator("#operationRows").locator("p.muted").filter({hasText:"Выдача: 45000 км"}).waitFor({timeout:10000});
   const handoverCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   assert.equal(await handoverCard.locator("img.inspection-photo-thumb").count(),2);
+  assert.equal(await handoverCard.getByRole("link",{name:"Открыть акт / PDF"}).count(),1);
 
   const refreshedCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await refreshedCard.getByRole("button",{name:"Оформить возврат"}).click();
@@ -132,14 +146,16 @@ try {
   ]);
   await staff.locator("#inspectionKm").fill("45020");
   await staff.locator("#inspectionFuel").fill("65");
-  await staff.locator("#inspectionSigner").fill("Тестовый менеджер");
-  await staff.locator("#inspectionSignature").fill("Тестовый менеджер");
+  await staff.locator("#inspectionSigner").fill("Browser Test Client");
+  await staff.locator("#inspectionSignature").fill("Browser Test Client");
+  await drawCustomerSignature(staff);
   await staff.locator("#inspectionSubmit").click();
   await staff.locator("#inspectionDialog.open").waitFor({state:"hidden",timeout:10000});
   const completedCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await completedCard.getByText("completed").waitFor({timeout:10000});
-  await completedCard.locator("p.muted").filter({hasText:"return: 45020 км"}).waitFor({timeout:10000});
+  await completedCard.locator("p.muted").filter({hasText:"Возврат: 45020 км"}).waitFor({timeout:10000});
   assert.equal(await completedCard.locator("img.inspection-photo-thumb").count(),3);
+  assert.equal(await completedCard.getByRole("link",{name:"Открыть акт / PDF"}).count(),2);
 
 
   const accountantCreated=await admin.evaluate(async()=>{
