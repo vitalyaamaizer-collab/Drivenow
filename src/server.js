@@ -1521,8 +1521,8 @@ app.post("/api/admin/cars/:id/documents",auth,fleetAccess,(req,res)=>{
   documentType:z.enum(["osago","kasko","sts","pts","diagnostic_card","other"]),
   documentNumber:z.string().trim().max(80).optional().default(""),
   issuer:z.string().trim().max(120).optional().default(""),
-  issuedOn:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional().default(null),
-  expiresOn:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional().default(null),
+  issuedOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().default(null),
+  expiresOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().default(null),
   notes:z.string().trim().max(500).optional().default("")
  }).safeParse(req.body);
  if(!p.success||(p.data.issuedOn&&!isDateOnly(p.data.issuedOn))||(p.data.expiresOn&&!isDateOnly(p.data.expiresOn))||(p.data.issuedOn&&p.data.expiresOn&&p.data.expiresOn<p.data.issuedOn))return res.status(400).json({error:"Проверьте тип документа, номер и даты"});
