@@ -770,8 +770,55 @@ app.delete("/api/admin/cars/:id",auth,admin,(req,res)=>{
  db.prepare("DELETE FROM cars WHERE id=?").run(id);res.json({ok:true});
 });
 app.get("/api/admin/customers",auth,admin,(req,res)=>{
- const q=String(req.query.search||'').slice(0,80);const rows=db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.loyalty_points loyaltyPoints,u.created_at createdAt,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') THEN b.total_price ELSE 0 END),0) spent FROM users u LEFT JOIN bookings b ON b.user_id=u.id WHERE u.role='customer' AND (u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone,'') LIKE ?) GROUP BY u.id ORDER BY u.created_at DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`);
- res.json({customers:rows});
+ const q=String(req.query.search||"").trim().slice(0,80),segment=String(req.query.segment||"all");
+ if(!["all","repeat","high_value","pending","new"].includes(segment))return res.status(400).json({error:"Неизвестный сегмент клиентов"});
+ const rows=db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.loyalty_points loyaltyPoints,u.created_at createdAt,
+  COUNT(b.id) bookings,
+  SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END) completedBookings,
+  SUM(CASE WHEN b.status='cancelled' THEN 1 ELSE 0 END) cancelledBookings,
+  SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='pending' THEN 1 ELSE 0 END) pendingBookings,
+  COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0) spent,
+  MAX(b.created_at) lastBookingAt
+  FROM users u LEFT JOIN bookings b ON b.user_id=u.id
+  WHERE u.role='customer' AND (u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone,'') LIKE ?)
+  GROUP BY u.id
+  HAVING (?='all' OR (?='repeat' AND COUNT(b.id)>=2) OR (?='high_value' AND COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0)>=50000) OR (?='pending' AND SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='pending' THEN 1 ELSE 0 END)>0) OR (?='new' AND COUNT(b.id)=0))
+  ORDER BY COALESCE(MAX(b.created_at),u.created_at) DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`,segment,segment,segment,segment,segment);
+ res.json({customers:rows.map(row=>({...row,bookings:Number(row.bookings||0),completedBookings:Number(row.completedBookings||0),cancelledBookings:Number(row.cancelledBookings||0),pendingBookings:Number(row.pendingBookings||0),loyaltyPoints:Number(row.loyaltyPoints||0),spent:Number(row.spent||0)}))});
+});
+app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер клиента"});
+ const customer=db.prepare("SELECT id,name,email,phone,created_at createdAt,loyalty_points loyaltyPoints FROM users WHERE id=? AND role='customer'").get(id);
+ if(!customer)return res.status(404).json({error:"Клиент не найден"});
+ const stats=db.prepare(`SELECT COUNT(*) totalBookings,
+  SUM(CASE WHEN b.status='completed' THEN 1 ELSE 0 END) completedBookings,
+  SUM(CASE WHEN b.status='cancelled' THEN 1 ELSE 0 END) cancelledBookings,
+  SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='pending' THEN 1 ELSE 0 END) pendingBookings,
+  SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END) activeBookings,
+  COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0) rentalVolume,
+  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.user_id=? AND p.status='paid'),0) paidAmount
+  FROM bookings b WHERE b.user_id=?`).get(id,id);
+ const bookings=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.days,b.price_per_day pricePerDay,b.total_price totalPrice,b.status,b.review_status reviewStatus,b.rejection_reason rejectionReason,b.created_at createdAt,
+  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id=b.id AND p.status='paid'),0) paidAmount,
+  (SELECT p.status FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) paymentStatus
+  FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.user_id=? ORDER BY b.created_at DESC,b.id DESC LIMIT 100`).all(id);
+ const profileDocuments=db.prepare("SELECT document_type documentType,mime_type mimeType,created_at createdAt FROM profile_documents WHERE user_id=? ORDER BY document_type").all(id);
+ const bookingDocuments=db.prepare(`SELECT d.id,d.booking_id bookingId,d.document_type documentType,d.status,d.review_note reviewNote,d.created_at createdAt,b.start_date startDate
+  FROM documents d JOIN bookings b ON b.id=d.booking_id WHERE d.user_id=? ORDER BY d.created_at DESC LIMIT 50`).all(id);
+ const loyalty=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,created_at createdAt FROM loyalty_ledger WHERE user_id=? ORDER BY id DESC LIMIT 20").all(id);
+ const unreadNotifications=db.prepare("SELECT COUNT(*) count FROM notifications WHERE user_id=? AND read_at IS NULL").get(id).count;
+ res.json({customer:{...customer,loyaltyPoints:Number(customer.loyaltyPoints||0)},stats:Object.fromEntries(Object.entries(stats).map(([key,value])=>[key,Number(value||0)])),bookings,documents:{profile:profileDocuments,history:bookingDocuments},loyalty,unreadNotifications});
+});
+app.post("/api/admin/customers/:id/offer",auth,admin,(req,res)=>{
+ const id=Number(req.params.id),p=z.object({title:z.string().trim().min(3).max(80),message:z.string().trim().min(5).max(500)}).safeParse(req.body);
+ if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер клиента"});
+ if(!p.success)return res.status(400).json({error:"Заголовок должен быть 3–80 символов, сообщение — 5–500"});
+ const customer=db.prepare("SELECT id FROM users WHERE id=? AND role='customer' AND is_active=1").get(id);
+ if(!customer)return res.status(404).json({error:"Активный клиент не найден"});
+ const result=db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)").run(id,p.data.title,p.data.message);
+ writeAudit(req,"customer.offer.send","customer",id,{notificationId:Number(result.lastInsertRowid),title:p.data.title});
+ res.status(201).json({ok:true,notificationId:Number(result.lastInsertRowid)});
 });
 // Stage 5: secure document workflow, payment status, contracts and notifications
 const privateDir=path.resolve(process.env.PRIVATE_UPLOADS_DIR||path.join(here,"../private_uploads"));fs.mkdirSync(privateDir,{recursive:true});
