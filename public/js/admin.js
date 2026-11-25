@@ -1,0 +1,166 @@
+const $=id=>document.getElementById(id);let token='',me=null,cars=[],bookings=[],customers=[],documents=[];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(Number(n||0));
+const date=s=>s?new Date(s+'T00:00:00').toLocaleDateString('ru-RU'):'—';
+const status=s=>`<span class="pill ${s}">${({confirmed:'Подтверждено',cancelled:'Отменено',completed:'Завершено'}[s]||s)}</span>`;
+async function api(url,opts={}){const r=await fetch('/api'+url,{...opts,headers:{'Content-Type':'application/json','X-TopAvto-Portal':'staff',...(token?{Authorization:'Bearer '+token}:{}),...(opts.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||'Ошибка запроса');return d}
+function showApp(user){me=user;$('loginView').classList.add('hidden');$('app').classList.remove('hidden');$('adminEmail').textContent=user.email;}
+async function boot(){try{const d=await api('/admin/session');if(d.user.role!=='admin')throw Error('Эта учётная запись не является администратором');showApp(d.user);await loadOverview()}catch(e){token='';$('loginView').classList.remove('hidden');$('app').classList.add('hidden');$('loginError').textContent=e.message}}
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value,remember:$('remember').checked})});if(d.user.role!=='admin')throw Error('Недостаточно прав: требуется роль admin');token='';showApp(d.user);await loadOverview()}catch(err){$('loginError').textContent=err.message}});
+$('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}finally{token='';location.reload()}};
+function activate(tab){document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['overview','bookings','cars','customers','documents','staff','promos','extras','tariffs','audit','loyalty'].forEach(t=>$(t+'Tab').classList.toggle('hidden',t!==tab));$('pageTitle').textContent=({overview:'Обзор',bookings:'Бронирования',cars:'Автопарк',customers:'Клиенты',documents:'Документы',staff:'Сотрудники',promos:'Промокоды',extras:'Дополнительные услуги',tariffs:'Тарифы',audit:'Журнал действий',loyalty:'Лояльность'})[tab];({overview:loadOverview,bookings:loadBookings,cars:loadCars,customers:loadCustomers,documents:loadDocuments,staff:loadStaff,promos:loadPromos,extras:loadExtras,tariffs:loadTariffs,audit:loadAudit,loyalty:loadLoyaltySettings})[tab]()}
+document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>activate(b.dataset.tab));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>activate(b.dataset.go));
+function table(headers,rows){return rows.length?`<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`:'<div class="empty">Пока нет данных</div>'}
+async function loadOverview(){try{const d=await api('/admin/overview'),b=d.bookings;$('metrics').innerHTML=[['Бронирования',b.total||0,`${b.active||0} активных`],['Оплачено',money(b.paidRevenue),'Фактически полученные платежи'],['Потенциальная выручка',money(b.bookedRevenue),'Подтверждённые и завершённые аренды'],['Загрузка автопарка',(d.utilization||0)+'%','Занятость за последние 30 дней'],['Клиенты',d.customers,'Зарегистрировано'],['Автомобили',d.cars.active||0,`из ${d.cars.total} в базе`]].map(x=>`<div class="metric"><div class="metric-label">${x[0]}</div><div class="metric-value">${x[1]}</div><div class="metric-note">${x[2]}</div></div>`).join('');const max=Math.max(1,...d.monthly.map(x=>x.revenue));$('chart').innerHTML=d.monthly.length?d.monthly.map(x=>`<div class="bar-col"><div class="bar-track" title="${money(x.revenue)}"><div class="bar" style="height:${Math.max(2,x.revenue/max*100)}%"></div></div><div class="bar-label">${esc(x.month.slice(5))}/${esc(x.month.slice(2,4))}</div></div>`).join(''):'<div class="empty">Нет данных за выбранный период</div>';$('recent').innerHTML=table(['№','Автомобиль','Клиент','Даты','Сумма','Статус'],d.recent.map(x=>`<tr><td>#${x.id}</td><td>${esc(x.carName)}</td><td>${esc(x.customerName)}</td><td>${date(x.startDate)} — ${date(x.endDate)}</td><td>${money(x.totalPrice)}</td><td>${status(x.status)}</td></tr>`))}catch(e){alert(e.message)}}
+async function loadBookings(){try{bookings=(await api('/admin/bookings')).bookings;renderBookings()}catch(e){alert(e.message)}}
+function renderBookings(){const q=$('bookingSearch').value.toLowerCase(),st=$('bookingStatus').value;const rows=bookings.filter(b=>(!st||b.status===st)&&[b.customerName,b.carName,b.userEmail,b.customerPhone].join(' ').toLowerCase().includes(q));$('bookingsTable').innerHTML=table(['№','Клиент','Контакты','Автомобиль','Период','Доп. услуги','Сумма','Статус','Действие'],rows.map(b=>`<tr><td>#${b.id}</td><td>${esc(b.customerName)}</td><td>${esc(b.userEmail)}<br>${esc(b.customerPhone)}</td><td>${esc(b.carName)}</td><td>${date(b.startDate)} — ${date(b.endDate)}</td><td>${b.extras?.length?b.extras.map(x=>esc(x.name)).join(', '):'—'}</td><td>${money(b.totalPrice)}</td><td>${status(b.status)}</td><td><select class="field" style="min-width:135px;padding:6px" onchange="setStatus(${b.id},this.value)" ${b.status==='cancelled'?'':' ' }><option value="confirmed" ${b.status==='confirmed'?'selected':''}>Подтверждено</option><option value="completed" ${b.status==='completed'?'selected':''}>Завершено</option><option value="cancelled" ${b.status==='cancelled'?'selected':''}>Отменено</option></select></td></tr>`))}
+async function setStatus(id,statusValue){try{await api(`/admin/bookings/${id}/status`,{method:'PATCH',body:JSON.stringify({status:statusValue})});await loadBookings()}catch(e){alert(e.message);loadBookings()}}
+$('bookingSearch').oninput=renderBookings;$('bookingStatus').onchange=renderBookings;
+async function loadCars(){try{cars=(await api('/admin/cars')).cars;renderCars()}catch(e){alert(e.message)}}
+function renderCars(){const q=$('carSearch').value.toLowerCase();$('carsTable').innerHTML=table(['Автомобиль','Класс','Цена / день','Трансмиссия','Статус','Действия'],cars.filter(c=>(c.name+' '+c.class).toLowerCase().includes(q)).map(c=>`<tr><td><div class="carname"><img src="${esc(c.imageUrl)}" onerror="this.style.visibility='hidden'"><div><b>${esc(c.name)}</b><br><span class="sub">${c.year} · ${c.seats} мест</span></div></div></td><td>${esc(c.class)}</td><td>${money(c.pricePerDay)}</td><td>${esc(c.transmission)}</td><td>${c.active?'<span class="pill confirmed">Активен</span>':'<span class="pill">Скрыт</span>'}</td><td><div class="actions"><button class="btn small" onclick="editCar(${c.id})">Изменить</button><button class="btn small danger" onclick="deleteCar(${c.id})">Удалить</button></div></td></tr>`))}
+$('carSearch').oninput=renderCars;
+function resetCarForm(){ $('carForm').reset();$('carId').value='';$('carYear').value=new Date().getFullYear();$('carSeats').value=5;$('carTransmission').value='Автомат';$('carActive').checked=true;$('carFormTitle').textContent='Новый автомобиль';$('carError').textContent='';}
+function openCarForm(){ $('carFormBox').classList.add('open');$('carFormBox').scrollIntoView({behavior:'smooth',block:'start'}) }
+$('addCar').onclick=()=>{resetCarForm();openCarForm()};$('closeCarForm').onclick=$('cancelCar').onclick=()=> $('carFormBox').classList.remove('open');
+window.editCar=id=>{const c=cars.find(x=>x.id===id);if(!c)return;resetCarForm();$('carId').value=c.id;$('carName').value=c.name;$('carYear').value=c.year;$('carClass').value=c.class;$('carPrice').value=c.pricePerDay;$('carTransmission').value=c.transmission;$('carFuel').value=c.fuel;$('carSeats').value=c.seats;$('carImage').value=c.imageUrl;$('carActive').checked=c.active;$('carFormTitle').textContent='Редактировать автомобиль';openCarForm()};
+$('carForm').onsubmit=async e=>{e.preventDefault();const id=$('carId').value,payload={name:$('carName').value,year:+$('carYear').value,class:$('carClass').value,pricePerDay:+$('carPrice').value,transmission:$('carTransmission').value,fuel:$('carFuel').value,seats:+$('carSeats').value,imageUrl:$('carImage').value,active:$('carActive').checked};try{await api(id?`/admin/cars/${id}`:'/admin/cars',{method:id?'PUT':'POST',body:JSON.stringify(payload)});$('carFormBox').classList.remove('open');await loadCars()}catch(e){$('carError').textContent=e.message}};
+window.deleteCar=async id=>{if(!confirm('Удалить автомобиль? Если у него есть активные брони, удаление будет запрещено.'))return;try{await api(`/admin/cars/${id}`,{method:'DELETE'});await loadCars()}catch(e){alert(e.message)}};
+async function loadDocuments(){
+ try{
+  const [docs,settings]=await Promise.all([api('/admin/documents'),api('/admin/settings/document-verification')]);
+  documents=docs.documents||[];
+  $('requireApprovedDocuments').checked=!!settings.requireApprovedDocuments;
+  renderDocuments();
+ }catch(e){$('documentRequirementMessage').textContent=e.message}
+}
+$('requireApprovedDocuments').onchange=async()=>{
+ const required=$('requireApprovedDocuments').checked;
+ $('documentRequirementMessage').textContent='';
+ try{await api('/admin/settings/document-verification',{method:'PUT',body:JSON.stringify({required})});$('documentRequirementMessage').textContent=required?'Проверка перед оплатой и выдачей включена':'Обязательная проверка отключена'}
+ catch(e){$('requireApprovedDocuments').checked=!required;$('documentRequirementMessage').textContent=e.message}
+};
+function renderDocuments(){const st=$('documentStatus').value,rows=documents.filter(d=>!st||d.status===st);$('documentsTable').innerHTML=table(['№','Клиент','Бронирование','Тип','Файл','Статус','Решение'],rows.map(d=>`<tr><td>#${d.id}</td><td>${esc(d.customerName)}<br><span class="sub">${esc(d.startDate)} — ${esc(d.endDate)}</span></td><td>#${d.bookingId}</td><td>${d.documentType==='passport'?'Паспорт':'Водительское удостоверение'}</td><td><button class="btn small" onclick="openDocument(${d.id})">${esc(d.originalName)}</button></td><td>${status(d.status)}</td><td>${d.status==='pending'?`<div class="actions"><button class="btn small" onclick="reviewDocument(${d.id},'approved')">Одобрить</button><button class="btn small danger" onclick="reviewDocument(${d.id},'rejected')">Отклонить</button></div>`:esc(d.reviewNote||'—')}</td></tr>`))}
+window.openDocument=async id=>{try{const r=await fetch('/api/admin/documents/'+id+'/file',{headers:{Authorization:'Bearer '+token,'X-TopAvto-Portal':'staff'}});if(!r.ok)throw new Error('Не удалось открыть документ');const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}catch(e){alert(e.message)}};
+window.reviewDocument=async(id,statusValue)=>{const note=statusValue==='rejected'?prompt('Причина отклонения (будет видна клиенту):')||'Документ отклонён.':'';try{await api('/admin/documents/'+id+'/review',{method:'PATCH',body:JSON.stringify({status:statusValue,note})});await loadDocuments()}catch(e){alert(e.message)}};
+$('documentStatus').onchange=renderDocuments;
+async function downloadBackup(){
+ try{
+  const response=await fetch('/api/admin/backup',{headers:{Authorization:'Bearer '+token,'X-TopAvto-Portal':'staff'}});
+  if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'Не удалось создать резервную копию')}
+  const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download='topavto-backup-'+new Date().toISOString().slice(0,10)+'.tar.gz';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+ }catch(error){alert(error.message)}
+}
+async function loadLoyaltySettings(){
+ try{
+  const d=await api('/admin/loyalty/settings'),s=d.settings||{};
+  $('loyaltyEarnPercent').value=s.earnPercent??0;
+  $('loyaltyMaxRedeemPercent').value=s.maxRedeemPercent??0;
+ }catch(e){$('loyaltySettingsMessage').textContent=e.message}
+}
+$('loyaltySettingsForm').onsubmit=async e=>{
+ e.preventDefault();$('loyaltySettingsMessage').textContent='';
+ const payload={earnPercent:Number($('loyaltyEarnPercent').value),maxRedeemPercent:Number($('loyaltyMaxRedeemPercent').value)};
+ try{await api('/admin/loyalty/settings',{method:'PUT',body:JSON.stringify(payload)});$('loyaltySettingsMessage').textContent='Настройки сохранены'}
+ catch(err){$('loyaltySettingsMessage').textContent=err.message}
+};
+function auditParams(){
+ const params=new URLSearchParams();
+ const fields={from:'auditFrom',to:'auditTo',actorRole:'auditRole',action:'auditAction',entityType:'auditEntityType',search:'auditSearch'};
+ for(const [key,id] of Object.entries(fields)){const value=$(id)?.value?.trim();if(value)params.set(key,value)}
+ return params;
+}
+async function loadAudit(){
+ try{
+  const params=auditParams();params.set('limit','500');
+  const d=await api('/admin/audit?'+params.toString());
+  const actions={ 'staff.create':'Создание сотрудника','staff.role.update':'Изменение роли','staff.status.update':'Статус учётной записи','promo.create':'Создание промокода','promo.active.update':'Статус промокода','extra.create':'Создание услуги','extra.active.update':'Статус услуги','tariff.create':'Создание тарифа','tariff.active.update':'Статус тарифа','expense.create':'Добавление расхода','maintenance.create':'Планирование ТО','maintenance.status.update':'Статус ТО','booking.create':'Создание брони','booking.cancel':'Отмена брони','booking.status.update':'Статус брони','booking.cancellation_request.create':'Запрос на отмену брони','booking.cancellation_request.status':'Решение по запросу отмены','penalty.create':'Доп. начисление','penalty.status.update':'Статус начисления','vehicle.inspection':'Осмотр автомобиля','incident.create':'Регистрация инцидента','incident.status.update':'Статус инцидента','loyalty.settings.update':'Настройки лояльности','backup.download':'Скачивание бэкапа','documents.requirement.update':'Требование проверки документов','document.review':'Решение по документу','auth.password.change':'Смена пароля','payment.refund.request':'Запрос возврата','payment.refund.status':'Статус возврата' };
+  $('auditSummary').textContent='Найдено событий: '+d.total+'. Показано: '+(d.events||[]).length+'.';
+  $('auditRows').innerHTML=table(['Дата','Сотрудник','Роль','Действие','Объект','Детали'],(d.events||[]).map(e=>`<tr><td>${esc(e.createdAt)}</td><td>${e.actorUserId?'#'+e.actorUserId:'Система'}</td><td>${esc(e.actorRole)}</td><td>${esc(actions[e.action]||e.action)}</td><td>${esc(e.entityType)} ${esc(e.entityId)}</td><td><small>${esc(JSON.stringify(e.details||{}))}</small></td></tr>`));
+ }catch(e){$('auditRows').textContent=e.message;$('auditSummary').textContent='Не удалось загрузить журнал'}
+}
+window.exportAuditCsv=async()=>{
+ try{
+  const response=await fetch(API+'/admin/audit/export?'+auditParams().toString(),{headers:{Authorization:'Bearer '+token,'X-TopAvto-Portal':'staff'}});
+  if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||'Не удалось экспортировать журнал')}
+  const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download='topavto-audit-'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+ }catch(e){alert(e.message)}
+};
+async function loadTariffs(){
+ try{
+  const d=await api('/admin/tariffs');
+  $('tariffRows').innerHTML=table(['Минимальный срок','Скидка','Статус'],(d.rules||[]).map(x=>`<tr><td>От ${x.minDays} суток</td><td><b>${x.discountPercent}%</b></td><td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${x.active?'checked':''} onchange="setTariffActive(${x.id},this.checked)"> ${x.active?'Активно':'Отключено'}</label></td></tr>`));
+ }catch(e){$('tariffRows').textContent=e.message}
+}
+window.setTariffActive=async(id,active)=>{
+ try{await api('/admin/tariffs/'+id,{method:'PATCH',body:JSON.stringify({active})});await loadTariffs()}
+ catch(e){alert(e.message);await loadTariffs()}
+};
+$('tariffForm').onsubmit=async e=>{
+ e.preventDefault();$('tariffMessage').textContent='';
+ const payload={minDays:Number($('tariffMinDays').value),discountPercent:Number($('tariffDiscountPercent').value),active:true};
+ try{await api('/admin/tariffs',{method:'POST',body:JSON.stringify(payload)});$('tariffForm').reset();$('tariffMessage').textContent='Тариф добавлен';await loadTariffs()}
+ catch(err){$('tariffMessage').textContent=err.message}
+};
+async function loadExtras(){
+ try{
+  const d=await api('/admin/extras');
+  $('extraRows').innerHTML=table(['Услуга','Код','Тариф','Стоимость','Статус'],(d.extras||[]).map(x=>`<tr><td><b>${esc(x.name)}</b><br><small>${esc(x.description||'')}</small></td><td>${esc(x.code)}</td><td>${x.priceType==='daily'?'За сутки':'Разово'}</td><td>${money(x.price)}</td><td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${x.active?'checked':''} onchange="setExtraActive(${x.id},this.checked)"> ${x.active?'Активна':'Отключена'}</label></td></tr>`));
+ }catch(e){$('extraRows').textContent=e.message}
+}
+window.setExtraActive=async(id,active)=>{
+ try{await api('/admin/extras/'+id,{method:'PATCH',body:JSON.stringify({active})});await loadExtras()}
+ catch(e){alert(e.message);await loadExtras()}
+};
+$('extraForm').onsubmit=async e=>{
+ e.preventDefault();$('extraMessage').textContent='';
+ const payload={code:$('extraCode').value.trim().toUpperCase(),name:$('extraName').value.trim(),description:$('extraDescription').value.trim(),priceType:$('extraPriceType').value,price:Number($('extraPrice').value),active:true};
+ try{await api('/admin/extras',{method:'POST',body:JSON.stringify(payload)});$('extraForm').reset();$('extraMessage').textContent='Услуга добавлена';await loadExtras()}
+ catch(err){$('extraMessage').textContent=err.message}
+};
+async function loadPromos(){
+ try{
+  const d=await api('/admin/promos');
+  $('promoRows').innerHTML=table(['Код','Скидка','Использовано','Период','Статус'],(d.promos||[]).map(p=>`<tr><td><b>${esc(p.code)}</b></td><td>${p.discountType==='percent'?p.discountValue+'%':money(p.discountValue)}</td><td>${p.usedCount}${p.maxUses===null?'':' / '+p.maxUses}</td><td>${esc(p.startsAt||'Сразу')} — ${esc(p.endsAt||'Без срока')}</td><td><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" ${p.active?'checked':''} onchange="setPromoActive(${p.id},this.checked)"> ${p.active?'Активен':'Отключён'}</label></td></tr>`));
+ }catch(e){$('promoRows').textContent=e.message}
+}
+window.setPromoActive=async(id,active)=>{
+ try{await api('/admin/promos/'+id,{method:'PATCH',body:JSON.stringify({active})});await loadPromos()}
+ catch(e){alert(e.message);await loadPromos()}
+};
+$('promoForm').onsubmit=async e=>{
+ e.preventDefault();$('promoMessage').textContent='';
+ const payload={code:$('promoCodeAdmin').value.trim().toUpperCase(),discountType:$('promoDiscountType').value,discountValue:Number($('promoDiscountValue').value),maxUses:$('promoMaxUses').value===''?null:Number($('promoMaxUses').value),startsAt:$('promoStartsAt').value||null,endsAt:$('promoEndsAt').value||null,active:true};
+ try{await api('/admin/promos',{method:'POST',body:JSON.stringify(payload)});$('promoForm').reset();$('promoMessage').textContent='Промокод создан';await loadPromos()}
+ catch(err){$('promoMessage').textContent=err.message}
+};
+const staffRoleNames={manager:'Менеджер',operator:'Оператор',mechanic:'Механик',accountant:'Бухгалтер'};
+async function loadStaff(){
+ try{
+  const d=await api('/admin/staff');
+  $('staffRows').innerHTML=table(['Сотрудник','Email','Телефон','Статус аккаунта','Роль'],(d.staff||[]).map(s=>`<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.email)}</td><td>${esc(s.phone||'—')}</td><td><span class="pill ${s.isActive?'confirmed':'cancelled'}">${s.isActive?'Активен':'Отключён'}</span><br><button class="btn ${s.isActive?'danger':'primary'}" style="margin-top:6px" onclick="toggleStaffStatus(${s.id},${!s.isActive})">${s.isActive?'Отключить':'Включить'}</button></td><td><select class="field" style="min-width:145px;padding:6px" onchange="changeStaffRole(${s.id},this.value)"><option value="manager" ${s.staffRole==='manager'?'selected':''}>Менеджер</option><option value="operator" ${s.staffRole==='operator'?'selected':''}>Оператор</option><option value="mechanic" ${s.staffRole==='mechanic'?'selected':''}>Механик</option><option value="accountant" ${s.staffRole==='accountant'?'selected':''}>Бухгалтер</option><option value="revoke">Снять роль сотрудника</option></select></td></tr>`));
+ }catch(e){$('staffRows').textContent=e.message}
+}
+window.toggleStaffStatus=async(id,active)=>{
+ const action=active?'включить':'отключить';
+ if(!confirm((active?'Восстановить':'Полностью отключить')+' учётную запись сотрудника? Все его текущие сессии будут отозваны.')){await loadStaff();return}
+ try{await api('/admin/staff/'+id+'/status',{method:'PATCH',body:JSON.stringify({active})});await loadStaff()}
+ catch(e){alert(e.message);await loadStaff()}
+};
+window.changeStaffRole=async(id,value)=>{
+ if(value==='revoke'&&!confirm('Снять роль сотрудника? Аккаунт останется клиентским.')){await loadStaff();return}
+ try{await api('/admin/staff/'+id+'/role',{method:'PATCH',body:JSON.stringify({staffRole:value==='revoke'?null:value})});await loadStaff()}
+ catch(e){alert(e.message);await loadStaff()}
+};
+$('staffForm').onsubmit=async e=>{
+ e.preventDefault();$('staffMessage').textContent='';
+ const payload={name:$('staffName').value.trim(),email:$('staffEmail').value.trim(),phone:$('staffPhone').value.trim(),password:$('staffPassword').value,staffRole:$('staffRole').value};
+ try{await api('/admin/staff',{method:'POST',body:JSON.stringify(payload)});$('staffForm').reset();$('staffMessage').textContent='Сотрудник создан. Передайте ему логин и временный пароль.';await loadStaff()}
+ catch(err){$('staffMessage').textContent=err.message}
+};
+async function loadCustomers(){try{customers=(await api('/admin/customers?search='+encodeURIComponent($('customerSearch').value))).customers;renderCustomers()}catch(e){alert(e.message)}}
+function renderCustomers(){$('customersTable').innerHTML=table(['Клиент','Email','Телефон','Регистрация','Бронирования','Бонусы','Оборот'],customers.map(c=>`<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.email)}</td><td>${esc(c.phone||'—')}</td><td>${date(c.createdAt.slice(0,10))}</td><td>${c.bookings}</td><td>${Number(c.loyaltyPoints||0).toLocaleString('ru-RU')}</td><td>${money(c.spent)}</td></tr>`))}
+let searchTimer;$('customerSearch').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(loadCustomers,250)};
+boot();
