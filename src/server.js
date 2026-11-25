@@ -309,7 +309,7 @@ app.post("/api/admin/staff",auth,admin,(req,res)=>{
  res.status(201).json({staff:{id:staffId,name:p.data.name,email:p.data.email,phone:p.data.phone,staffRole:p.data.staffRole}});
 });
 app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
- const p=z.object({staffRole:z.enum(["manager","operator","mechanic","accountant"]).nullable()}).safeParse(req.body);
+ const p=z.object({staffRole:z.literal("manager").nullable()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Доступен только аккаунт управляющего"});
  const r=db.prepare("UPDATE users SET staff_role=?,token_version=token_version+1 WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Сотрудник не найден"});
