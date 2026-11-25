@@ -36,7 +36,28 @@ app.use(helmet({
    upgradeInsecureRequests:null
   }
  }
+  reportUri:["/api/csp-report"]
+  }
+ }
 }));
+const cspReportLimiter=rateLimit({windowMs:60*1000,limit:30,standardHeaders:"draft-7",legacyHeaders:false});
+app.post("/api/csp-report",cspReportLimiter,express.raw({type:["application/csp-report","application/reports+json"],limit:"8kb"}),(req,res)=>{
+ if(!Buffer.isBuffer(req.body)||req.body.length===0)return res.status(400).end();
+ let payload;
+ try{payload=JSON.parse(req.body.toString("utf8"));}catch{return res.status(400).end();}
+ const reports=Array.isArray(payload)?payload.map(item=>item?.body||{}):[payload?.["csp-report"]||payload];
+ let accepted=0;
+ for(const report of reports.slice(0,10)){
+  const effectiveDirective=String(report.effectiveDirective||report["effective-directive"]||report.violatedDirective||report["violated-directive"]||"").slice(0,100);
+  const disposition=String(report.disposition||"report").slice(0,20);
+  const statusCode=Number.isInteger(report.statusCode)?report.statusCode:null;
+  if(!effectiveDirective)continue;
+  console.warn("[CSP_REPORT]",JSON.stringify({effectiveDirective,disposition,statusCode}));
+  accepted++;
+ }
+ if(!accepted)return res.status(400).end();
+ res.status(204).end();
+});
 app.use(cors({origin:process.env.CORS_ORIGIN?.split(",")||true}));
 app.use(express.json({limit:"30kb",verify:(req,res,buf)=>{req.rawBody=Buffer.from(buf);}}));
 app.use("/api",(req,res,next)=>{
