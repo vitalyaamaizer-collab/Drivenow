@@ -245,7 +245,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(overview.response.status, 200);
   assert.equal(overview.body.bookings.total, 1);
-  const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff" };
+  const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
 
   const promo = await call("/api/admin/promos", {
     method: "POST",
