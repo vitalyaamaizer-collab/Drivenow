@@ -7,15 +7,18 @@
 <section id="calendarTab" class="hidden">
  <div class="heading"><div><h1>Календарь автопарка</h1><div class="sub">Занятость автомобилей, заявки на проверке и плановое обслуживание</div></div><button class="btn" data-action="loadFleetCalendar" data-action-args='[]'>↻ Обновить</button></div>
  <div class="panel">
-  <div class="toolbar">
-   <label class="field">С даты<input id="calendarFrom" type="date"></label>
-   <label class="field">По дату<input id="calendarTo" type="date"></label>
+  <div class="toolbar calendar-controls">
+   <button class="btn" type="button" id="calendarPrev" aria-label="Предыдущий месяц">‹</button>
+   <label class="field">Месяц<input id="calendarMonth" type="month"></label>
+   <button class="btn" type="button" id="calendarNext" aria-label="Следующий месяц">›</button>
    <label class="field">Автомобиль<select id="calendarCar"><option value="">Весь автопарк</option></select></label>
-   <button class="btn primary" type="button" data-action="loadFleetCalendar" data-action-args='[]'>Показать</button>
+   <button class="btn" type="button" data-action="loadFleetCalendar" data-action-args='[]'>↻ Обновить</button>
   </div>
   <div class="cards" id="calendarMetrics"></div>
-  <div class="notice">Подтверждённые бронирования и обслуживание с блокировкой занимают автомобиль. Заявки, ожидающие проверки, показаны отдельно и не считаются подтверждённой арендой.</div>
-  <h3>Занятость и обслуживание</h3><div class="table-wrap" id="calendarRows"></div>
+  <div class="calendar-legend"><span><i class="legend-booked"></i>Занят</span><span><i class="legend-pending"></i>На проверке</span><span><i class="legend-service"></i>ТО</span></div>
+  <div class="fleet-month-grid" id="fleetMonthGrid" aria-label="Календарь занятости автопарка"></div>
+  <div class="notice">Подтверждённые брони и плановое ТО блокируют автомобиль. Заявки на проверке отображаются отдельно и не считаются подтверждённой арендой.</div>
+  <h3>События месяца</h3><div class="table-wrap" id="calendarRows"></div>
  </div>
 </section>
 <section id="bookingsTab" class="hidden"><div class="heading"><div><h1>Бронирования</h1><div class="sub">Управление заявками и их статусами</div></div><button class="btn" data-action="loadBookings" data-action-args='[]'>↻ Обновить</button></div><div class="panel"><div class="toolbar"><input class="field search" id="bookingSearch" placeholder="Поиск по клиенту, авто или email"><select class="field" id="bookingStatus"><option value="">Все статусы</option><option value="pending_review">Ожидают проверки</option><option value="confirmed">Подтверждено</option><option value="completed">Завершено</option><option value="cancelled">Отменено</option></select></div><div class="table-wrap" id="bookingsTable"></div></div></section>
