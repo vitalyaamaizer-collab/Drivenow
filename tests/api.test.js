@@ -7,6 +7,7 @@ import path from "node:path";
 import net from "node:net";
 import { createServer } from "node:http";
 import crypto from "node:crypto";
+import Database from "better-sqlite3";
 
 async function freePort() {
   const server = net.createServer();
@@ -397,6 +398,37 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const longSubtotal = 14 * cars.body.cars[3].pricePerDay;
   assert.equal(longBooking.body.booking.longRentalDiscount, Math.round(longSubtotal * 0.1));
   assert.equal(longBooking.body.booking.totalPrice, longSubtotal - Math.round(longSubtotal * 0.1));
+
+  const holdCarId = cars.body.cars[4].id;
+  const holdStart = dateOffset(100), holdEnd = dateOffset(103);
+  const temporaryHold = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId: holdCarId, startDate: holdStart, endDate: holdEnd,
+      customerName: "Тестовый клиент", customerPhone: "+79990000000"
+    })
+  });
+  assert.equal(temporaryHold.response.status, 201);
+  const holdExpiryMs = Date.parse(temporaryHold.body.booking.holdExpiresAt);
+  assert.ok(holdExpiryMs - Date.now() > 3.9 * 60 * 60 * 1000 && holdExpiryMs - Date.now() <= 4.1 * 60 * 60 * 1000,
+    "new document-review requests must expose a four-hour hold deadline");
+  const testDb = new Database(path.join(directory, "test.sqlite"));
+  testDb.prepare("UPDATE bookings SET created_at=? WHERE id=?")
+    .run(new Date(Date.now() - 4 * 60 * 60 * 1000 - 60_000).toISOString().slice(0, 19).replace("T", " "), temporaryHold.body.booking.id);
+  testDb.close();
+  const afterHoldExpiry = await call("/api/bookings", { headers: authHeaders });
+  const expiredHold = afterHoldExpiry.body.bookings.find(item => item.id === temporaryHold.body.booking.id);
+  assert.equal(expiredHold.status, "cancelled", "an unreviewed booking must be cancelled after four hours");
+  const releasedCarBooking = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId: holdCarId, startDate: holdStart, endDate: holdEnd,
+      customerName: "Тестовый клиент", customerPhone: "+79990000000"
+    })
+  });
+  assert.equal(releasedCarBooking.response.status, 201, "the car must become bookable again after the four-hour hold expires");
 
   const temporaryCredential = "ci-only-staff-secret";
   const createStaff = async (name, email, staffRole) => {
