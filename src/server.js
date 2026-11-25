@@ -426,7 +426,7 @@ app.post("/api/admin/maintenance",auth,admin,(req,res)=>{
   carId:z.number().int().positive(),
   type:z.string().trim().min(2).max(60),
   description:z.string().trim().min(3).max(500),
-  dueDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  dueDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   odometerKm:z.number().int().min(0).max(10000000).nullable().optional(),
   cost:z.number().int().min(0).max(10000000).optional().default(0)
  }).safeParse(req.body);
