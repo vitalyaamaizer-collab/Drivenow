@@ -1102,7 +1102,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(auditActions.includes("staff.create"));
   assert.ok(auditActions.includes("promo.create"));
   assert.ok(auditActions.includes("extra.create"));
-  assert.ok(auditActions.includes("tariff.create"));
+  assert.ok(auditActions.includes("car.update"));
   assert.ok(auditActions.includes("expense.create"));
   assert.ok(auditActions.includes("maintenance.create"));
   assert.ok(auditActions.includes("booking.create"));
