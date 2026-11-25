@@ -30,8 +30,8 @@ window.markStaffNotificationRead=async(id)=>{
 async function init(){
  try{
   const d=await api('/auth/me');
-  currentRole=d.user.role==='admin'?'admin':d.user.staffRole;if(currentRole==='admin')$('staffPasswordPanel').classList.add('hidden');if(currentRole==='operator')$('incidentChargeLabel')?.classList.add('hidden');
-  if(!['admin','manager','operator','mechanic','accountant'].includes(currentRole))throw Error('У этой учётной записи нет рабочего доступа');
+  currentRole=d.user.role==='admin'?'admin':d.user.staffRole;if(currentRole==='admin')$('staffPasswordPanel').classList.add('hidden');
+  if(!['admin','manager'].includes(currentRole))throw Error('У этой учётной записи нет рабочего доступа');
   $('app').classList.remove('hidden');
   $('staffNotificationsButton').classList.remove('hidden');
   if(!d.user.mustChangePassword)await loadStaffNotifications();
