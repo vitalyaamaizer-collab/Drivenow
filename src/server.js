@@ -105,14 +105,14 @@ function auth(req,res,next){
 const hasFullStaffAccess=user=>user?.role==="admin"||["owner","manager"].includes(user?.staffRole);
 const admin=(req,res,next)=>hasFullStaffAccess(req.user)?next():res.status(403).json({error:"Недостаточно прав"});
 const requireStaff=(...roles)=>(req,res,next)=>{
- const role=req.user.role==="admin"?"admin":req.user.staffRole;
- if(role==="admin"||roles.includes(role))return next();
+ const role=req.user.role==="admin"?"owner":req.user.staffRole;
+ if(role==="owner"||role==="manager"||roles.includes(role))return next();
  return res.status(403).json({error:"Недостаточно прав для этой операции"});
 };
-const operationsAccess=requireStaff("manager","operator");
-const financeAccess=requireStaff("manager","accountant");
-const fleetAccess=requireStaff("manager","mechanic");
-const fleetReadAccess=requireStaff("manager","operator","mechanic","accountant");
+const operationsAccess=requireStaff("manager");
+const financeAccess=requireStaff("manager");
+const fleetAccess=requireStaff("manager");
+const fleetReadAccess=requireStaff("manager");
 const writeAudit=(req,action,entityType,entityId,details={})=>{
  try{
   const actor=req?.user||null,actorRole=actor?(actor.role==="admin"?"admin":actor.staffRole||actor.role):"system";
