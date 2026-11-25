@@ -357,8 +357,9 @@ app.post("/api/auth/change-password",auth,(req,res)=>{
 });
 app.patch("/api/profile",auth,(req,res)=>{
  const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().max(30).optional().default("")}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Имя должно содержать минимум 2 символа; проверьте телефон"});
- db.prepare("UPDATE users SET name=?,phone=? WHERE id=?").run(p.data.name,p.data.phone,req.user.id);
+ if(!p.success)return res.status(400).json({error:"Проверьте имя и телефон"});
+ if(normalizeRuPhone(p.data.phone)!==req.user.phone_e164)return res.status(409).json({error:"Сменить номер можно будет после подтверждения нового телефона по SMS"});
+ db.prepare("UPDATE users SET name=? WHERE id=?").run(p.data.name,req.user.id);
  const user=db.prepare("SELECT id,name,email,phone,role FROM users WHERE id=?").get(req.user.id);
  res.json({user});
 });
