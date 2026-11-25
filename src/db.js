@@ -283,3 +283,10 @@ if (!englishFleetNamesMigration) {
  CREATE INDEX IF NOT EXISTS idx_vehicle_expenses_car_date ON vehicle_expenses(car_id,expense_date);
  CREATE INDEX IF NOT EXISTS idx_vehicle_expenses_date ON vehicle_expenses(expense_date);
  `);
+
+ 
+ // Staff roles are stored separately from the customer/admin account role to preserve the existing users table constraint.
+ const userColumns = db.pragma("table_info(users)");
+ if (!userColumns.some(column => column.name === "staff_role")) {
+  db.exec("ALTER TABLE users ADD COLUMN staff_role TEXT CHECK(staff_role IS NULL OR staff_role IN ('manager','operator','mechanic','accountant'))");
+ }
