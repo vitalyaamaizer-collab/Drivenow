@@ -110,7 +110,7 @@ try {
   await staff.locator("#inspectionSignature").fill("Тестовый менеджер");
   await staff.locator("#inspectionSubmit").click();
   await staff.locator("#inspectionDialog.open").waitFor({state:"hidden",timeout:10000});
-  await staff.locator("#operationRows").getByText("handover").waitFor({timeout:10000});
+  await staff.locator("#operationRows").locator("p.muted").filter({hasText:"handover: 45000 км"}).waitFor({timeout:10000});
   const refreshedCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await refreshedCard.getByRole("button",{name:"Оформить возврат"}).click();
   await staff.locator("#inspectionKm").fill("45020");
@@ -121,7 +121,7 @@ try {
   await staff.locator("#inspectionDialog.open").waitFor({state:"hidden",timeout:10000});
   const completedCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await completedCard.getByText("completed").waitFor({timeout:10000});
-  await completedCard.getByText("return").waitFor({timeout:10000});
+  await completedCard.locator("p.muted").filter({hasText:"return: 45020 км"}).waitFor({timeout:10000});
 
   const accountantCreated=await admin.evaluate(async()=>{
     const r=await fetch("/api/admin/staff",{method:"POST",headers:{"Content-Type":"application/json","X-TopAvto-Portal":"staff"},body:JSON.stringify({name:"Browser Test Accountant",email:"browser-accountant@example.test",password:"TopAvto-Account-Temp-123",staffRole:"accountant"})});
