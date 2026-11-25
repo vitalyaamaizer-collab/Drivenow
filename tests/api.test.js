@@ -127,7 +127,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       const cookie = testSessionCookies.get(authorization.slice(7));
       delete headers.Authorization;
       delete headers.authorization;
-      if (cookie) headers.Cookie = cookie;
+      if (cookie) {
+        headers.Cookie = cookie;
+        if (cookie.startsWith("drivenow_staff_session=")) headers["X-TopAvto-Portal"] = "staff";
+      }
     }
     const response = await fetch(base + url, { ...options, headers });
     const body = await response.json().catch(() => ({}));
