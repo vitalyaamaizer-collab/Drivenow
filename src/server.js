@@ -428,7 +428,7 @@ app.post("/api/admin/expenses",auth,admin,(req,res)=>{
  const p=z.object({
   carId:z.number().int().positive(),
   category:z.enum(["fuel","insurance","wash","tax","parking","fine","other"]),
-  expenseDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  expenseDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   amount:z.number().int().positive().max(10000000),
   description:z.string().trim().min(2).max(500)
  }).safeParse(req.body);
