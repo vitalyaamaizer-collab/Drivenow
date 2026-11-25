@@ -459,3 +459,10 @@ if (!englishFleetNamesMigration) {
  CREATE INDEX IF NOT EXISTS idx_vehicle_incidents_car ON vehicle_incidents(car_id,created_at DESC);
  CREATE INDEX IF NOT EXISTS idx_vehicle_incidents_status ON vehicle_incidents(status,created_at DESC);
  `);
+
+ 
+ // Token version invalidates all previously issued sessions after a password change.
+ const tokenVersionColumns = db.pragma("table_info(users)");
+ if (!tokenVersionColumns.some(column => column.name === "token_version")) {
+  db.exec("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0");
+ }
