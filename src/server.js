@@ -145,6 +145,7 @@ const getActivePromo=code=>{
  return promo;
 };
 const calculatePromoDiscount=(promo,subtotal)=>!promo?0:Math.min(subtotal,promo.discount_type==="percent"?Math.round(subtotal*promo.discount_value/100):promo.discount_value);
+const getLongRentalDiscount=(days,subtotal)=>{const rule=db.prepare("SELECT discount_percent FROM rental_discount_rules WHERE active=1 AND min_days<=? ORDER BY min_days DESC LIMIT 1").get(days);return rule?Math.round(subtotal*rule.discount_percent/100):0;};
 const releasePromoRedemption=db.transaction(bookingId=>{
  if(db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId))return;
  const redemption=db.prepare("SELECT promo_code_id FROM promo_redemptions WHERE booking_id=?").get(bookingId);
@@ -154,7 +155,7 @@ const releasePromoRedemption=db.transaction(bookingId=>{
 });
 
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
-const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
+const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
 const getBookingExtras=bookingId=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE booking_id=?").all(bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
@@ -223,8 +224,8 @@ app.post("/api/promos/validate",auth,(req,res)=>{
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const promo=getActivePromo(p.data.code);
  if(!promo)return res.status(400).json({error:"Промокод недействителен или исчерпан"});
- const subtotal=days*car.price_per_day,discountAmount=calculatePromoDiscount(promo,subtotal);
- res.json({code:promo.code,discountAmount,subtotal,totalPrice:subtotal-discountAmount,discountType:promo.discount_type,discountValue:promo.discount_value});
+ const subtotal=days*car.price_per_day,longRentalDiscount=getLongRentalDiscount(days,subtotal),discountAmount=calculatePromoDiscount(promo,subtotal-longRentalDiscount);
+ res.json({code:promo.code,discountAmount,longRentalDiscount,subtotal,totalPrice:subtotal-longRentalDiscount-discountAmount,discountType:promo.discount_type,discountValue:promo.discount_value});
 });
 app.post("/api/bookings",auth,(req,res)=>{
  const p=booking.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте данные бронирования"});
@@ -242,7 +243,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   if(maintenanceConflict)throw new Error("CAR_MAINTENANCE_CONFLICT");
   const promo=promoCode?getActivePromo(promoCode):null;
   if(promoCode&&!promo)throw new Error("PROMO_INVALID");
-  const subtotal=days*car.price_per_day,discountAmount=calculatePromoDiscount(promo,subtotal);
+  const subtotal=days*car.price_per_day,longRentalDiscount=getLongRentalDiscount(days,subtotal),discountAmount=calculatePromoDiscount(promo,subtotal-longRentalDiscount);
   const extras=p.data.extras.map(item=>{
    const service=db.prepare("SELECT * FROM extra_services WHERE id=? AND active=1").get(item.serviceId);
    if(!service)throw new Error("EXTRA_INVALID");
@@ -250,9 +251,9 @@ app.post("/api/bookings",auth,(req,res)=>{
    const total=service.price_type==="daily"?service.price*days*quantity:service.price*quantity;
    return {...service,quantity,total};
   });
-  const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-discountAmount+extrasTotal;
-  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,promo_code,extras_total,customer_name,customer_phone)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
+  const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-longRentalDiscount-discountAmount+extrasTotal;
+  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,promo_code,extras_total,customer_name,customer_phone)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
   if(promo){
    const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
    if(!used.changes)throw new Error("PROMO_INVALID");
