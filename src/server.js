@@ -473,7 +473,7 @@ app.delete("/api/admin/cars/:id",auth,admin,(req,res)=>{
  db.prepare("DELETE FROM cars WHERE id=?").run(id);res.json({ok:true});
 });
 app.get("/api/admin/customers",auth,admin,(req,res)=>{
- const q=String(req.query.search||'').slice(0,80);const rows=db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.created_at createdAt,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') THEN b.total_price ELSE 0 END),0) spent FROM users u LEFT JOIN bookings b ON b.user_id=u.id WHERE u.role='customer' AND (u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone,'') LIKE ?) GROUP BY u.id ORDER BY u.created_at DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`);
+ const q=String(req.query.search||'').slice(0,80);const rows=db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.loyalty_points loyaltyPoints,u.created_at createdAt,COUNT(b.id) bookings,COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') THEN b.total_price ELSE 0 END),0) spent FROM users u LEFT JOIN bookings b ON b.user_id=u.id WHERE u.role='customer' AND (u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone,'') LIKE ?) GROUP BY u.id ORDER BY u.created_at DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`);
  res.json({customers:rows});
 });
 // Stage 5: secure document workflow, payment status, contracts and notifications
