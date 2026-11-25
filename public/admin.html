@@ -163,16 +163,16 @@ html{width:100%;max-width:100%;overflow-x:hidden;-webkit-text-size-adjust:100%;}
 </section>
 </div></main></div>
 <script>
-const $=id=>document.getElementById(id);const ADMIN_TOKEN_KEY='drivenow_admin_token';let token=localStorage.getItem(ADMIN_TOKEN_KEY)||'',me=null,cars=[],bookings=[],customers=[],documents=[];
+const $=id=>document.getElementById(id);let token='',me=null,cars=[],bookings=[],customers=[],documents=[];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(Number(n||0));
 const date=s=>s?new Date(s+'T00:00:00').toLocaleDateString('ru-RU'):'—';
 const status=s=>`<span class="pill ${s}">${({confirmed:'Подтверждено',cancelled:'Отменено',completed:'Завершено'}[s]||s)}</span>`;
-async function api(url,opts={}){const r=await fetch('/api'+url,{...opts,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(opts.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||'Ошибка запроса');return d}
+async function api(url,opts={}){const r=await fetch('/api'+url,{...opts,headers:{'Content-Type':'application/json','X-TopAvto-Portal':'staff',...(token?{Authorization:'Bearer '+token}:{}),...(opts.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||'Ошибка запроса');return d}
 function showApp(user){me=user;$('loginView').classList.add('hidden');$('app').classList.remove('hidden');$('adminEmail').textContent=user.email;}
-async function boot(){try{const d=await api('/admin/session');if(d.user.role!=='admin')throw Error('Эта учётная запись не является администратором');showApp(d.user);await loadOverview()}catch(e){token='';localStorage.removeItem(ADMIN_TOKEN_KEY);$('loginView').classList.remove('hidden');$('app').classList.add('hidden');$('loginError').textContent=e.message}}
-$('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value,remember:$('remember').checked})});if(d.user.role!=='admin')throw Error('Недостаточно прав: требуется роль admin');token=d.token;localStorage.setItem(ADMIN_TOKEN_KEY,token);showApp(d.user);await loadOverview()}catch(err){$('loginError').textContent=err.message}});
-$('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}finally{token='';localStorage.removeItem(ADMIN_TOKEN_KEY);location.reload()}};
+async function boot(){try{const d=await api('/admin/session');if(d.user.role!=='admin')throw Error('Эта учётная запись не является администратором');showApp(d.user);await loadOverview()}catch(e){token='';$('loginView').classList.remove('hidden');$('app').classList.add('hidden');$('loginError').textContent=e.message}}
+$('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value,remember:$('remember').checked})});if(d.user.role!=='admin')throw Error('Недостаточно прав: требуется роль admin');token='';showApp(d.user);await loadOverview()}catch(err){$('loginError').textContent=err.message}});
+$('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}finally{token='';location.reload()}};
 function activate(tab){document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['overview','bookings','cars','customers','documents','staff','promos','extras','tariffs','audit','loyalty'].forEach(t=>$(t+'Tab').classList.toggle('hidden',t!==tab));$('pageTitle').textContent=({overview:'Обзор',bookings:'Бронирования',cars:'Автопарк',customers:'Клиенты',documents:'Документы',staff:'Сотрудники',promos:'Промокоды',extras:'Дополнительные услуги',tariffs:'Тарифы',audit:'Журнал действий',loyalty:'Лояльность'})[tab];({overview:loadOverview,bookings:loadBookings,cars:loadCars,customers:loadCustomers,documents:loadDocuments,staff:loadStaff,promos:loadPromos,extras:loadExtras,tariffs:loadTariffs,audit:loadAudit,loyalty:loadLoyaltySettings})[tab]()}
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>activate(b.dataset.tab));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>activate(b.dataset.go));
 function table(headers,rows){return rows.length?`<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`:'<div class="empty">Пока нет данных</div>'}
@@ -205,12 +205,12 @@ $('requireApprovedDocuments').onchange=async()=>{
  catch(e){$('requireApprovedDocuments').checked=!required;$('documentRequirementMessage').textContent=e.message}
 };
 function renderDocuments(){const st=$('documentStatus').value,rows=documents.filter(d=>!st||d.status===st);$('documentsTable').innerHTML=table(['№','Клиент','Бронирование','Тип','Файл','Статус','Решение'],rows.map(d=>`<tr><td>#${d.id}</td><td>${esc(d.customerName)}<br><span class="sub">${esc(d.startDate)} — ${esc(d.endDate)}</span></td><td>#${d.bookingId}</td><td>${d.documentType==='passport'?'Паспорт':'Водительское удостоверение'}</td><td><button class="btn small" onclick="openDocument(${d.id})">${esc(d.originalName)}</button></td><td>${status(d.status)}</td><td>${d.status==='pending'?`<div class="actions"><button class="btn small" onclick="reviewDocument(${d.id},'approved')">Одобрить</button><button class="btn small danger" onclick="reviewDocument(${d.id},'rejected')">Отклонить</button></div>`:esc(d.reviewNote||'—')}</td></tr>`))}
-window.openDocument=async id=>{try{const r=await fetch('/api/admin/documents/'+id+'/file',{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw new Error('Не удалось открыть документ');const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}catch(e){alert(e.message)}};
+window.openDocument=async id=>{try{const r=await fetch('/api/admin/documents/'+id+'/file',{headers:{Authorization:'Bearer '+token,'X-TopAvto-Portal':'staff'}});if(!r.ok)throw new Error('Не удалось открыть документ');const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}catch(e){alert(e.message)}};
 window.reviewDocument=async(id,statusValue)=>{const note=statusValue==='rejected'?prompt('Причина отклонения (будет видна клиенту):')||'Документ отклонён.':'';try{await api('/admin/documents/'+id+'/review',{method:'PATCH',body:JSON.stringify({status:statusValue,note})});await loadDocuments()}catch(e){alert(e.message)}};
 $('documentStatus').onchange=renderDocuments;
 async function downloadBackup(){
  try{
-  const response=await fetch('/api/admin/backup',{headers:{Authorization:'Bearer '+token}});
+  const response=await fetch('/api/admin/backup',{headers:{Authorization:'Bearer '+token,'X-TopAvto-Portal':'staff'}});
   if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'Не удалось создать резервную копию')}
   const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download='topavto-backup-'+new Date().toISOString().slice(0,10)+'.tar.gz';document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
@@ -246,7 +246,7 @@ async function loadAudit(){
 }
 window.exportAuditCsv=async()=>{
  try{
-  const response=await fetch(API+'/admin/audit/export?'+auditParams().toString(),{headers:{Authorization:'Bearer '+token}});
+  const response=await fetch(API+'/admin/audit/export?'+auditParams().toString(),{headers:{Authorization:'Bearer '+token,'X-TopAvto-Portal':'staff'}});
   if(!response.ok){const data=await response.json().catch(()=>({}));throw new Error(data.error||'Не удалось экспортировать журнал')}
   const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download='topavto-audit-'+new Date().toISOString().slice(0,10)+'.csv';
