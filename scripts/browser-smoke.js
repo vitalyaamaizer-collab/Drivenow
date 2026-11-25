@@ -106,6 +106,13 @@ try {
   const staffDimensions=await staff.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth}));
   assert.ok(staffDimensions.scrollWidth<=staffDimensions.width+1,"staff mobile horizontal overflow: "+JSON.stringify(staffDimensions));
   await staff.locator('[data-tab="operations"]').click();
+  const operationsDebug=await staff.evaluate(async()=>{
+    const r=await fetch("/api/admin/operations",{headers:{"X-TopAvto-Portal":"staff"}});
+    return {status:r.status,body:await r.text()};
+  });
+  assert.equal(operationsDebug.status,200,"staff operations API failed: "+operationsDebug.body);
+  const operationsPayload=JSON.parse(operationsDebug.body);
+  assert.ok(operationsPayload.operations.some(row=>row.customerName==="Browser Test Client"),"staff operations missing browser booking: "+JSON.stringify(operationsPayload.operations));
   const operationCard=staff.locator("#operationRows .item").filter({hasText:"Browser Test Client"}).first();
   await operationCard.waitFor({timeout:10000});
   await operationCard.getByRole("button",{name:"Оформить выдачу"}).click();
