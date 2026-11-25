@@ -367,6 +367,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,admin,(req,res)=>upload.singl
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить фото"});
  const p=z.object({eventType:z.enum(["handover","return"]),odometerKm:z.number().int().min(0),fuelLevel:z.number().int().min(0).max(100),conditionNotes:z.string().max(2000).optional().default(""),signedBy:z.string().trim().min(2).max(100),signatureText:z.string().trim().min(2).max(120)}).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel)});
  if(!p.success){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Проверьте данные осмотра"});}
+ if(p.data.signatureText!==p.data.signedBy){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Повторное ФИО должно полностью совпадать"});}
  const id=Number(req.params.id),b=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
  if(!b){if(req.file)fs.unlinkSync(req.file.path);return res.status(404).json({error:"Бронирование не найдено"});}
  const existing=db.prepare("SELECT id FROM vehicle_events WHERE booking_id=? AND event_type=?").get(id,p.data.eventType);
