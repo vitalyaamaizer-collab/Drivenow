@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);let me=null,cars=[],bookings=[],customer
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>new Intl.NumberFormat('ru-RU',{style:'currency',currency:'RUB',maximumFractionDigits:0}).format(Number(n||0));
 const date=s=>s?new Date(s+'T00:00:00').toLocaleDateString('ru-RU'):'—';
-const status=s=>`<span class="pill ${s}">${({pending_review:'Ожидает проверки',confirmed:'Подтверждено',cancelled:'Отменено',completed:'Завершено'}[s]||s)}</span>`;
+const status=s=>`<span class="pill ${s}">${({pending_review:'Ожидает проверки',confirmed:'Подтверждено',cancelled:'Отменено',rejected:'Отказано',completed:'Завершено'}[s]||s)}</span>`;
 async function api(url,opts={}){const r=await fetch('/api'+url,{...opts,headers:{'Content-Type':'application/json','X-TopAvto-Portal':'staff',...(opts.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.error||'Ошибка запроса');return d}
 function showApp(user){me=user;$('loginView').classList.add('hidden');$('app').classList.remove('hidden');$('adminEmail').textContent=user.email;}
 async function boot(){try{const d=await api('/admin/session');if(d.user.role!=='admin')throw Error('Эта учётная запись не является администратором');showApp(d.user);await loadOverview()}catch(e){$('loginView').classList.remove('hidden');$('app').classList.add('hidden');$('loginError').textContent=e.message}}
