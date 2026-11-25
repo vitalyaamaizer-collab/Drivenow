@@ -1059,6 +1059,24 @@ test("TopAvto pages load JavaScript from external same-origin files", async () =
 });
 
 
+test("TopAvto customer, admin and operations interfaces contain no inline style attributes", async () => {
+  for (const file of ["index.html", "admin.html", "operations.html"]) {
+    const html = await readFile(new URL(`../public/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(html, /\sstyle\s*=/i, `${file} must not contain inline style attributes`);
+    assert.doesNotMatch(html, /<style\b/i, `${file} must not contain inline style blocks`);
+  }
+  for (const file of ["customer.js", "admin.js", "operations.js"]) {
+    const script = await readFile(new URL(`../public/js/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(script, /\sstyle\s*=/i, `${file} must not generate inline style attributes`);
+    assert.doesNotMatch(script, /\.style\.(?:cssText|display|height|width|opacity|margin|padding|color|background|border)/i, `${file} must use CSS classes instead of inline style mutation`);
+  }
+  const server = await readFile(new URL("../src/server.js", import.meta.url), "utf8");
+  assert.ok(server.includes('<link rel="stylesheet" href="/css/contract.css">'), "contract must use an external stylesheet");
+  assert.doesNotMatch(server, /<style\b/i, "server-generated contract must not contain inline styles");
+  const contractCss = await readFile(new URL("../public/css/contract.css", import.meta.url), "utf8");
+  assert.ok(contractCss.includes("@media print"), "contract stylesheet must preserve print layout");
+});
+
 test("TopAvto page styles load from external same-origin stylesheets", async () => {
   const pages = [
     ["index.html", "customer.css"],
