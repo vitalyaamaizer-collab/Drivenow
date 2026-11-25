@@ -854,9 +854,9 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin }
   });
   assert.equal(depositCsvResponse.status, 200);
-  assert.match(depositCsvResponse.headers.get("content-type") || "", /text\\/csv/);
+  assert.match(depositCsvResponse.headers.get("content-type") || "", /text\/csv/);
   const depositCsv = await depositCsvResponse.text();
-  assert.ok(depositCsv.startsWith("\\uFEFF"), "CSV export includes UTF-8 BOM for spreadsheet compatibility");
+  assert.ok(depositCsv.startsWith("\uFEFF"), "CSV export includes UTF-8 BOM for spreadsheet compatibility");
   assert.match(depositCsv, /ID залога/);
   assert.match(depositCsv, /Залог при выдаче/);
   const unauthorizedFinanceExport = await fetch(base + "/api/admin/finance-export/payments?from=" + dateOffset(-2) + "&to=" + dateOffset(60));
