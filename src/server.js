@@ -207,6 +207,8 @@ app.post("/api/bookings",auth,(req,res)=>{
  const tx=db.transaction(()=>{
   const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(carId,endDate,startDate);
   if(overlap)throw new Error("CAR_DATE_CONFLICT");
+  const maintenanceConflict=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? LIMIT 1").get(carId,endDate,startDate);
+  if(maintenanceConflict)throw new Error("CAR_MAINTENANCE_CONFLICT");
   const promo=promoCode?getActivePromo(promoCode):null;
   if(promoCode&&!promo)throw new Error("PROMO_INVALID");
   const subtotal=days*car.price_per_day,discountAmount=calculatePromoDiscount(promo,subtotal),totalPrice=subtotal-discountAmount;
@@ -236,6 +238,7 @@ app.post("/api/bookings",auth,(req,res)=>{
  }catch(e){
   for(const name of copiedFiles){const file=path.join(privateDir,name);if(fs.existsSync(file))fs.unlinkSync(file);}
   if(e.message==="CAR_DATE_CONFLICT")return res.status(409).json({error:"Автомобиль уже занят на выбранные даты"});
+  if(e.message==="CAR_MAINTENANCE_CONFLICT")return res.status(409).json({error:"Автомобиль будет недоступен из-за технического обслуживания"});
   if(e.message==="PROMO_INVALID")return res.status(400).json({error:"Промокод недействителен или уже исчерпан"});
   throw e;
  }
