@@ -55,6 +55,33 @@ const fleetAccess=requireStaff("manager","mechanic");
 const fleetReadAccess=requireStaff("manager","operator","mechanic","accountant");
 
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
+app.get("/api/admin/promos",auth,admin,(req,res)=>{
+ const promos=db.prepare("SELECT id,code,discount_type discountType,discount_value discountValue,max_uses maxUses,used_count usedCount,starts_at startsAt,ends_at endsAt,active,created_at createdAt FROM promo_codes ORDER BY created_at DESC").all();
+ res.json({promos:promos.map(p=>({...p,active:!!p.active}))});
+});
+app.post("/api/admin/promos",auth,admin,(req,res)=>{
+ const p=z.object({
+  code:z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{3,32}$/),
+  discountType:z.enum(["percent","fixed"]),
+  discountValue:z.number().int().positive().max(1000000),
+  maxUses:z.number().int().positive().nullable().optional().default(null),
+  startsAt:z.string().nullable().optional().default(null),
+  endsAt:z.string().nullable().optional().default(null),
+  active:z.boolean().optional().default(true)
+ }).safeParse(req.body);
+ if(!p.success|| (p.data.discountType==="percent"&&p.data.discountValue>100) || (p.data.startsAt&&!isDateOnly(p.data.startsAt)) || (p.data.endsAt&&!isDateOnly(p.data.endsAt)) || (p.data.startsAt&&p.data.endsAt&&p.data.startsAt>p.data.endsAt))return res.status(400).json({error:"Проверьте код, скидку, лимит и даты действия"});
+ if(db.prepare("SELECT id FROM promo_codes WHERE code=? COLLATE NOCASE").get(p.data.code))return res.status(409).json({error:"Такой промокод уже существует"});
+ const r=db.prepare("INSERT INTO promo_codes(code,discount_type,discount_value,max_uses,starts_at,ends_at,active) VALUES(?,?,?,?,?,?,?)")
+  .run(p.data.code,p.data.discountType,p.data.discountValue,p.data.maxUses,p.data.startsAt,p.data.endsAt,p.data.active?1:0);
+ res.status(201).json({id:Number(r.lastInsertRowid),code:p.data.code});
+});
+app.patch("/api/admin/promos/:id",auth,admin,(req,res)=>{
+ const p=z.object({active:z.boolean()}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите статус промокода"});
+ const r=db.prepare("UPDATE promo_codes SET active=? WHERE id=?").run(p.data.active?1:0,Number(req.params.id));
+ if(!r.changes)return res.status(404).json({error:"Промокод не найден"});
+ res.json({ok:true,active:p.data.active});
+});
 app.get("/api/admin/staff",auth,admin,(req,res)=>{
  const staff=db.prepare("SELECT id,name,email,phone,staff_role staffRole,created_at createdAt FROM users WHERE staff_role IS NOT NULL ORDER BY name").all();
  res.json({staff});
@@ -220,7 +247,7 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
  if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером TopAvto."});
- db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);res.json({ok:true,status:"cancelled"});
+ db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);releasePromoRedemption(b.id);res.json({ok:true,status:"cancelled"});
 });
 app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  const rows=db.prepare("SELECT b.*,c.name car_name,u.email user_email FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC").all();
@@ -236,6 +263,7 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
   if(overlap)return res.status(409).json({error:"Нельзя подтвердить: автомобиль занят на эти даты"});
  }
  db.prepare("UPDATE bookings SET status=? WHERE id=?").run(p.data.status,id);
+ if(p.data.status==="cancelled")releasePromoRedemption(id);
  res.json({ok:true,status:p.data.status});
 });
 // Stage 4: administration API
