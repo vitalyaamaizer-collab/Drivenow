@@ -382,3 +382,20 @@ if (!englishFleetNamesMigration) {
  );
  CREATE INDEX IF NOT EXISTS idx_rental_discount_rules_active ON rental_discount_rules(active,min_days DESC);
  `);
+
+ 
+ // Append-only operational audit trail. Details must contain identifiers and non-sensitive metadata only.
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS audit_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_user_id INTEGER REFERENCES users(id),
+  actor_role TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT,
+  details_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(created_at DESC,id DESC);
+ CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs(entity_type,entity_id);
+ `);
