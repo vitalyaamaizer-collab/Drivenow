@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import net from "node:net";
@@ -729,6 +729,22 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok((backupResponse.headers.get("content-type") || "").includes("gzip"));
   const backupBytes = await backupResponse.arrayBuffer();
   assert.ok(backupBytes.byteLength > 500);
+  const backupArchivePath = path.join(directory, "topavto-test-backup.tar.gz");
+  await writeFile(backupArchivePath, Buffer.from(backupBytes));
+  const backupManifestResult = spawnSync("tar", ["-xOf", backupArchivePath, "manifest.json"], { encoding: "utf8" });
+  assert.equal(backupManifestResult.status, 0, backupManifestResult.stderr);
+  const backupManifest = JSON.parse(backupManifestResult.stdout);
+  assert.equal(backupManifest.format, "topavto-backup");
+  assert.equal(backupManifest.version, 1);
+  assert.ok(/^[a-f0-9]{64}$/.test(backupManifest.database.sha256));
+  const restoreDryRun = spawnSync(process.execPath, [path.join(process.cwd(), "scripts/restore-backup.js"), backupArchivePath], {
+    cwd: process.cwd(),
+    env: { ...process.env, DATABASE_FILE: path.join(directory, "test.sqlite"), PRIVATE_UPLOADS_DIR: path.join(directory, "uploads") },
+    encoding: "utf8"
+  });
+  assert.equal(restoreDryRun.status, 0, restoreDryRun.stdout + restoreDryRun.stderr);
+  assert.match(restoreDryRun.stdout, /Резервная копия проверена/);
+  assert.match(restoreDryRun.stdout, /файлы приложения не изменены/);
   assert.equal((await call("/api/admin/backup", { headers: authHeaders })).response.status, 403);
 
   const auditLog = await call("/api/admin/audit?limit=200", { headers: adminHeaders });
