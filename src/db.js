@@ -434,3 +434,28 @@ if (!englishFleetNamesMigration) {
  CREATE INDEX IF NOT EXISTS idx_loyalty_ledger_user ON loyalty_ledger(user_id,id DESC);
  CREATE UNIQUE INDEX IF NOT EXISTS idx_loyalty_ledger_booking_event ON loyalty_ledger(booking_id,event_type) WHERE booking_id IS NOT NULL;
  `);
+
+ 
+ // Incident reports connect vehicle condition, evidence and any customer charge.
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS vehicle_incidents (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id INTEGER NOT NULL REFERENCES bookings(id),
+  car_id INTEGER NOT NULL REFERENCES cars(id),
+  incident_type TEXT NOT NULL CHECK(incident_type IN ('damage','accident','traffic_fine','fuel','other')),
+  description TEXT NOT NULL,
+  amount INTEGER NOT NULL DEFAULT 0 CHECK(amount>=0),
+  charge_customer INTEGER NOT NULL DEFAULT 0 CHECK(charge_customer IN (0,1)),
+  status TEXT NOT NULL DEFAULT 'reported' CHECK(status IN ('reported','charged','resolved','waived')),
+  penalty_id INTEGER REFERENCES penalties(id),
+  photo_stored_name TEXT,
+  photo_original_name TEXT,
+  reported_by INTEGER REFERENCES users(id),
+  resolved_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT
+ );
+ CREATE INDEX IF NOT EXISTS idx_vehicle_incidents_booking ON vehicle_incidents(booking_id,created_at DESC);
+ CREATE INDEX IF NOT EXISTS idx_vehicle_incidents_car ON vehicle_incidents(car_id,created_at DESC);
+ CREATE INDEX IF NOT EXISTS idx_vehicle_incidents_status ON vehicle_incidents(status,created_at DESC);
+ `);
