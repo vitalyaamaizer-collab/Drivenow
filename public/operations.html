@@ -68,10 +68,15 @@ async function init(){
   if(!['admin','manager','operator','mechanic','accountant'].includes(currentRole))throw Error('У этой учётной записи нет рабочего доступа');
   $('app').classList.remove('hidden');
   document.querySelectorAll('[data-roles]').forEach(el=>{if(!el.dataset.roles.split(',').includes(currentRole))el.classList.add('hidden')});
+  if(d.user.mustChangePassword){
+   document.querySelector('.tabs')?.classList.add('hidden');
+   document.querySelectorAll('.view').forEach(el=>el.classList.add('hidden'));
+   $('staffPasswordMessage').textContent='Для продолжения работы сначала замените временный пароль на постоянный (от 12 символов).';
+  }
   const now=new Date(),first=new Date(now.getFullYear(),now.getMonth(),1),last=new Date(now.getFullYear(),now.getMonth()+1,0);
   $('from').value=localDate(first);$('to').value=localDate(last);$('economyFrom').value=localDate(first);$('economyTo').value=localDate(now);$('expenseDate').value=localDate(now);
   const firstTab=[...document.querySelectorAll('[data-tab]')].find(b=>!b.classList.contains('hidden'));
-  if(firstTab)firstTab.click();
+  if(firstTab&&!d.user.mustChangePassword)firstTab.click();
  }catch(e){$('login').classList.remove('hidden');$('staffLoginError').textContent=e.message}
 }
 $('staffLoginForm').onsubmit=async e=>{
@@ -91,6 +96,7 @@ document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(b.classList
   const d=await api('/auth/change-password',{method:'POST',body:JSON.stringify({currentPassword,newPassword})});
   token=d.token;localStorage.setItem('drivenow_token',token);$('staffPasswordForm').reset();
   $('staffPasswordMessage').textContent='Пароль изменён. Старые сессии завершены.';
+  location.reload();
  }catch(err){$('staffPasswordMessage').textContent=err.message}
 };
 $('logout').onclick=()=>{localStorage.removeItem('drivenow_token');localStorage.removeItem('drivenow_admin_token');location.href='/operations.html'};$('calendarLoad').onclick=loadCalendar;
