@@ -965,7 +965,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(newSession.response.status, 200);
   const newLogin = await call("/api/auth/login", {
     method: "POST",
-    body: JSON.stringify({ email: "client@example.test", password: "new-customer-password-456", remember: false })
+    body: JSON.stringify({ phone: "+7 999 000-00-00", password: "new-customer-password-456", remember: false })
   });
   assert.equal(newLogin.response.status, 200);
 
