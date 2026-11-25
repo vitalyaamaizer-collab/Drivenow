@@ -9,6 +9,8 @@ import { z } from "zod";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import fs from "node:fs";
+import os from "node:os";
+import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import multer from "multer";
 import { db } from "./db.js";
@@ -138,6 +140,27 @@ app.patch("/api/admin/promos/:id",auth,admin,(req,res)=>{
  if(!r.changes)return res.status(404).json({error:"Промокод не найден"});
  writeAudit(req,"promo.active.update","promo",req.params.id,{active:p.data.active});
  res.json({ok:true,active:p.data.active});
+});
+app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,standardHeaders:"draft-7"}),async(req,res)=>{
+ const tempDir=fs.mkdtempSync(path.join(os.tmpdir(),"topavto-backup-"));
+ const databasePath=path.join(tempDir,"database.sqlite"),archivePath=path.join(tempDir,"topavto-backup.tar.gz");
+ const cleanup=()=>{try{fs.rmSync(tempDir,{recursive:true,force:true})}catch{}};
+ try{
+  await db.backup(databasePath);
+  await new Promise((resolve,reject)=>{
+   const tar=spawn("tar",["-czf",archivePath,"-C",tempDir,"database.sqlite","-C",path.dirname(privateDir),path.basename(privateDir)]);
+   let errorText="";
+   tar.stderr.on("data",chunk=>{errorText+=chunk.toString()});
+   tar.once("error",reject);
+   tar.once("close",code=>code===0?resolve():reject(new Error(errorText||"Не удалось собрать архив")));
+  });
+  const stamp=new Date().toISOString().slice(0,10);
+  writeAudit(req,"backup.download","backup",stamp,{includesDatabase:true,includesPrivateUploads:true});
+  res.download(archivePath,"topavto-backup-"+stamp+".tar.gz",cleanup);
+ }catch(error){
+  cleanup();
+  if(!res.headersSent)res.status(500).json({error:"Не удалось создать резервную копию"});
+ }
 });
 app.get("/api/admin/audit",auth,admin,(req,res)=>{
  const limit=Math.min(500,Math.max(1,Number.parseInt(req.query.limit||"200",10)||200));
