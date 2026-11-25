@@ -28,7 +28,7 @@ async function loadCalendar(){
   ].sort((a,b)=>a.startDate.localeCompare(b.startDate));
   calendarItems=rows;
   $('calendarSummary').textContent='Заявок и броней: '+(data.bookings||[]).length+' · Плановое обслуживание: '+(data.maintenance||[]).length+'. Заявка удерживает даты 30 минут после отправки; просроченный резерв не блокирует автомобиль.';
-  $('calendarTable').innerHTML=table(['Период','Автомобиль','Клиент / причина','Статус','Резерв до'],rows.map(x=>'<tr><td>'+date(x.startDate)+' — '+date(x.endDate)+'</td><td>'+esc(x.carName)+'</td><td>'+(x.type==='booking'?esc(x.customerName)+'<br><span class="sub">#'+x.id+'</span>':esc(x.maintenanceType)+'<br><span class="sub">'+esc(x.description||'')+'</span>')+'</td><td><span class="pill '+(x.type==='maintenance'?'pending':x.status)+'">'+esc(x.label)+'</span></td><td>'+(x.holdExpiresAt?esc(new Date(x.holdExpiresAt).toLocaleString('ru-RU')):'—')+'</td></tr>'));
+  $('calendarTable').innerHTML=table(['Период','Автомобиль','Клиент / причина','Статус','Резерв до'],rows.map(x=>'<tr><td>'+date(x.startDate)+' — '+date(x.endDate)+'</td><td>'+esc(x.carName)+'</td><td>'+(x.type==='booking'?esc(x.customerName)+'<br><span class="sub">#'+x.id+'</span>':esc(x.maintenanceType)+'<br><span class="sub">'+esc(x.description||'')+'</span>')+'</td><td><span class="pill '+(x.type==='maintenance'?'pending':x.status)+'">'+esc(x.label)+'</span></td><td>'+(x.holdExpiresAt?esc(new Date(x.holdExpiresAt.replace(' ','T')+'Z').toLocaleString('ru-RU')):'—')+'</td></tr>'));
  }catch(e){$('calendarSummary').textContent=e.message}
 }
 $('calendarApply').onclick=loadCalendar;
