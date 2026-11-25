@@ -85,6 +85,11 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     await new Promise(resolve => setTimeout(resolve, 150));
   }
   assert.equal(ready, true, `API did not start. Server output: ${logs}`);
+  const healthHeaders = await fetch(base + "/api/health");
+  const reportOnlyPolicy = healthHeaders.headers.get("content-security-policy-report-only") || "";
+  assert.ok(reportOnlyPolicy.includes("default-src 'self'"), "CSP report-only header must include a same-origin default policy");
+  assert.ok(reportOnlyPolicy.includes("script-src 'self'"), "CSP report-only must report inline script usage");
+  assert.equal(healthHeaders.headers.get("content-security-policy"), null, "CSP must remain report-only until inline scripts are migrated");
 
   const call = async (url, options = {}) => {
     const response = await fetch(base + url, {
