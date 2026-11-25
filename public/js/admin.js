@@ -14,25 +14,43 @@ function table(headers,rows){return rows.length?`<table><thead><tr>${headers.map
 async function loadOverview(){try{const d=await api('/admin/overview'),b=d.bookings;$('metrics').innerHTML=[['Бронирования',b.total||0,`${b.active||0} активных`],['Оплачено',money(b.paidRevenue),'Фактически полученные платежи'],['Потенциальная выручка',money(b.bookedRevenue),'Подтверждённые и завершённые аренды'],['Загрузка автопарка',(d.utilization||0)+'%','Занятость за последние 30 дней'],['Клиенты',d.customers,'Зарегистрировано'],['Автомобили',d.cars.active||0,`из ${d.cars.total} в базе`]].map(x=>`<div class="metric"><div class="metric-label">${x[0]}</div><div class="metric-value">${x[1]}</div><div class="metric-note">${x[2]}</div></div>`).join('');const max=Math.max(1,...d.monthly.map(x=>x.revenue));$('chart').innerHTML=d.monthly.length?d.monthly.map(x=>`<div class="bar-col"><div class="bar-track" title="${money(x.revenue)}"><div class="bar bar-height-${Math.min(100,Math.max(2,Math.round(x.revenue/max*100)))}"></div></div><div class="bar-label">${esc(x.month.slice(5))}/${esc(x.month.slice(2,4))}</div></div>`).join(''):'<div class="empty">Нет данных за выбранный период</div>';$('recent').innerHTML=table(['№','Автомобиль','Клиент','Даты','Сумма','Статус'],d.recent.map(x=>`<tr><td>#${x.id}</td><td>${esc(x.carName)}</td><td>${esc(x.customerName)}</td><td>${date(x.startDate)} — ${date(x.endDate)}</td><td>${money(x.totalPrice)}</td><td>${status(x.status)}</td></tr>`))}catch(e){alert(e.message)}}
 async function loadFleetCalendar(){
  try{
-  const today=new Date(),first=new Date(today.getFullYear(),today.getMonth(),1),last=new Date(today.getFullYear(),today.getMonth()+1,0);
-  const iso=d=>new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
-  if(!$('calendarFrom').value)$('calendarFrom').value=iso(first);
-  if(!$('calendarTo').value)$('calendarTo').value=iso(last);
-  const params=new URLSearchParams({from:$('calendarFrom').value,to:$('calendarTo').value});
+  const now=new Date(),monthValue=$('calendarMonth').value||now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+  $('calendarMonth').value=monthValue;
+  const [year,month]=monthValue.split('-').map(Number),first=new Date(year,month-1,1),last=new Date(year,month,0);
+  const iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  const params=new URLSearchParams({from:iso(first),to:iso(last)});
   if($('calendarCar').value)params.set('carId',$('calendarCar').value);
   const d=await api('/admin/fleet-calendar?'+params.toString());
-  const options='<option value="">Весь автопарк</option>'+(d.cars||[]).map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
-  const selected=$('calendarCar').value;$('calendarCar').innerHTML=options;$('calendarCar').value=selected;
+  const selected=$('calendarCar').value;
+  $('calendarCar').innerHTML='<option value="">Весь автопарк</option>'+(d.cars||[]).map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');
+  $('calendarCar').value=selected;
   $('calendarMetrics').innerHTML=[['Подтверждённые брони',d.summary.confirmed],['Заявки на проверке',d.summary.pending],['Обслуживание',d.summary.maintenance]].map(x=>'<div class="metric"><div class="metric-label">'+x[0]+'</div><div class="metric-value">'+x[1]+'</div></div>').join('');
-  const rows=[
-   ...(d.bookings||[]).map(x=>({kind:'Бронирование',name:x.carName,period:x.startDate+' — '+x.endDate,detail:'#'+x.id+' · '+x.customerName,state:x.reviewStatus==='pending'?'Ожидает проверки':(x.status==='completed'?'Завершено':'Занято'),sort:x.startDate})),
-   ...(d.pending||[]).map(x=>({kind:'Заявка',name:x.carName,period:x.startDate+' — '+x.endDate,detail:'#'+x.id+' · '+x.customerName,state:'На проверке — не блокирует',sort:x.startDate})),
-   ...(d.maintenance||[]).map(x=>({kind:'ТО',name:x.carName,period:x.startDate+' — '+x.endDate,detail:x.type+' · '+x.description,state:'Недоступен',sort:x.startDate}))
-  ].sort((a,b)=>a.sort.localeCompare(b.sort));
-  $('calendarRows').innerHTML=table(['Тип','Автомобиль','Период','Детали','Состояние'],rows.map(x=>'<tr><td>'+esc(x.kind)+'</td><td>'+esc(x.name)+'</td><td>'+date(x.period.split(' — ')[0])+' — '+date(x.period.split(' — ')[1])+'</td><td>'+esc(x.detail)+'</td><td>'+esc(x.state)+'</td></tr>'));
- }catch(e){$('calendarRows').textContent=e.message}
+  const events=[
+   ...(d.bookings||[]).map(x=>({...x,kind:'booked',label:x.carName,detail:'#'+x.id+' · '+x.customerName,state:'Занят'})),
+   ...(d.pending||[]).map(x=>({...x,kind:'pending',label:x.carName,detail:'#'+x.id+' · '+x.customerName,state:'На проверке'})),
+   ...(d.maintenance||[]).map(x=>({...x,kind:'service',label:x.carName,detail:x.type+' · '+x.description,state:'ТО'}))
+  ];
+  const weekdayOffset=(first.getDay()+6)%7,days=last.getDate(),cells=[];
+  const weekdays=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+  cells.push(...weekdays.map(x=>'<div class="month-weekday">'+x+'</div>'));
+  for(let i=0;i<weekdayOffset;i++)cells.push('<div class="month-day empty-day" aria-hidden="true"></div>');
+  for(let day=1;day<=days;day++){
+   const key=iso(new Date(year,month-1,day));
+   const dayEvents=events.filter(e=>e.startDate<=key&&e.endDate>=key);
+   const visible=dayEvents.slice(0,3).map(e=>'<div class="month-event '+e.kind+'" title="'+esc(e.detail)+'">'+esc(e.label)+'</div>').join('');
+   const extra=dayEvents.length>3?'<div class="month-more">+'+(dayEvents.length-3)+' ещё</div>':'';
+   const todayKey=iso(new Date());
+   cells.push('<div class="month-day'+(key===todayKey?' is-today':'')+'"><div class="month-day-number">'+day+'</div>'+visible+extra+'</div>');
+  }
+  while(cells.length%7)cells.push('<div class="month-day empty-day" aria-hidden="true"></div>');
+  $('fleetMonthGrid').innerHTML=cells.join('');
+  const rows=events.sort((a,b)=>a.startDate.localeCompare(b.startDate)).map(x=>'<tr><td>'+esc(x.state)+'</td><td>'+esc(x.label)+'</td><td>'+date(x.startDate)+' — '+date(x.endDate)+'</td><td>'+esc(x.detail)+'</td></tr>');
+  $('calendarRows').innerHTML=table(['Событие','Автомобиль','Период','Детали'],rows);
+ }catch(e){$('calendarRows').textContent=e.message;$('fleetMonthGrid').textContent=e.message}
 }
-$('calendarFrom')?.addEventListener('change',()=>{if($('calendarTo').value&&$('calendarTo').value<$('calendarFrom').value)$('calendarTo').value=$('calendarFrom').value});
+$('calendarPrev')?.addEventListener('click',()=>{const d=new Date($('calendarMonth').value+'-01T00:00:00');d.setMonth(d.getMonth()-1);$('calendarMonth').value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');loadFleetCalendar()});
+$('calendarNext')?.addEventListener('click',()=>{const d=new Date($('calendarMonth').value+'-01T00:00:00');d.setMonth(d.getMonth()+1);$('calendarMonth').value=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');loadFleetCalendar()});
+$('calendarMonth')?.addEventListener('change',loadFleetCalendar);
 async function loadBookings(){try{bookings=(await api('/admin/bookings')).bookings;renderBookings()}catch(e){alert(e.message)}}
 function renderBookings(){const q=$('bookingSearch').value.toLowerCase(),st=$('bookingStatus').value;const rows=bookings.filter(b=>(!st||(st==='pending_review'?b.reviewStatus==='pending':b.status===st))&&[b.customerName,b.carName,b.userEmail,b.customerPhone].join(' ').toLowerCase().includes(q));$('bookingsTable').innerHTML=table(['№','Клиент','Контакты','Автомобиль','Период','Доп. услуги','Сумма','Статус','Действие'],rows.map(b=>{const shown=b.reviewStatus==='pending'?'pending_review':b.status;return `<tr><td>#${b.id}</td><td>${esc(b.customerName)}</td><td>${esc(b.userEmail)}<br>${esc(b.customerPhone)}</td><td>${esc(b.carName)}</td><td>${date(b.startDate)} — ${date(b.endDate)}</td><td>${b.extras?.length?b.extras.map(x=>esc(x.name)).join(', '):'—'}</td><td>${money(b.totalPrice)}</td><td>${status(shown)}${b.reviewStatus==='pending'?'<br><small>Проверьте оба документа</small>':''}</td><td><select class="field admin-js-style-1" data-action="setStatus" data-action-event="change" data-action-args='[${b.id}]' data-action-value="value"><option value="pending_review" ${shown==='pending_review'?'selected':''}>Ожидает проверки</option><option value="confirmed" ${shown==='confirmed'?'selected':''}>Подтвердить</option><option value="completed" ${b.status==='completed'?'selected':''}>Завершено</option><option value="cancelled" ${b.status==='cancelled'?'selected':''}>Отменено</option></select></td></tr>`}))}
 async function setStatus(id,statusValue){try{await api(`/admin/bookings/${id}/status`,{method:'PATCH',body:JSON.stringify({status:statusValue})});await loadBookings()}catch(e){alert(e.message);loadBookings()}}
