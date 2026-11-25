@@ -302,8 +302,8 @@ app.get("/api/admin/audit/export",auth,admin,(req,res)=>{
  res.send("\uFEFF"+lines.join("\r\n"));
 });
 app.get("/api/admin/staff",auth,admin,(req,res)=>{
- const staff=db.prepare("SELECT id,name,email,phone,staff_role staffRole,is_active isActive,created_at createdAt FROM users WHERE staff_role IS NOT NULL ORDER BY name")
-  .all().map(user=>({...user,isActive:!!user.isActive}));
+ const staff=db.prepare("SELECT id,name,email,phone,CASE WHEN role='admin' THEN 'owner' ELSE COALESCE(staff_position,staff_role) END staffRole,is_active isActive,created_at createdAt,(role='admin') isProtected FROM users WHERE role='admin' OR staff_role IS NOT NULL ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END,name")
+  .all().map(user=>({...user,isActive:!!user.isActive,isProtected:!!user.isProtected}));
  res.json({staff});
 });
 app.post("/api/admin/staff",auth,admin,(req,res)=>{
@@ -312,19 +312,19 @@ app.post("/api/admin/staff",auth,admin,(req,res)=>{
   email:z.string().trim().email().max(160),
   password:z.string().min(12).max(100),
   phone:z.string().trim().max(30).optional().default(""),
-  staffRole:z.enum(["manager","operator","mechanic","accountant"])
+  staffRole:z.enum(["owner","manager"])
  }).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль (не менее 12 символов) и роль сотрудника"});
+ if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль (не менее 12 символов) и тип аккаунта"});
  if(db.prepare("SELECT id FROM users WHERE email=?").get(p.data.email))return res.status(409).json({error:"Пользователь с таким email уже существует"});
- const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role,must_change_password) VALUES(?,?,?,?, 'customer', ?, 1)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
+ const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role,staff_position,must_change_password) VALUES(?,?,?,?, 'customer', 'manager', ?, 1)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
  const staffId=Number(r.lastInsertRowid);writeAudit(req,"staff.create","staff",staffId,{staffRole:p.data.staffRole});
  res.status(201).json({staff:{id:staffId,name:p.data.name,email:p.data.email,phone:p.data.phone,staffRole:p.data.staffRole}});
 });
 app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
- const p=z.object({staffRole:z.enum(["manager","operator","mechanic","accountant"]).nullable()}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Недопустимая роль сотрудника"});
- const r=db.prepare("UPDATE users SET staff_role=?,token_version=token_version+1 WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
- if(!r.changes)return res.status(404).json({error:"Сотрудник не найден"});
+ const p=z.object({staffRole:z.enum(["owner","manager"])}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Допустимые типы аккаунта: владелец или управляющий"});
+ const r=db.prepare("UPDATE users SET staff_position=?,token_version=token_version+1 WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
+ if(!r.changes)return res.status(404).json({error:"Рабочий аккаунт не найден"});
  writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:true});
  res.json({ok:true,staffRole:p.data.staffRole,sessionsRevoked:true});
 });
@@ -332,7 +332,7 @@ app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
  const p=z.object({active:z.boolean()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите корректный статус учётной записи"});
  const id=Number(req.params.id),staff=db.prepare("SELECT id,is_active isActive FROM users WHERE id=? AND staff_role IS NOT NULL AND role='customer'").get(id);
- if(!staff)return res.status(404).json({error:"Сотрудник не найден"});
+ if(!staff)return res.status(404).json({error:"Рабочий аккаунт не найден"});
  if(!!staff.isActive===p.data.active)return res.json({ok:true,active:p.data.active,unchanged:true});
  db.prepare("UPDATE users SET is_active=?,token_version=token_version+1 WHERE id=?").run(p.data.active?1:0,id);
  writeAudit(req,"staff.status.update","staff",id,{active:p.data.active,sessionsRevoked:true});
