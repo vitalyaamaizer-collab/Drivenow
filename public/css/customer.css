@@ -48,3 +48,6 @@ img,video,canvas,svg{max-width:100%}
 .customer-style-19{margin-top:12px;padding:12px;background:var(--soft,#f4f6fa);border-radius:12px}
 .customer-style-20{display:flex;gap:8px;flex-wrap:wrap}
 .customer-style-21{font:16px Arial;padding:24px}
+
+/* CSP-safe image fallbacks */
+.image-fallback-opacity{opacity:0}.image-fallback-hidden{visibility:hidden}
