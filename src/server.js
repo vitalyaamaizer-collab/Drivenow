@@ -890,10 +890,10 @@ app.get("/api/admin/calendar",auth,operationsAccess,(req,res)=>{
 });
 app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{
  const rows=db.prepare(`SELECT b.id bookingId,b.start_date startDate,b.end_date endDate,b.status bookingStatus,b.customer_name customerName,c.name carName,c.id carId,
- (SELECT json_group_array(json_object('id',e.id,'type',e.event_type,'km',e.odometer_km,'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at,'legacyPhoto',CASE WHEN e.photo_name IS NOT NULL THEN 1 ELSE 0 END,'photos',(SELECT json_group_array(json_object('id',p.id)) FROM vehicle_event_photos p WHERE p.vehicle_event_id=e.id))) FROM vehicle_events e WHERE e.booking_id=b.id) events,
+ (SELECT json_group_array(json_object('id',e.id,'type',e.event_type,'km',e.odometer_km,'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at,'legacyPhoto',CASE WHEN e.photo_name IS NOT NULL THEN 1 ELSE 0 END)) FROM vehicle_events e WHERE e.booking_id=b.id) events,
  (SELECT COUNT(*) FROM penalties p WHERE p.booking_id=b.id AND p.status='unpaid') unpaidPenalties
  FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 200`).all();
- res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]').map(e=>({...e,photos:JSON.parse(e.photos||'[]'),legacyPhoto:!!e.legacyPhoto}))}))});
+ res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]').map(e=>({...e,photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(e.id),legacyPhoto:!!e.legacyPhoto}))}))});
 });
 app.get("/api/admin/vehicle-events/:eventId/photos/:photoId",auth,operationsAccess,(req,res)=>{
  const event=db.prepare("SELECT id,photo_name FROM vehicle_events WHERE id=?").get(Number(req.params.eventId));
