@@ -102,7 +102,8 @@ function auth(req,res,next){
   req.user=u;next();
  }catch{return res.status(401).json({error:"Сессия истекла. Войдите снова"});}
 }
-const admin=(req,res,next)=>req.user.role==="admin"?next():res.status(403).json({error:"Недостаточно прав"});
+const hasFullStaffAccess=user=>user?.role==="admin"||["owner","manager"].includes(user?.staffRole);
+const admin=(req,res,next)=>hasFullStaffAccess(req.user)?next():res.status(403).json({error:"Недостаточно прав"});
 const requireStaff=(...roles)=>(req,res,next)=>{
  const role=req.user.role==="admin"?"admin":req.user.staffRole;
  if(role==="admin"||roles.includes(role))return next();
