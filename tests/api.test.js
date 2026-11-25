@@ -262,6 +262,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(overview.body.bookings.total, 1);
   const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
 
+  const adminCalendar = await call(`/api/admin/calendar?from=${dateOffset(1)}&to=${dateOffset(30)}`, { headers: adminHeaders });
+  assert.equal(adminCalendar.response.status, 200);
+  assert.ok(adminCalendar.body.bookings.some(item => item.id === booking.body.booking.id), "admin calendar must include the newly submitted pending booking");
+  assert.ok(adminCalendar.body.bookings.find(item => item.id === booking.body.booking.id).holdExpiresAt, "pending booking must have a finite reservation expiry");
+  const invalidCalendarRange = await call(`/api/admin/calendar?from=${dateOffset(1)}&to=${dateOffset(150)}`, { headers: adminHeaders });
+  assert.equal(invalidCalendarRange.response.status, 400, "calendar API must cap requested ranges");
+
   assert.equal(booking.body.booking.reviewStatus, "pending", "new bookings must await administrator review");
   const prematureApproval = await call(`/api/admin/bookings/${booking.body.booking.id}/status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "confirmed" })
