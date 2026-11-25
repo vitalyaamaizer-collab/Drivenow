@@ -120,11 +120,21 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(malformedCspReport.status, 400, "CSP report endpoint must reject malformed payloads");
 
   const call = async (url, options = {}) => {
-    const response = await fetch(base + url, {
-      ...options,
-      headers: { "Content-Type": "application/json", ...(options.headers || {}) }
-    });
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    if (typeof headers.Authorization === "string" && headers.Authorization.startsWith("Bearer drivenow_")) {
+      headers.Cookie = headers.Authorization.slice(7);
+      delete headers.Authorization;
+    }
+    if (typeof headers.Cookie === "string" && headers.Cookie.startsWith("drivenow_staff_session=")) {
+      headers["X-TopAvto-Portal"] = "staff";
+    }
+    const requestOptions = { ...options };
+    delete requestOptions.omitOrigin;
+    if (headers.Cookie && !options.omitOrigin) headers.Origin = new URL(base).origin;
+    const response = await fetch(base + url, { ...requestOptions, headers });
     const body = await response.json().catch(() => ({}));
+    const setCookie = response.headers.get("set-cookie");
+    if (setCookie) body.token = setCookie.split(";")[0]; // test-only cookie handle, not an API token
     return { response, body };
   };
 
@@ -146,7 +156,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const cookieValue = sessionCookie.split(";")[0];
   const cookieOnlySession = await call("/api/auth/me", { headers: { Cookie: cookieValue } });
   assert.equal(cookieOnlySession.response.status, 200, "HttpOnly session cookie must authenticate without a bearer token");
-  const blockedCrossSiteMutation = await call("/api/auth/logout", { method: "POST", headers: { Cookie: cookieValue } });
+  const blockedCrossSiteMutation = await call("/api/auth/logout", { method: "POST", headers: { Cookie: cookieValue }, omitOrigin: true });
   assert.equal(blockedCrossSiteMutation.response.status, 403, "cookie-authenticated mutations must reject requests without a same-origin Origin");
   const customerToken = registration.body.token;
   assert.ok(customerToken);
@@ -170,7 +180,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const carId = cars.body.cars[0].id;
   const startDate = dateOffset(10);
   const endDate = dateOffset(13);
-  const authHeaders = { Authorization: `Bearer ${customerToken}` };
+  const authHeaders = { Cookie: customerToken, Origin: new URL(base).origin };
 
   const forgedPdf = new FormData();
   forgedPdf.append("document", new Blob(["this is not a PDF"], { type: "application/pdf" }), "passport.pdf");
@@ -235,7 +245,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(overview.response.status, 200);
   assert.equal(overview.body.bookings.total, 1);
-  const adminHeaders = { Authorization: `Bearer ${adminLogin.body.token}` };
+  const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
 
   const promo = await call("/api/admin/promos", {
     method: "POST",
@@ -424,7 +434,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     body: JSON.stringify({ email: "operator@example.test", password: "operator-new-password-456", remember: false })
   });
   assert.equal(staffLoginAfterChange.response.status, 200);
-  operator.headers = { Authorization: `Bearer ${staffPasswordChange.body.token}` };
+  operator.headers = { Cookie: staffPasswordChange.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
   assert.equal((await call("/api/admin/calendar", { headers: operator.headers })).response.status, 200);
   assert.equal((await call("/api/admin/operations", { headers: operator.headers })).response.status, 200);
   assert.equal((await call("/api/admin/maintenance", { headers: operator.headers })).response.status, 403);
@@ -498,7 +508,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     method: "POST", body: JSON.stringify({ email: "operator@example.test", password: "operator-new-password-456", remember: false })
   });
   assert.equal(demotedOperatorLogin.response.status, 200);
-  operator.headers = { Authorization: `Bearer ${demotedOperatorLogin.body.token}` };
+  operator.headers = { Cookie: demotedOperatorLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
   assert.equal((await call("/api/admin/operations", { headers: operator.headers })).response.status, 403);
 
   const maintenance = await call("/api/admin/maintenance", {
