@@ -590,9 +590,14 @@ app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
 app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
  const p=z.object({status:z.enum(["planned","completed","cancelled"])}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Недопустимый статус обслуживания"});
+ const id=Number(req.params.id),current=db.prepare("SELECT * FROM vehicle_maintenance WHERE id=?").get(id);
+ if(!current)return res.status(404).json({error:"Запись обслуживания не найдена"});
+ if(p.data.status==="planned"&&current.blocks_booking){
+  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(current.car_id,current.end_date||current.due_date,current.due_date);
+  if(overlap)return res.status(409).json({error:"Нельзя запланировать ТО: период пересекается с подтверждённой бронью"});
+ }
  const completedAt=p.data.status==="completed"?"CURRENT_TIMESTAMP":"NULL";
- const r=db.prepare(`UPDATE vehicle_maintenance SET status=?,completed_at=${completedAt} WHERE id=?`).run(p.data.status,Number(req.params.id));
- if(!r.changes)return res.status(404).json({error:"Запись обслуживания не найдена"});
+ db.prepare(`UPDATE vehicle_maintenance SET status=?,completed_at=${completedAt} WHERE id=?`).run(p.data.status,id);
  res.json({ok:true,status:p.data.status});
 });
 app.post("/api/bookings/:id/signature",auth,(req,res)=>{
