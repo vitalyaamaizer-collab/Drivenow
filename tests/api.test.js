@@ -509,6 +509,47 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(loyaltyAfterRefund.body.balance, earnedPoints);
   assert.ok(loyaltyAfterRefund.body.ledger.some(entry => entry.eventType === "refund"));
 
+  const incidentForm = new FormData();
+  incidentForm.append("incidentType", "damage");
+  incidentForm.append("description", "Повреждение переднего бампера");
+  incidentForm.append("amount", "3500");
+  incidentForm.append("chargeCustomer", "true");
+  incidentForm.append("photo", new Blob(["fake-jpeg-evidence"], { type: "image/jpeg" }), "damage.jpg");
+  const incidentResponse = await fetch(base + `/api/admin/bookings/${booking.body.booking.id}/incidents`, {
+    method: "POST", headers: adminHeaders, body: incidentForm
+  });
+  assert.equal(incidentResponse.status, 201);
+  const incident = await incidentResponse.json();
+  assert.ok(incident.penaltyId);
+
+  const incidentList = await call("/api/admin/incidents", { headers: adminHeaders });
+  const savedIncident = incidentList.body.incidents.find(item => item.id === incident.incidentId);
+  assert.equal(savedIncident.status, "charged");
+  assert.equal(savedIncident.chargeCustomer, true);
+  assert.equal(savedIncident.photoAvailable, true);
+
+  const incidentPhoto = await fetch(base + `/api/admin/incidents/${incident.incidentId}/photo`, { headers: adminHeaders });
+  assert.equal(incidentPhoto.status, 200);
+  assert.ok((incidentPhoto.headers.get("content-type") || "").startsWith("image/"));
+
+  const operatorIncidentForm = new FormData();
+  operatorIncidentForm.append("incidentType", "other");
+  operatorIncidentForm.append("description", "Проверка прав оператора");
+  operatorIncidentForm.append("amount", "1000");
+  operatorIncidentForm.append("chargeCustomer", "true");
+  const operatorCharge = await fetch(base + `/api/admin/bookings/${booking.body.booking.id}/incidents`, {
+    method: "POST", headers: operator.headers, body: operatorIncidentForm
+  });
+  assert.equal(operatorCharge.status, 403);
+
+  const waivedIncident = await call(`/api/admin/incidents/${incident.incidentId}/status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "waived" })
+  });
+  assert.equal(waivedIncident.response.status, 200);
+  const incidentPenalties = await call("/api/admin/penalties", { headers: adminHeaders });
+  assert.equal(incidentPenalties.body.penalties.find(item => item.id === incident.penaltyId).status, "waived");
+  assert.equal((await call("/api/admin/incidents", { headers: authHeaders })).response.status, 403);
+
   const backupResponse = await fetch(base + "/api/admin/backup", { headers: adminHeaders });
   assert.equal(backupResponse.status, 200);
   assert.ok((backupResponse.headers.get("content-type") || "").includes("gzip"));
@@ -526,6 +567,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(auditActions.includes("expense.create"));
   assert.ok(auditActions.includes("maintenance.create"));
   assert.ok(auditActions.includes("booking.create"));
+  assert.ok(auditActions.includes("incident.create"));
+  assert.ok(auditActions.includes("loyalty.settings.update"));
   assert.ok(auditActions.includes("backup.download"));
   assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
   assert.equal(JSON.stringify(auditLog.body.events).includes("operator@example.test"), false);
