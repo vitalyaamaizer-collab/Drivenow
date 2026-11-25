@@ -567,6 +567,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(auditActions.includes("expense.create"));
   assert.ok(auditActions.includes("maintenance.create"));
   assert.ok(auditActions.includes("booking.create"));
+  assert.ok(auditActions.includes("incident.create"));
+  assert.ok(auditActions.includes("loyalty.settings.update"));
   assert.ok(auditActions.includes("backup.download"));
   assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
   assert.equal(JSON.stringify(auditLog.body.events).includes("operator@example.test"), false);
