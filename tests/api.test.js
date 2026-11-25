@@ -315,6 +315,22 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   };
 
   const operator = await createStaff("Оператор тест", "operator@example.test", "operator");
+  const staffPasswordChange = await call("/api/auth/change-password", {
+    method: "POST",
+    headers: operator.headers,
+    body: JSON.stringify({ currentPassword: temporaryCredential, newPassword: "operator-new-password-456" })
+  });
+  assert.equal(staffPasswordChange.response.status, 200);
+  assert.equal((await call("/api/auth/me", { headers: operator.headers })).response.status, 401);
+  assert.equal((await call("/api/auth/me", {
+    headers: { Authorization: `Bearer ${staffPasswordChange.body.token}` }
+  })).response.status, 200);
+  const staffLoginAfterChange = await call("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email: "operator@example.test", password: "operator-new-password-456", remember: false })
+  });
+  assert.equal(staffLoginAfterChange.response.status, 200);
+  operator.headers = { Authorization: `Bearer ${staffPasswordChange.body.token}` };
   assert.equal((await call("/api/admin/calendar", { headers: operator.headers })).response.status, 200);
   assert.equal((await call("/api/admin/operations", { headers: operator.headers })).response.status, 200);
   assert.equal((await call("/api/admin/maintenance", { headers: operator.headers })).response.status, 403);
@@ -657,6 +673,19 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(parallelCars.every(x => x.response.status === 200));
   assert.ok(Date.now() - loadStarted < 15000);
 
+
+  const wrongCurrentPassword = await call("/api/auth/change-password", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ currentPassword: "incorrect-password", newPassword: "new-customer-password-456" })
+  });
+  assert.equal(wrongCurrentPassword.response.status, 400);
+  const tooShortPassword = await call("/api/auth/change-password", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ currentPassword: "customer-password-123", newPassword: "short-pass" })
+  });
+  assert.equal(tooShortPassword.response.status, 400);
 
   const changedPassword = await call("/api/auth/change-password", {
     method: "POST",
