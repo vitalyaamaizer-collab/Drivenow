@@ -61,7 +61,8 @@ async function loadMaintenance(){
   const rows=data.maintenance||[];
   $('maintenanceRows').innerHTML=rows.length?'<div style="overflow:auto"><table><thead><tr><th>Автомобиль</th><th>Работы</th><th>Дата</th><th>Пробег</th><th>Стоимость</th><th>Статус</th><th>Действия</th></tr></thead><tbody>'+rows.map(m=>{
    const state=({planned:'Запланировано',completed:'Выполнено',cancelled:'Отменено'})[m.status]||m.status;
-   return `<tr><td>${esc(m.carName)}</td><td><b>${esc(m.type)}</b><br><small>${esc(m.description)}</small></td><td>${esc(m.dueDate)}</td><td>${m.odometerKm==null?'—':m.odometerKm.toLocaleString('ru-RU')+' км'}</td><td>${money(m.cost)}</td><td>${state}</td><td>${m.status==='planned'?'<div class="actions"><button class="btn primary" onclick="setMaintenanceStatus('+m.id+',\\'completed\\')">Выполнено</button><button class="btn" onclick="setMaintenanceStatus('+m.id+',\\'cancelled\\')">Отменить</button></div>':m.completedAt?esc(m.completedAt):'—'}</td></tr>`;
+   const actions=m.status==='planned'? `<div class="actions"><button class="btn primary" onclick="setMaintenanceStatus(${m.id}, 'completed')">Выполнено</button><button class="btn" onclick="setMaintenanceStatus(${m.id}, 'cancelled')">Отменить</button></div>`:(m.completedAt?esc(m.completedAt):'—');
+   return `<tr><td>${esc(m.carName)}</td><td><b>${esc(m.type)}</b><br><small>${esc(m.description)}</small></td><td>${esc(m.dueDate)}</td><td>${m.odometerKm==null?'—':m.odometerKm.toLocaleString('ru-RU')+' км'}</td><td>${money(m.cost)}</td><td>${state}</td><td>${actions}</td></tr>`;
   }).join('')+'</tbody></table></div>':'<p class="muted">Записей пока нет. Добавьте плановое ТО или выполненную работу.</p>';
  }catch(e){$('maintenanceRows').textContent=e.message}
 }
