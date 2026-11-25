@@ -333,6 +333,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     const permanentMe = await call("/api/auth/me", { headers: permanentHeaders });
     assert.equal(permanentMe.response.status, 200, JSON.stringify(permanentMe.body));
     assert.equal(permanentMe.body.user.mustChangePassword, false, JSON.stringify(permanentMe.body));
+    assert.equal(permanentMe.body.user.staffRole, staffRole, JSON.stringify(permanentMe.body));
     const permanentCalendar = await call("/api/admin/calendar", { headers: permanentHeaders });
     assert.equal(permanentCalendar.response.status, 200, JSON.stringify(permanentCalendar.body));
     return { id: created.body.staff.id, headers: permanentHeaders };
