@@ -76,9 +76,9 @@ try {
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
   await admin.locator("#metrics .metric").first().waitFor();
   assert.match(await admin.locator("#adminEmail").innerText(),/browser-admin@example.test/);
-  const cookies=await admin.context().cookies(base);
+  const cookies=await admin.context().cookies(base + "/api");
   const adminCookie=cookies.find(c=>c.name==="drivenow_staff_session");
-  const customerCookie=(await mobile.context().cookies(base)).find(c=>c.name==="drivenow_customer_session");
+  const customerCookie=(await mobile.context().cookies(base + "/api")).find(c=>c.name==="drivenow_customer_session");
   assert.ok(adminCookie?.httpOnly,"admin cookie must be HttpOnly");
   assert.ok(customerCookie?.httpOnly,"customer cookie must be HttpOnly");
   assert.deepEqual(errors,[],"browser JavaScript errors");
