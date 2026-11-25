@@ -889,10 +889,12 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const protectedPhoto = await fetch(base + `/api/admin/vehicle-events/${handoverEvent.id}/photos/${handoverEvent.photos[0].id}`, { headers: adminHeaders });
   assert.equal(protectedPhoto.status, 200);
   assert.match(protectedPhoto.headers.get("content-type"), /image\/png/);
-  const printableAct = await call(`/api/admin/vehicle-events/${handoverEvent.id}/act`, { headers: adminHeaders });
-  assert.equal(printableAct.response.status, 200);
-  assert.match(printableAct.body, /Подтверждение клиента/);
-  assert.match(printableAct.body, /Царапина на бампере/);
+  const printableActResponse = await fetch(base + `/api/admin/vehicle-events/${handoverEvent.id}/act`, { headers: adminHeaders });
+  assert.equal(printableActResponse.status, 200);
+  const printableAct = await printableActResponse.text();
+  assert.match(printableAct, /Подтверждение клиента/);
+  assert.match(printableAct, /Царапина на бампере/);
+  assert.match(printableAct, /inspection-act.css/);
   const anonymousPhoto = await fetch(base + `/api/admin/vehicle-events/${handoverEvent.id}/photos/${handoverEvent.photos[0].id}`);
   assert.equal(anonymousPhoto.status, 401);
 
