@@ -2,7 +2,7 @@
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#b51f3b"><title>TopAvto — Администрирование</title>
 <link rel="stylesheet" href="/css/admin.css"></head><body>
 <div id="loginView" class="login"><div class="login-brand"><img src="./logo-topavto.webp" alt="TopAvto Прокат"><span>АДМИНИСТРИРОВАНИЕ</span></div><h1>Вход для администратора</h1><p>Используйте учётную запись с ролью admin.</p><form id="loginForm"><label>Email</label><input id="email" type="email" autocomplete="username" required placeholder="admin@example.com"><label>Пароль</label><input id="password" type="password" autocomplete="current-password" required placeholder="Ваш пароль"><label class="admin-style-1"><input id="remember" type="checkbox" checked class="admin-style-2"> Оставаться в системе на этом устройстве (30 дней)</label><div class="error" id="loginError"></div><button class="btn primary">Войти в панель</button></form></div>
-<div id="app" class="shell hidden"><aside class="side"><div class="brand"><img src="./logo-topavto.webp" alt="TopAvto Прокат"></div><small>Рабочее пространство</small><nav class="nav"><button class="active" data-tab="overview">▦　Обзор</button><button data-tab="calendar">▦　Календарь</button><button data-tab="bookings">▤　Бронирования</button><button data-tab="cars">▣　Автопарк</button><button data-tab="customers">♙　Клиенты</button><button data-tab="documents">▧　Документы</button><button data-tab="staff">♧　Сотрудники</button><button data-tab="promos">％　Промокоды</button><button data-tab="extras">＋　Доп. услуги</button><button data-tab="tariffs">↗　Тарифы</button><button data-tab="audit">☷　Журнал действий</button><button data-tab="loyalty">★　Лояльность</button></nav><div class="side-foot">TopAvto Admin<br>Панель управления</div></aside><main class="main"><header class="top"><strong id="pageTitle">Обзор</strong><div class="top-right"><span id="adminEmail"></span><div class="avatar">A</div><a href="/operations.html" class="admin-style-3"><button class="btn small">Операции автопарка</button></a><button class="btn small" data-action="downloadBackup" data-action-args='[]'>Скачать бэкап</button><button class="btn small" id="logout">Выйти</button></div></header><div class="content">
+<div id="app" class="shell hidden"><aside class="side"><div class="brand"><img src="./logo-topavto.webp" alt="TopAvto Прокат"></div><small>Рабочее пространство</small><nav class="nav"><button class="active" data-tab="overview">▦　Обзор</button><button data-tab="finance">₽　Финансы</button><button data-tab="calendar">▦　Календарь</button><button data-tab="bookings">▤　Бронирования</button><button data-tab="cars">▣　Автопарк</button><button data-tab="customers">♙　Клиенты</button><button data-tab="documents">▧　Документы</button><button data-tab="staff">♧　Сотрудники</button><button data-tab="promos">％　Промокоды</button><button data-tab="extras">＋　Доп. услуги</button><button data-tab="tariffs">↗　Тарифы</button><button data-tab="audit">☷　Журнал действий</button><button data-tab="loyalty">★　Лояльность</button></nav><div class="side-foot">TopAvto Admin<br>Панель управления</div></aside><main class="main"><header class="top"><strong id="pageTitle">Обзор</strong><div class="top-right"><span id="adminEmail"></span><div class="avatar">A</div><a href="/operations.html" class="admin-style-3"><button class="btn small">Операции автопарка</button></a><button class="btn small" data-action="downloadBackup" data-action-args='[]'>Скачать бэкап</button><button class="btn small" id="logout">Выйти</button></div></header><div class="content">
 <section id="overviewTab"><div class="heading"><div><h1>Добро пожаловать 👋</h1><div class="sub">Сводка по работе сервиса</div></div><button class="btn" data-action="loadOverview" data-action-args='[]'>↻ Обновить</button></div><div class="cards" id="metrics"></div><div class="panel"><div class="panel-head"><h3>Выручка по месяцам</h3><span class="sub">Последние 6 месяцев</span></div><div class="chart" id="chart"></div></div><div class="panel"><div class="panel-head"><h3>Последние бронирования</h3><button class="btn small" data-go="bookings">Все заявки →</button></div><div class="table-wrap" id="recent"></div></div></section>
 <section id="calendarTab" class="hidden">
  <div class="heading"><div><h1>Календарь автопарка</h1><div class="sub">Занятость автомобилей, заявки на проверке и плановое обслуживание</div></div><button class="btn" data-action="loadFleetCalendar" data-action-args='[]'>↻ Обновить</button></div>
@@ -84,6 +84,44 @@
   </form>
  </div>
  <div class="panel"><div class="panel-head"><h3>Кампании</h3></div><div class="table-wrap" id="promoRows"></div></div>
+</section>
+<section id="financeTab" class="hidden">
+ <div class="heading"><div><h1>Финансы TopAvto</h1><div class="sub">Платежи, возвраты, залоги, начисления и рентабельность автопарка</div></div><button class="btn" data-action="loadFinance" data-action-args='[]'>↻ Обновить</button></div>
+ <div class="panel">
+  <div class="toolbar finance-period"><label class="field">С даты<input id="financeFrom" type="date"></label><label class="field">По дату<input id="financeTo" type="date"></label><button class="btn primary" type="button" data-action="loadFinance" data-action-args='[]'>Применить период</button></div>
+  <div class="cards" id="financeMetrics"></div>
+  <div class="notice">Денежные показатели считаются по фактически отмеченным платежам и возвратам. Залог — отдельное обязательство перед клиентом, он не включается в выручку. Отметка о получении залога в этом модуле является ручным учётом и не списывает деньги с карты.</div>
+ </div>
+ <div class="panel"><div class="panel-head"><h3>Платежи</h3><span class="sub">Последние 500 операций</span></div><div class="table-wrap" id="financePayments"></div></div>
+ <div class="panel"><div class="panel-head"><h3>Возвраты</h3><span class="sub">Сначала согласуйте возврат, затем зафиксируйте операцию у провайдера</span></div><div class="table-wrap" id="financeRefunds"></div></div>
+ <div class="panel">
+  <div class="panel-head"><h3>Залоги</h3><span class="sub">Один залог на бронирование · ручной учёт</span></div>
+  <form id="depositForm">
+   <div class="form-grid">
+    <label>Подтверждённое бронирование<select id="depositBooking" required><option value="">Выберите бронь</option></select></label>
+    <label>Сумма залога, ₽<input id="depositAmount" type="number" min="1" max="10000000" step="1" required></label>
+    <label>Комментарий<input id="depositNote" maxlength="300" placeholder="Например, залог при выдаче"></label>
+   </div>
+   <div class="actions"><button class="btn primary" type="submit">Зафиксировать залог</button><span class="sub" id="depositMessage" aria-live="polite"></span></div>
+  </form>
+  <div class="table-wrap" id="financeDeposits"></div>
+ </div>
+ <div class="panel"><div class="panel-head"><h3>Дополнительные начисления</h3><span class="sub">Штрафы и компенсации по бронированиям</span></div><div class="table-wrap" id="financePenalties"></div></div>
+ <div class="panel">
+  <div class="panel-head"><h3>Расходы автопарка</h3><span class="sub">ТО учитывается отдельно в разделе обслуживания</span></div>
+  <form id="financeExpenseForm">
+   <div class="form-grid">
+    <label>Автомобиль<select id="financeExpenseCar" required><option value="">Выберите автомобиль</option></select></label>
+    <label>Категория<select id="financeExpenseCategory"><option value="fuel">Топливо</option><option value="insurance">Страхование</option><option value="wash">Мойка</option><option value="tax">Налог</option><option value="parking">Парковка</option><option value="fine">Штраф</option><option value="other">Другое</option></select></label>
+    <label>Дата<input id="financeExpenseDate" type="date" required></label>
+    <label>Сумма, ₽<input id="financeExpenseAmount" type="number" min="1" max="10000000" step="1" required></label>
+   </div>
+   <label>Описание<input id="financeExpenseDescription" minlength="2" maxlength="500" required placeholder="Например, замена масла"></label>
+   <div class="actions"><button class="btn primary" type="submit">Добавить расход</button><span class="sub" id="financeExpenseMessage" aria-live="polite"></span></div>
+  </form>
+  <div class="table-wrap" id="financeExpenses"></div>
+ </div>
+ <div class="panel"><div class="panel-head"><h3>Рентабельность по автомобилям</h3><span class="sub">Оплаченная выручка минус расходы и ТО за выбранный период</span></div><div class="table-wrap" id="financeProfitability"></div></div>
 </section>
 <section id="extrasTab" class="hidden">
  <div class="heading"><div><h1>Дополнительные услуги</h1><div class="sub">Настройте опции аренды и их стоимость — за сутки или разово</div></div><button class="btn" data-action="loadExtras" data-action-args='[]'>↻ Обновить</button></div>
