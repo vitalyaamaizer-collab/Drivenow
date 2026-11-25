@@ -1025,7 +1025,6 @@ test("TopAvto pages load JavaScript from external same-origin files", async () =
     const html = await readFile(new URL(`../public/${page}`, import.meta.url), "utf8");
     assert.equal(html.split("<script").length - 1, 1, `${page} should have exactly one application script`);
     assert.ok(html.includes(`<script src="/js/${script}"></script>`), `${page} should load its same-origin script`);
-    assert.equal(tags[0][2].trim(), "", `${page} must not contain inline JavaScript`);
     const jsPath = new URL(`../public/js/${script}`, import.meta.url);
     const js = await readFile(jsPath, "utf8");
     assert.ok(js.trim().length > 0, `${script} should not be empty`);
