@@ -645,6 +645,24 @@ const upload=multer({storage:multer.diskStorage({destination:privateDir,filename
  const ok=["application/pdf","image/jpeg","image/png"].includes(file.mimetype)&&/\.(pdf|jpe?g|png)$/i.test(file.originalname);
  cb(ok?null:new Error("Разрешены только PDF, JPG и PNG"),ok);
 }});
+
+const validUploadSignature=(file,{imagesOnly=false}={})=>{
+ if(!file)return false;
+ const ext=path.extname(file.originalname).toLowerCase();
+ const fd=fs.openSync(file.path,"r"),header=Buffer.alloc(8);
+ let bytes=0;
+ try{bytes=fs.readSync(fd,header,0,8,0);}finally{fs.closeSync(fd);}
+ const isPdf=!imagesOnly&&file.mimetype==="application/pdf"&&ext===".pdf"&&header.subarray(0,5).toString()==="%PDF-";
+ const isJpeg=file.mimetype==="image/jpeg"&&[".jpg",".jpeg"].includes(ext)&&bytes>=3&&header[0]===0xff&&header[1]===0xd8&&header[2]===0xff;
+ const isPng=file.mimetype==="image/png"&&ext===".png"&&bytes===8&&header.equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]));
+ return isPdf||isJpeg||isPng;
+};
+const rejectInvalidUpload=(req,res,{imagesOnly=false}={})=>{
+ if(!req.file||validUploadSignature(req.file,{imagesOnly}))return false;
+ try{fs.unlinkSync(req.file.path);}catch{}
+ res.status(400).json({error:imagesOnly?"Фотография должна быть настоящим файлом JPG или PNG":"Содержимое файла не соответствует формату PDF, JPG или PNG"});
+ return true;
+};
 const notify=(userId,title,body)=>db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)").run(userId,title,body);
 const notifyAdmin=(message)=>{
  const botToken=process.env.TELEGRAM_BOT_TOKEN,chatId=process.env.TELEGRAM_CHAT_ID;
@@ -678,6 +696,7 @@ app.get("/api/profile/documents",auth,(req,res)=>{
 });
 app.post("/api/profile/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить документ"});
+ if(rejectInvalidUpload(req,res))return;
  if(!req.file)return res.status(400).json({error:"Выберите файл документа"});
  const type=String(req.body.documentType||"");
  if(!["passport","driver_license"].includes(type)){fs.unlinkSync(req.file.path);return res.status(400).json({error:"Укажите тип документа"});}
@@ -701,6 +720,7 @@ app.delete("/api/profile/documents/:type",auth,(req,res)=>{
 });
 app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить документ"});
+ if(rejectInvalidUpload(req,res))return;
  if(!req.file)return res.status(400).json({error:"Выберите файл документа"});
  const bookingId=Number(req.params.id),b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(bookingId,req.user.id);
  if(!b){fs.unlinkSync(req.file.path);return res.status(404).json({error:"Бронирование не найдено"});}
@@ -821,6 +841,7 @@ app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{
 });
 app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>upload.single("photo")(req,res,err=>{
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить фото"});
+ if(rejectInvalidUpload(req,res,{imagesOnly:true}))return;
  const p=z.object({eventType:z.enum(["handover","return"]),odometerKm:z.number().int().min(0),fuelLevel:z.number().int().min(0).max(100),conditionNotes:z.string().max(2000).optional().default(""),signedBy:z.string().trim().min(2).max(100),signatureText:z.string().trim().min(2).max(120)}).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel)});
  if(!p.success){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Проверьте данные осмотра"});}
  if(p.data.signatureText!==p.data.signedBy){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Повторное ФИО должно полностью совпадать"});}
@@ -848,6 +869,7 @@ app.get("/api/admin/incidents",auth,operationsAccess,(req,res)=>{
 });
 app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>upload.single("photo")(req,res,err=>{
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить фото"});
+ if(rejectInvalidUpload(req,res,{imagesOnly:true}))return;
  const chargeCustomer=req.body.chargeCustomer==="true"||req.body.chargeCustomer==="1";
  const currentRole=req.user.role==="admin"?"admin":req.user.staffRole;
  if(chargeCustomer&&!["admin","manager"].includes(currentRole)){if(req.file)fs.unlinkSync(req.file.path);return res.status(403).json({error:"Только менеджер может начислить платёж клиенту"});}

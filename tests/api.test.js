@@ -129,6 +129,18 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const endDate = dateOffset(13);
   const authHeaders = { Authorization: `Bearer ${customerToken}` };
 
+  const forgedPdf = new FormData();
+  forgedPdf.append("document", new Blob(["this is not a PDF"], { type: "application/pdf" }), "passport.pdf");
+  forgedPdf.append("documentType", "passport");
+  const forgedUpload = await fetch(base + "/api/profile/documents", {
+    method: "POST",
+    headers: authHeaders,
+    body: forgedPdf
+  });
+  assert.equal(forgedUpload.status, 400, "server must reject files with a forged PDF MIME type and extension");
+  const profileDocsAfterForgery = await call("/api/profile/documents", { headers: authHeaders });
+  assert.equal(profileDocsAfterForgery.body.documents.length, 0, "rejected uploads must not be saved");
+
   const invalidDate = await call("/api/bookings", {
     method: "POST",
     headers: authHeaders,
@@ -593,7 +605,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   for (const [documentType,filename] of [["passport","passport.pdf"],["driver_license","license.pdf"]]) {
     const profileDocument = new FormData();
     profileDocument.append("documentType", documentType);
-    profileDocument.append("document", new Blob(["test-pdf-document"], { type: "application/pdf" }), filename);
+    profileDocument.append("document", new Blob(["%PDF-1.4\nTest document\n%%EOF"], { type: "application/pdf" }), filename);
     const uploaded = await fetch(base + "/api/profile/documents", { method: "POST", headers: authHeaders, body: profileDocument });
     assert.equal(uploaded.status, 201);
   }
@@ -805,7 +817,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   incidentForm.append("description", "Повреждение переднего бампера");
   incidentForm.append("amount", "3500");
   incidentForm.append("chargeCustomer", "true");
-  incidentForm.append("photo", new Blob(["fake-jpeg-evidence"], { type: "image/jpeg" }), "damage.jpg");
+  incidentForm.append("photo", new Blob([Buffer.from([0xff,0xd8,0xff,0xe0,0x00,0x10]), "fake-jpeg-evidence"], { type: "image/jpeg" }), "damage.jpg");
   const incidentResponse = await fetch(base + `/api/admin/bookings/${booking.body.booking.id}/incidents`, {
     method: "POST", headers: adminHeaders, body: incidentForm
   });
