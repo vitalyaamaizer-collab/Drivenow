@@ -264,6 +264,40 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(afterCompletion.body.maintenance[0].status, "completed");
 
+  const overlappingMaintenance = await call("/api/admin/maintenance", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+    body: JSON.stringify({
+      carId, type: "Плановый ремонт", description: "Не должно пересекать бронь",
+      dueDate: dateOffset(11), endDate: dateOffset(12), blocksBooking: true, cost: 0
+    })
+  });
+  assert.equal(overlappingMaintenance.response.status, 409);
+
+  const blockedMaintenance = await call("/api/admin/maintenance", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminLogin.body.token}` },
+    body: JSON.stringify({
+      carId, type: "Ремонт подвески", description: "Автомобиль временно недоступен",
+      dueDate: dateOffset(40), endDate: dateOffset(43), blocksBooking: true, cost: 12000
+    })
+  });
+  assert.equal(blockedMaintenance.response.status, 201);
+
+  const maintenanceAvailability = await call(`/api/cars/${carId}/availability?from=${dateOffset(35)}&to=${dateOffset(50)}`);
+  assert.equal(maintenanceAvailability.response.status, 200);
+  assert.ok(maintenanceAvailability.body.busy.some(period => period.source === "maintenance" && period.startDate === dateOffset(40) && period.endDate === dateOffset(43)));
+
+  const bookingDuringMaintenance = await call("/api/bookings", {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({
+      carId, startDate: dateOffset(41), endDate: dateOffset(42),
+      customerName: "Тестовый клиент", customerPhone: "+79990000000"
+    })
+  });
+  assert.equal(bookingDuringMaintenance.response.status, 409);
+
   const invalidExpense = await call("/api/admin/expenses", {
     method: "POST",
     headers: { Authorization: `Bearer ${adminLogin.body.token}` },
