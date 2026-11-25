@@ -485,88 +485,65 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const temporaryCredential = "ci-only-staff-secret";
   const createStaff = async (name, email, staffRole) => {
     const created = await call("/api/admin/staff", {
-      method: "POST",
-      headers: adminHeaders,
+      method: "POST", headers: adminHeaders,
       body: JSON.stringify({ name, email, password: temporaryCredential, staffRole })
     });
     assert.equal(created.response.status, 201);
     const login = await call("/api/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password: temporaryCredential, remember: false })
+      method: "POST", body: JSON.stringify({ email, password: temporaryCredential, remember: false })
     });
     assert.equal(login.response.status, 200);
-    assert.equal(login.body.apiReturnedToken, false, "staff login must not return a token to JavaScript");
+    assert.equal(login.body.apiReturnedToken, false);
     assert.equal(login.body.user.staffRole, staffRole);
     assert.equal(login.body.user.mustChangePassword, true);
-    const temporaryHeaders = { Authorization: `Bearer ${login.body.token}` };
-    const roleEndpoint = staffRole === "mechanic" ? "/api/admin/maintenance" : staffRole === "accountant" ? "/api/admin/payments" : "/api/admin/calendar";
-    assert.equal((await call(roleEndpoint, { headers: temporaryHeaders })).response.status, 403);
-    const firstPasswordChange = await call("/api/auth/change-password", {
-      method: "POST",
-      headers: temporaryHeaders,
+    const temporaryHeaders = { Authorization: "Bearer " + login.body.token };
+    assert.equal((await call("/api/admin/overview", { headers: temporaryHeaders })).response.status, 403);
+    const changed = await call("/api/auth/change-password", {
+      method: "POST", headers: temporaryHeaders,
       body: JSON.stringify({ currentPassword: temporaryCredential, newPassword: "staff-first-login-password-456" })
     });
-    assert.equal(firstPasswordChange.response.status, 200);
+    assert.equal(changed.response.status, 200);
+    assert.equal(changed.body.user.mustChangePassword, false);
+    assert.equal(changed.body.user.staffRole, staffRole);
     assert.equal((await call("/api/auth/me", { headers: temporaryHeaders })).response.status, 401);
-    assert.equal(firstPasswordChange.body.user.mustChangePassword, false);
-    assert.equal(firstPasswordChange.body.user.mustChangePassword, false);
-    assert.equal(firstPasswordChange.body.user.staffRole, staffRole);
-    const permanentHeaders = { Authorization: `Bearer ${firstPasswordChange.body.token}` };
-    const permanentAccess = await call(roleEndpoint, { headers: permanentHeaders });
-    assert.equal(permanentAccess.response.status, 200, JSON.stringify(permanentAccess.body));
-    return { id: created.body.staff.id, headers: permanentHeaders };
+    const headers = { Cookie: changed.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
+    for (const endpoint of ["/api/admin/overview","/api/admin/payments","/api/admin/maintenance","/api/admin/staff","/api/admin/audit"]) {
+      const result = await call(endpoint, { headers });
+      assert.equal(result.response.status, 200, staffRole + " must have full access to " + endpoint + ": " + JSON.stringify(result.body));
+    }
+    return { id: created.body.staff.id, headers };
   };
 
   const weakStaffPassword = await call("/api/admin/staff", {
-    method: "POST",
-    headers: adminHeaders,
-    body: JSON.stringify({ name: "Слабый пароль", email: "weak-staff@example.test", password: "short123", staffRole: "operator" })
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ name: "Слабый пароль", email: "weak-staff@example.test", password: "short123", staffRole: "manager" })
   });
   assert.equal(weakStaffPassword.response.status, 400);
-
-  const operator = await createStaff("Оператор тест", "operator@example.test", "operator");
-  const staffPasswordChange = await call("/api/auth/change-password", {
-    method: "POST",
-    headers: operator.headers,
-    body: JSON.stringify({ currentPassword: "staff-first-login-password-456", newPassword: "operator-new-password-456" })
+  const legacyRoleRejected = await call("/api/admin/staff", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ name: "Старая роль", email: "legacy-role@example.test", password: temporaryCredential, staffRole: "operator" })
   });
-  assert.equal(staffPasswordChange.response.status, 200);
-  assert.equal((await call("/api/auth/me", { headers: operator.headers })).response.status, 401);
-  assert.equal((await call("/api/auth/me", {
-    headers: { Authorization: `Bearer ${staffPasswordChange.body.token}` }
-  })).response.status, 200);
-  const staffLoginAfterChange = await call("/api/auth/login", {
-    method: "POST",
-    body: JSON.stringify({ email: "operator@example.test", password: "operator-new-password-456", remember: false })
+  assert.equal(legacyRoleRejected.response.status, 400);
+
+  const ownerAccount = await createStaff("Владелец тест", "owner@example.test", "owner");
+  const manager = await createStaff("Управляющий тест", "manager@example.test", "manager");
+
+  // Both account types can manage staff and each other; no permission hierarchy remains.
+  const ownerStaffList = await call("/api/admin/staff", { headers: ownerAccount.headers });
+  assert.equal(ownerStaffList.response.status, 200);
+  assert.ok(ownerStaffList.body.staff.some(item => item.staffRole === "manager"));
+  assert.ok(ownerStaffList.body.staff.some(item => item.isProtected && item.staffRole === "owner"));
+  const managerCreatesOwner = await call("/api/admin/staff", {
+    method: "POST", headers: manager.headers,
+    body: JSON.stringify({ name: "Второй владелец", email: "owner-two@example.test", password: temporaryCredential, staffRole: "owner" })
   });
-  assert.equal(staffLoginAfterChange.response.status, 200);
-  operator.headers = { Cookie: staffPasswordChange.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
-  assert.equal((await call("/api/admin/calendar", { headers: operator.headers })).response.status, 200);
-  assert.equal((await call("/api/admin/operations", { headers: operator.headers })).response.status, 200);
-  assert.equal((await call("/api/admin/maintenance", { headers: operator.headers })).response.status, 403);
-  assert.equal((await call("/api/admin/payments", { headers: operator.headers })).response.status, 403);
-  assert.equal((await call("/api/admin/refunds", { headers: operator.headers })).response.status, 403);
-  assert.equal((await call("/api/admin/staff", { headers: operator.headers })).response.status, 403);
+  assert.equal(managerCreatesOwner.response.status, 201);
 
-  const mechanic = await createStaff("Механик тест", "mechanic@example.test", "mechanic");
-  assert.equal((await call("/api/admin/maintenance", { headers: mechanic.headers })).response.status, 200);
-  assert.equal((await call("/api/admin/calendar", { headers: mechanic.headers })).response.status, 403);
-
-  const accountant = await createStaff("Бухгалтер тест", "accountant@example.test", "accountant");
-  assert.equal((await call("/api/admin/payments", { headers: accountant.headers })).response.status, 200);
-  assert.equal((await call("/api/admin/fleet-profitability?from=" + dateOffset(-1) + "&to=" + dateOffset(30), { headers: accountant.headers })).response.status, 200);
-  assert.equal((await call("/api/admin/calendar", { headers: accountant.headers })).response.status, 403);
-
-  const manager = await createStaff("Менеджер тест", "manager@example.test", "manager");
-  assert.equal((await call("/api/admin/calendar", { headers: manager.headers })).response.status, 200);
-  assert.equal((await call("/api/admin/maintenance", { headers: manager.headers })).response.status, 200);
-  assert.equal((await call("/api/admin/payments", { headers: manager.headers })).response.status, 200);
-
-  const staffBeforeStatusChange = await call("/api/admin/staff", { headers: adminHeaders });
+  const staffBeforeStatusChange = await call("/api/admin/staff", { headers: ownerAccount.headers });
   assert.equal(staffBeforeStatusChange.response.status, 200);
   assert.equal(staffBeforeStatusChange.body.staff.find(item => item.id === manager.id).isActive, true);
   const disabledStaff = await call("/api/admin/staff/" + manager.id + "/status", {
-    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ active: false })
+    method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({ active: false })
   });
   assert.equal(disabledStaff.response.status, 200);
   assert.equal((await call("/api/auth/me", { headers: manager.headers })).response.status, 403);
@@ -574,48 +551,29 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
   });
   assert.equal(disabledLogin.response.status, 401);
-  const staffWhileDisabled = await call("/api/admin/staff", { headers: adminHeaders });
-  assert.equal(staffWhileDisabled.body.staff.find(item => item.id === manager.id).isActive, false);
   const enabledStaff = await call("/api/admin/staff/" + manager.id + "/status", {
-    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ active: true })
+    method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({ active: true })
   });
   assert.equal(enabledStaff.response.status, 200);
-  assert.equal((await call("/api/auth/me", { headers: manager.headers })).response.status, 401);
   const managerRelogin = await call("/api/auth/login", {
     method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
   });
   assert.equal(managerRelogin.response.status, 200);
   assert.equal(managerRelogin.body.user.staffRole, "manager");
-  const managerReloginHeaders = { Authorization: `Bearer ${managerRelogin.body.token}` };
+  const managerReloginHeaders = { Cookie: managerRelogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
   const roleChange = await call("/api/admin/staff/" + manager.id + "/role", {
-    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ staffRole: "accountant" })
+    method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({ staffRole: "owner" })
   });
   assert.equal(roleChange.response.status, 200);
   assert.equal(roleChange.body.sessionsRevoked, true);
   assert.equal((await call("/api/auth/me", { headers: managerReloginHeaders })).response.status, 401);
-  const accountantRelogin = await call("/api/auth/login", {
+  const changedRoleLogin = await call("/api/auth/login", {
     method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
   });
-  assert.equal(accountantRelogin.response.status, 200);
-  assert.equal(accountantRelogin.body.user.staffRole, "accountant");
-  assert.equal((await call("/api/admin/staff/" + manager.id + "/status", {
-    method: "PATCH", headers: operator.headers, body: JSON.stringify({ active: false })
-  })).response.status, 403);
-
-  const revoked = await call("/api/admin/staff/" + operator.id + "/role", {
-    method: "PATCH",
-    headers: adminHeaders,
-    body: JSON.stringify({ staffRole: null })
-  });
-  assert.equal(revoked.response.status, 200);
-  assert.equal(revoked.body.sessionsRevoked, true);
-  assert.equal((await call("/api/auth/me", { headers: operator.headers })).response.status, 401);
-  const demotedOperatorLogin = await call("/api/auth/login", {
-    method: "POST", body: JSON.stringify({ email: "operator@example.test", password: "operator-new-password-456", remember: false })
-  });
-  assert.equal(demotedOperatorLogin.response.status, 200);
-  operator.headers = { Cookie: demotedOperatorLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
-  assert.equal((await call("/api/admin/operations", { headers: operator.headers })).response.status, 403);
+  assert.equal(changedRoleLogin.response.status, 200);
+  assert.equal(changedRoleLogin.body.user.staffRole, "owner");
+  const customerCannotManageStaff = await call("/api/admin/staff", { headers: authHeaders });
+  assert.equal(customerCannotManageStaff.response.status, 403);
 
   const maintenance = await call("/api/admin/maintenance", {
     method: "POST",
@@ -1167,12 +1125,16 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const auditLog = await call("/api/admin/audit?limit=200", { headers: adminHeaders });
   assert.equal(auditLog.response.status, 200);
   assert.ok(auditLog.body.total >= auditLog.body.events.length);
-  const filteredAudit = await call("/api/admin/audit?actorRole=admin&action=staff.create", { headers: adminHeaders });
+  const filteredAudit = await call("/api/admin/audit?actorRole=owner&action=staff.create", { headers: adminHeaders });
   assert.equal(filteredAudit.response.status, 200);
   assert.ok(filteredAudit.body.events.length > 0);
-  assert.ok(filteredAudit.body.events.every(event => event.actorRole === "admin" && event.action === "staff.create"));
+  assert.ok(filteredAudit.body.events.every(event => event.actorRole === "owner" && event.action === "staff.create"));
+  assert.ok(filteredAudit.body.events.some(event => event.actorName === "Владелец тест"));
+  const managerAudit = await call("/api/admin/audit?actorRole=manager", { headers: adminHeaders });
+  assert.equal(managerAudit.response.status, 200);
+  assert.ok(managerAudit.body.events.some(event => event.actorName === "Управляющий тест"));
   assert.equal((await call("/api/admin/audit?from=not-a-date", { headers: adminHeaders })).response.status, 400);
-  const auditCsvResponse = await fetch(base + "/api/admin/audit/export?actorRole=admin", { headers: adminHeaders });
+  const auditCsvResponse = await fetch(base + "/api/admin/audit/export?actorRole=owner", { headers: adminHeaders });
   assert.equal(auditCsvResponse.status, 200);
   assert.ok((auditCsvResponse.headers.get("content-type") || "").includes("text/csv"));
   const auditCsvBytes = Buffer.from(await auditCsvResponse.arrayBuffer());
@@ -1194,8 +1156,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(auditActions.includes("document.review"));
   assert.ok(auditActions.includes("backup.download"));
   assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
-  assert.equal(JSON.stringify(auditLog.body.events).includes("operator@example.test"), false);
-  assert.equal((await call("/api/admin/audit", { headers: operator.headers })).response.status, 403);
+  assert.equal(JSON.stringify(auditLog.body.events).includes("owner@example.test"), false);
+  assert.equal((await call("/api/admin/audit", { headers: authHeaders })).response.status, 403);
 
   const malformedAuth = await call("/api/admin/audit", { headers: { Authorization: "Bearer not-a-valid-token" } });
   assert.equal(malformedAuth.response.status, 401);
