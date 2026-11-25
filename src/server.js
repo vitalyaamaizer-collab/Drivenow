@@ -446,8 +446,13 @@ app.get("/api/cars/:id/availability",(req,res)=>{
  if(span<1||span>120)return res.status(400).json({error:"Период календаря должен быть от 1 до 120 дней"});
  const car=db.prepare("SELECT id FROM cars WHERE id=? AND active=1").get(carId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
- const booked=db.prepare("SELECT start_date startDate,end_date endDate FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? ORDER BY start_date")
-  .all(carId,to,from).map(x=>({...x,source:"booking"}));
+ const booked=db.prepare(`SELECT start_date startDate,end_date endDate,
+  CASE WHEN status='confirmed' THEN 'confirmed' ELSE 'pending' END bookingStatus
+  FROM bookings WHERE car_id=? AND start_date<? AND end_date>? AND (
+   (status='confirmed' AND review_status='approved') OR
+   (review_status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at>datetime('now'))
+  ) ORDER BY start_date`)
+  .all(carId,to,from).map(x=>({...x,source:"booking",status:x.bookingStatus}));
  const maintenance=db.prepare("SELECT due_date startDate,COALESCE(end_date,due_date) endDate FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? ORDER BY due_date")
   .all(carId,to,from).map(x=>({...x,source:"maintenance"}));
  const busy=[...booked,...maintenance].sort((a,b)=>a.startDate.localeCompare(b.startDate));
@@ -490,7 +495,10 @@ app.post("/api/bookings",auth,(req,res)=>{
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const copiedFiles=[];
  const tx=db.transaction(()=>{
-  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(carId,endDate,startDate);
+  const overlap=db.prepare(`SELECT id FROM bookings WHERE car_id=? AND start_date<? AND end_date>? AND (
+   (status='confirmed' AND review_status='approved') OR
+   (review_status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at>datetime('now'))
+  ) LIMIT 1`).get(carId,endDate,startDate);
   if(overlap)throw new Error("CAR_DATE_CONFLICT");
   const maintenanceConflict=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? LIMIT 1").get(carId,endDate,startDate);
   if(maintenanceConflict)throw new Error("CAR_MAINTENANCE_CONFLICT");
@@ -508,8 +516,9 @@ app.post("/api/bookings",auth,(req,res)=>{
    return {...service,quantity,total};
   });
   const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-longRentalDiscount-discountAmount-loyaltyDiscount+extrasTotal;
-  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,loyalty_points_used,loyalty_discount,promo_code,extras_total,customer_name,customer_phone,review_status)
-  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending')`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
+  const holdExpiresAt=new Date(Date.now()+30*60*1000).toISOString();
+  const id=Number(db.prepare(`INSERT INTO bookings(user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,loyalty_points_used,loyalty_discount,promo_code,extras_total,customer_name,customer_phone,review_status,hold_expires_at)
+  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending',?)`).run(req.user.id,carId,startDate,endDate,days,car.price_per_day,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone,holdExpiresAt).lastInsertRowid);
   if(promo){
    const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
    if(!used.changes)throw new Error("PROMO_INVALID");
@@ -639,6 +648,25 @@ app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  const rows=db.prepare("SELECT b.*,c.name car_name,u.email user_email FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC").all();
  res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email,extras:getBookingExtras(b.id)}))});
 });
+app.get("/api/admin/calendar",auth,admin,(req,res)=>{
+ const from=String(req.query.from||""),to=String(req.query.to||""),carId=req.query.carId?Number(req.query.carId):null;
+ if(!isDateOnly(from)||!isDateOnly(to)||from>=to||diff(from,to)>120|| (carId!==null&&(!Number.isSafeInteger(carId)||carId<1))){
+  return res.status(400).json({error:"Укажите корректный период календаря (до 120 дней) и автомобиль"});
+ }
+ const bookingSql=`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,
+  b.status,b.review_status reviewStatus,b.hold_expires_at holdExpiresAt,b.customer_name customerName,b.customer_phone customerPhone
+  FROM bookings b JOIN cars c ON c.id=b.car_id
+  WHERE b.start_date<? AND b.end_date>? `+(carId?"AND b.car_id=? ":"")+ "ORDER BY b.start_date,c.name";
+ const args=carId?[to,from,carId]:[to,from];
+ const bookings=db.prepare(bookingSql).all(...args);
+ const maintenanceSql=`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type maintenanceType,m.description,
+  m.due_date startDate,COALESCE(m.end_date,m.due_date) endDate,m.status,m.blocks_booking blocksBooking
+  FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id
+  WHERE m.status='planned' AND m.blocks_booking=1 AND m.due_date<? AND COALESCE(m.end_date,m.due_date)>? `+(carId?"AND m.car_id=? ":"")+"ORDER BY m.due_date,c.name";
+ const maintenance=db.prepare(maintenanceSql).all(...args);
+ res.setHeader("Cache-Control","no-store");
+ res.json({from,to,bookings,maintenance});
+});
 app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
  const p=z.object({status:z.enum(["pending_review","confirmed","cancelled","completed"])}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Недопустимый статус"});
@@ -647,9 +675,12 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
  if(p.data.status==="confirmed"){
   const missing=missingApprovedDocuments(id);
   if(missing.length)return res.status(409).json({error:"Нельзя подтвердить бронирование: сначала одобрите паспорт и водительское удостоверение",missingDocuments:missing});
-  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status='confirmed' AND review_status='approved' AND start_date<? AND end_date>? LIMIT 1").get(current.car_id,id,current.end_date,current.start_date);
+  const overlap=db.prepare(`SELECT id FROM bookings WHERE car_id=? AND id<>? AND start_date<? AND end_date>? AND (
+   (status='confirmed' AND review_status='approved') OR
+   (review_status='pending' AND hold_expires_at IS NOT NULL AND hold_expires_at>datetime('now'))
+  ) LIMIT 1`).get(current.car_id,id,current.end_date,current.start_date);
   if(overlap)return res.status(409).json({error:"Нельзя подтвердить: автомобиль занят на эти даты"});
-  db.prepare("UPDATE bookings SET status='confirmed',review_status='approved' WHERE id=?").run(id);
+  db.prepare("UPDATE bookings SET status='confirmed',review_status='approved',hold_expires_at=NULL WHERE id=?").run(id);
  }else if(p.data.status==="pending_review"){
   db.prepare("UPDATE bookings SET review_status='pending' WHERE id=?").run(id);
  }else{
