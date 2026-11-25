@@ -187,6 +187,28 @@ CREATE INDEX IF NOT EXISTS idx_penalties_booking ON penalties(booking_id);
   });
   replaceFleet();
  }
+ // One-time replacement of temporary stock images with real model photographs.
+ const photoMigration = db.prepare("SELECT value FROM app_settings WHERE key='topavto_real_photos_v1'").get();
+ if (!photoMigration) {
+  const photos = [
+   ["Honda Freed","https://commons.wikimedia.org/wiki/Special:FilePath/2014-2016_Honda_Freed.jpg?width=1200"],
+   ["Хендай Солярис","https://upload.wikimedia.org/wikipedia/commons/6/63/Hyundai_Solaris_%28HC%29.jpg"],
+   ["Хендай Крета","https://commons.wikimedia.org/wiki/Special:FilePath/2021_Hyundai_Creta_2.0_HTRAC_Prestige_%28Russia%3B_SU2r%29_front_view.jpg?width=1200"],
+   ["Тойота Пассо","https://commons.wikimedia.org/wiki/Special:FilePath/2010_Toyota_Passo_%2849882338428%29.jpg?width=1200"],
+   ["Тойота Королла","https://commons.wikimedia.org/wiki/Special:FilePath/2002_Toyota_Corolla_T3_VVTi_-_1398cc_1.4_%2895PS%29_Petrol_-_Magma_Red_-_02-2024%2C_Front.jpg?width=1200"],
+   ["Дайхатсу Мира","https://commons.wikimedia.org/wiki/Special:FilePath/2002-2004_Daihatsu_Mira.jpg?width=1200"],
+   ["Рено Логан","https://commons.wikimedia.org/wiki/Special:FilePath/Renault_Logan_1.6_Expression_2011.jpg?width=1200"],
+   ["Лада Веста","https://commons.wikimedia.org/wiki/Special:FilePath/2018_Lada_Vesta_GFL110_silver_front.jpg?width=1200"],
+   ["Киа Рио","https://commons.wikimedia.org/wiki/Special:FilePath/Kia_Rio_Sedan_YB.jpg?width=1200"],
+   ["Ниссан Блюберд","https://commons.wikimedia.org/wiki/Special:FilePath/Nissan_BLUEBIRD_2.0_SSS_%28HU14%29_front.JPG?width=1200"],
+   ["Киа Сид","https://commons.wikimedia.org/wiki/Special:FilePath/2023_Kia_Ceed_Hatchback_1.5_T-GDi_GT_Line_S_%28Front%29.jpg?width=1200"]
+  ];
+  const updatePhoto = db.prepare("UPDATE cars SET image_url=? WHERE name=? AND active=1");
+  db.transaction(() => {
+   for (const [name,url] of photos) updatePhoto.run(url,name);
+   db.prepare("INSERT INTO app_settings(key,value) VALUES('topavto_real_photos_v1','done')").run();
+  })();
+ }
  const currencyMigration = db.prepare("SELECT value FROM app_settings WHERE key='currency_rub_migration_v1'").get();
  if (!currencyMigration) {
   const legacy = db.prepare("SELECT COUNT(*) count FROM cars WHERE price_per_day < 1000").get().count;
