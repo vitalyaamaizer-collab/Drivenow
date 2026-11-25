@@ -70,7 +70,7 @@
  <div class="panel"><div class="toolbar"><select id="documentStatus" class="field"><option value="">Все статусы</option><option value="pending">Ожидают проверки</option><option value="approved">Одобрены</option><option value="rejected">Отклонены</option></select></div><div class="table-wrap" id="documentsTable"></div></div>
 </section>
 <section id="staffTab" class="hidden">
- <div class="heading"><div><h1>Сотрудники и доступы</h1><div class="sub">Создавайте рабочие аккаунты и назначайте доступ только к нужным разделам</div></div><button class="btn" data-action="loadStaff" data-action-args='[]'>↻ Обновить</button></div>
+ <div class="heading"><div><h1>Сотрудники и доступы</h1><div class="sub">Владелец и управляющий используют отдельные аккаунты с одинаковым полным доступом</div></div><button class="btn" data-action="loadStaff" data-action-args='[]'>↻ Обновить</button></div>
  <div class="panel form-box">
   <div class="panel-head"><h3>Добавить сотрудника</h3></div>
   <form id="staffForm">
@@ -79,7 +79,7 @@
     <label>Email<input id="staffEmail" type="email" required maxlength="160"></label>
     <label>Телефон<input id="staffPhone" maxlength="30"></label>
     <label>Временный пароль (не менее 12 символов)<input id="staffPassword" type="password" required minlength="12" maxlength="100" autocomplete="new-password"></label>
-    <label>Роль<select id="staffRole" required><option value="manager">Менеджер</option><option value="operator">Оператор</option><option value="mechanic">Механик</option><option value="accountant">Бухгалтер</option></select></label>
+    <label>Тип аккаунта<select id="staffRole" required><option value="manager">Управляющий — полный доступ</option></select></label>
    </div>
    <div class="actions"><button class="btn primary" type="submit">Создать аккаунт</button><span class="sub" id="staffMessage" aria-live="polite"></span></div>
   </form>
