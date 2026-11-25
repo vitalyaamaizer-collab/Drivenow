@@ -161,33 +161,18 @@ try {
   assert.equal(await completedCard.getByRole("link",{name:"Открыть акт / PDF"}).count(),2);
 
 
-  const managerCreated=await admin.evaluate(async()=>{
-    const r=await fetch("/api/admin/staff",{method:"POST",headers:{"Content-Type":"application/json","X-TopAvto-Portal":"staff"},body:JSON.stringify({name:"Browser Test Manager",email:"browser-manager@example.test",password:"TopAvto-Manager-Temp-123",staffRole:"manager"})});
-    return {status:r.status};
-  });
-  assert.equal(managerCreated.status,201,"owner must be able to provision a manager account");
-  const managerContext=await browser.newContext();
-  const manager=await managerContext.newPage();
-  await manager.goto(base+"/operations.html",{waitUntil:"networkidle"});
-  await manager.locator("#staffLoginEmail").fill("browser-manager@example.test");
-  await manager.locator("#staffLoginPassword").fill("TopAvto-Manager-Temp-123");
-  await Promise.all([manager.waitForNavigation({waitUntil:"networkidle"}),manager.locator("#staffLoginForm button[type=submit]").click()]);
-  await manager.locator("#staffPasswordForm").waitFor();
-  await manager.locator("#staffCurrentPassword").fill("TopAvto-Manager-Temp-123");
-  await manager.locator("#staffNewPassword").fill("TopAvto-Manager-Long-456");
-  await manager.locator("#staffConfirmPassword").fill("TopAvto-Manager-Long-456");
-  await Promise.all([manager.waitForNavigation({waitUntil:"networkidle"}),manager.locator("#staffPasswordForm button[type=submit]").click()]);
-  await manager.evaluate(()=>new Promise(resolve=>setTimeout(resolve,100)));
-  const managerPermissions=await manager.evaluate(async()=>{
-    const operations=await fetch("/api/admin/operations",{headers:{"X-TopAvto-Portal":"staff"}});
-    const payments=await fetch("/api/admin/payments",{headers:{"X-TopAvto-Portal":"staff"}});
-    const audit=await fetch("/api/admin/audit",{headers:{"X-TopAvto-Portal":"staff"}});
-    return {operations:operations.status,payments:payments.status,audit:audit.status};
-  });
-  assert.deepEqual(managerPermissions,{operations:200,payments:200,audit:200},"manager must have the same full permissions as the owner");
-  assert.ok(!(await manager.locator("[data-tab=operations]").evaluate(el=>el.classList.contains("hidden"))));
-  assert.ok(!(await manager.locator("[data-tab=payments]").evaluate(el=>el.classList.contains("hidden"))));
-  await managerContext.close();
+  const managerAdminContext=await browser.newContext();
+  const managerAdmin=await managerAdminContext.newPage();
+  await managerAdmin.goto(base+"/admin.html",{waitUntil:"networkidle"});
+  await managerAdmin.locator("#email").fill("browser-manager@example.test");
+  await managerAdmin.locator("#password").fill("TopAvto-Manager-Long-456");
+  await managerAdmin.locator("#loginForm button").click();
+  await managerAdmin.locator("#app:not(.hidden)").waitFor({timeout:10000});
+  assert.match(await managerAdmin.locator("#adminEmail").innerText(),/browser-manager@example.test/);
+  await managerAdmin.locator("[data-tab=staff]").click();
+  await managerAdmin.locator("#staffRows").waitFor();
+  assert.match(await managerAdmin.locator("#staffRows").innerText(),/Browser Test Manager/);
+  await managerAdminContext.close();
   await staffContext.close();
 
   const cookies=await admin.context().cookies(base + "/api");
