@@ -88,6 +88,11 @@
 <section id="financeTab" class="hidden">
  <div class="heading"><div><h1>Финансы TopAvto</h1><div class="sub">Платежи, возвраты, залоги, начисления и рентабельность автопарка</div></div><button class="btn" data-action="loadFinance" data-action-args='[]'>↻ Обновить</button></div>
  <div class="panel">
+  <div class="panel-head"><div><h3>Выгрузка отчётов</h3><span class="sub">CSV открывается в Excel и совместимых таблицах</span></div></div>
+  <div class="toolbar finance-period"><label class="field">Тип отчёта<select id="financeExportType"><option value="reconciliation">Сверка и проблемные операции</option><option value="payments">Платежи</option><option value="refunds">Возвраты</option><option value="deposits">Залоги</option><option value="penalties">Начисления</option><option value="expenses">Прочие расходы</option><option value="maintenance">Расходы на ТО</option><option value="profitability">Рентабельность автомобилей</option></select></label><button class="btn primary" type="button" id="financeExportBtn">Скачать CSV</button></div>
+ </div>
+ <div class="panel"><div class="panel-head"><div><h3>Сверка и контроль операций</h3><span class="sub">Автоматически выявляемые расхождения и незакрытые обязательства</span></div><span class="sub" id="financeReconciliationPeriod"></span></div><div class="cards" id="financeReconciliationMetrics"></div><div class="table-wrap" id="financeReconciliationRows"></div><div class="notice">Проверка сопоставляет локальный журнал с зарегистрированными статусами. Она не подключается к банковскому кабинету и не подтверждает зачисление денег независимо от платёжного провайдера.</div></div>
+ <div class="panel">
   <div class="toolbar finance-period"><label class="field">С даты<input id="financeFrom" type="date"></label><label class="field">По дату<input id="financeTo" type="date"></label><button class="btn primary" type="button" data-action="loadFinance" data-action-args='[]'>Применить период</button></div>
   <div class="cards" id="financeMetrics"></div>
   <div class="notice">Денежные показатели считаются по фактически отмеченным платежам и возвратам. Залог — отдельное обязательство перед клиентом, он не включается в выручку. Отметка о получении залога в этом модуле является ручным учётом и не списывает деньги с карты.</div>
