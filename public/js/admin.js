@@ -115,7 +115,7 @@ async function loadAudit(){
  try{
   const params=auditParams();params.set('limit','500');
   const d=await api('/admin/audit?'+params.toString());
-  const actions={ 'staff.create':'Создание сотрудника','staff.role.update':'Изменение роли','staff.status.update':'Статус учётной записи','promo.create':'Создание промокода','promo.active.update':'Статус промокода','extra.create':'Создание услуги','extra.active.update':'Статус услуги','tariff.create':'Создание тарифа','tariff.active.update':'Статус тарифа','expense.create':'Добавление расхода','maintenance.create':'Планирование ТО','maintenance.status.update':'Статус ТО','booking.create':'Создание брони','booking.cancel':'Отмена брони','booking.status.update':'Статус брони','booking.cancellation_request.create':'Запрос на отмену брони','booking.cancellation_request.status':'Решение по запросу отмены','penalty.create':'Доп. начисление','penalty.status.update':'Статус начисления','vehicle.inspection':'Осмотр автомобиля','incident.create':'Регистрация инцидента','incident.status.update':'Статус инцидента','loyalty.settings.update':'Настройки лояльности','backup.download':'Скачивание бэкапа','documents.requirement.update':'Требование проверки документов','document.review':'Решение по документу','auth.password.change':'Смена пароля','payment.refund.request':'Запрос возврата','payment.refund.status':'Статус возврата' };
+  const actions={ 'staff.create':'Создание сотрудника','staff.role.update':'Изменение роли','staff.status.update':'Статус учётной записи','promo.create':'Создание промокода','promo.active.update':'Статус промокода','extra.create':'Создание услуги','extra.active.update':'Статус услуги','tariff.create':'Создание тарифа','tariff.active.update':'Статус тарифа','expense.create':'Добавление расхода','maintenance.create':'Планирование ТО','maintenance.status.update':'Статус ТО','booking.create':'Создание брони','booking.cancel':'Отмена брони','booking.status.update':'Статус брони','booking.cancellation_request.create':'Запрос на отмену брони','booking.cancellation_request.status':'Решение по запросу отмены','penalty.create':'Доп. начисление','penalty.status.update':'Статус начисления','vehicle.inspection':'Осмотр автомобиля','incident.create':'Регистрация инцидента','incident.status.update':'Статус инцидента','loyalty.settings.update':'Настройки лояльности','backup.download':'Скачивание бэкапа','documents.requirement.update':'Требование проверки документов','document.review':'Решение по документу','auth.password.change':'Смена пароля','payment.refund.request':'Запрос возврата','payment.refund.status':'Статус возврата','deposit.create':'Создание залога','deposit.status.update':'Статус залога' };
   $('auditSummary').textContent='Найдено событий: '+d.total+'. Показано: '+(d.events||[]).length+'.';
   $('auditRows').innerHTML=table(['Дата','Сотрудник','Роль','Действие','Объект','Детали'],(d.events||[]).map(e=>`<tr><td>${esc(e.createdAt)}</td><td>${e.actorUserId?'#'+e.actorUserId:'Система'}</td><td>${esc(e.actorRole)}</td><td>${esc(actions[e.action]||e.action)}</td><td>${esc(e.entityType)} ${esc(e.entityId)}</td><td><small>${esc(JSON.stringify(e.details||{}))}</small></td></tr>`));
  }catch(e){$('auditRows').textContent=e.message;$('auditSummary').textContent='Не удалось загрузить журнал'}
@@ -241,6 +241,7 @@ async function loadFinance(){
   }));
   const depositOptions=(bookingData.bookings||[]).filter(b=>b.status==='confirmed'&&b.reviewStatus==='approved');
   $('depositBooking').innerHTML='<option value="">Выберите бронь</option>'+depositOptions.map(b=>'<option value="'+b.id+'">#'+b.id+' · '+esc(b.customerName)+' · '+esc(b.carName)+'</option>').join('');
+  $('financePenaltyBooking').innerHTML='<option value="">Выберите бронь</option>'+(bookingData.bookings||[]).map(b=>'<option value="'+b.id+'">#'+b.id+' · '+esc(b.customerName)+' · '+esc(b.carName)+'</option>').join('');
   $('financeDeposits').innerHTML=table(['№ залога','Бронь','Клиент','Автомобиль','Период','Сумма','Статус','Действие'],(deposits.deposits||[]).map(d=>{
    let action='—';
    if(d.status==='awaiting')action='<button class="btn small primary" data-action="updateDepositStatus" data-action-event="click" data-action-args="[ '+d.id+',&quot;held&quot; ]">Отметить полученным</button>';
@@ -274,6 +275,11 @@ window.updateDepositStatus=async(id,status)=>{
 window.setPenaltyStatus=async(id,status)=>{
  try{await api('/admin/penalties/'+id+'/status',{method:'PATCH',body:JSON.stringify({status})});await loadFinance()}catch(e){alert(e.message);await loadFinance()}
 };
+$('financePenaltyForm').addEventListener('submit',async e=>{
+ e.preventDefault();$('financePenaltyMessage').textContent='';
+ const id=$('financePenaltyBooking').value,payload={reason:$('financePenaltyReason').value.trim(),amount:Number($('financePenaltyAmount').value)};
+ try{await api('/admin/bookings/'+id+'/penalties',{method:'POST',body:JSON.stringify(payload)});$('financePenaltyForm').reset();$('financePenaltyMessage').textContent='Начисление добавлено';await loadFinance()}catch(err){$('financePenaltyMessage').textContent=err.message}
+});
 $('depositForm').addEventListener('submit',async e=>{
  e.preventDefault();$('depositMessage').textContent='';
  try{await api('/admin/bookings/'+$('depositBooking').value+'/deposit',{method:'POST',body:JSON.stringify({amount:Number($('depositAmount').value),note:$('depositNote').value.trim()})});$('depositForm').reset();$('depositMessage').textContent='Залог добавлен со статусом «Ожидает внесения»';await loadFinance()}catch(err){$('depositMessage').textContent=err.message}
