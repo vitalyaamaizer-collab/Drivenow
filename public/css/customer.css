@@ -52,3 +52,32 @@ img,video,canvas,svg{max-width:100%}
 /* CSP-safe image fallbacks */
 .image-fallback-opacity{opacity:0}.image-fallback-hidden{visibility:hidden}
 \n/* Booking awaiting administrator review */\n.status.pending{background:#fff4df;color:#98620a}\n
+/* Cross-device layout baseline: small phones through wide desktop displays. */
+html{width:100%;min-width:320px;max-width:100%;scrollbar-gutter:stable}
+body{min-width:320px;max-width:100%;overflow-x:clip}
+.app,.page,.car,.panel,.booking,.sheet{min-width:0}
+.page,.carbody,.booking,.panel,.profile{overflow-wrap:anywhere}
+button,a,input,select,textarea{max-width:100%;min-width:0}
+input,select,textarea{font-size:16px}
+img,video,canvas,svg{height:auto}
+.cars,.carline,.bookinghead,.rowtitle,.sheettop,.total{min-width:0}
+.carline>*{min-width:0}
+@media(min-width:760px){
+ .app{max-width:900px;padding-bottom:32px}
+ .page{padding:18px 26px 34px}
+ .top{padding:22px 26px}
+ .cars{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+ .photo{height:210px}
+ .nav{position:sticky;bottom:auto;left:auto;transform:none;width:min(900px,100%);margin:0 auto 18px;border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 24px #1717170d}
+}
+@media(min-width:1180px){
+ .app{max-width:1160px}
+ .cars{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .page{padding-left:32px;padding-right:32px}
+ .nav{width:min(1160px,100%)}
+}
+@media(max-width:359px){
+ .brand img{width:132px}
+ .user-pill{padding:8px 9px;font-size:11px}
+ .nav button{min-width:0;flex:1;font-size:9px}
+}
