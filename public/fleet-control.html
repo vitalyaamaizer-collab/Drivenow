@@ -47,6 +47,11 @@
 <label class="prep-notes">Замечания<textarea id="prepNotes" rows="3" maxlength="1000" placeholder="Например: заменить щётки стеклоочистителя"></textarea></label>
 <div class="form-actions"><button id="savePreparation" class="button primary" type="button">Сохранить чек-лист</button><span id="prepMessage" class="message" aria-live="polite"></span></div>
 </section>
+<section class="panel">
+<div class="list-head"><div><h2>Запросы на продление аренды</h2><p class="muted">Продление меняет календарь только после решения владельца или управляющего.</p></div><button id="refreshExtensions" class="button secondary">Обновить</button></div>
+<div class="filters"><select id="extensionStatus"><option value="">Все запросы</option><option value="requested">Ожидают решения</option><option value="approved">Одобрены</option><option value="rejected">Отклонены</option></select></div>
+<div id="extensionRequests" class="records"><div class="empty">Загрузка запросов…</div></div>
+</section>
 <section class="note"><b>Важно:</b> блокировка влияет на доступность автомобиля для новых бронирований. Уже подтверждённая бронь не отменяется автоматически — сначала согласуйте перенос или отмену с клиентом.</section>
 </main>
 <script src="/js/fleet-control.js" defer></script>
