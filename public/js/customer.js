@@ -215,7 +215,8 @@ async function requestBookingCancellation(id){const reason=prompt('Укажит�
 $("#filters").onclick=e=>{const b=e.target.closest("[data-class]");if(!b)return;activeClass=b.dataset.class;document.querySelectorAll(".chip").forEach(x=>x.classList.toggle("active",x===b));loadCars()};
 let searchTimer;$("#search").oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(loadCars,220)};
 $("#cars").onclick=e=>{const b=e.target.closest("[data-car]");if(b)openBooking(Number(b.dataset.car))};
-$("#bookings").onclick=e=>{const b=e.target.closest("[data-cancel]");if(b)cancelBooking(Number(b.dataset.cancel))};\ndocument.querySelector("#bookingFilters")?.addEventListener("click",e=>{const b=e.target.closest("[data-booking-filter]");if(!b)return;bookingFilter=b.dataset.bookingFilter;renderBookings()});
+$("#bookings").onclick=e=>{const b=e.target.closest("[data-cancel]");if(b)cancelBooking(Number(b.dataset.cancel))};
+document.querySelector("#bookingFilters")?.addEventListener("click",e=>{const b=e.target.closest("[data-booking-filter]");if(!b)return;bookingFilter=b.dataset.bookingFilter;renderBookings()});
 document.querySelectorAll(".nav button").forEach(b=>b.onclick=()=>showPage(b.dataset.page));
 $("#accountBtn").onclick=()=>user?logout():openAuth();
 $("#closeModal").onclick=closeModal;$("#modal").onclick=e=>{if(e.target===$("#modal"))closeModal()};document.onkeydown=e=>{if(e.key==="Escape")closeModal()};
