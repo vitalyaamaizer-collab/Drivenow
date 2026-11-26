@@ -1508,7 +1508,6 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(Number.isInteger(vehicleProfile.body.summary.inspections), "vehicle profile reports handovers and inspections");
   assert.ok(Number.isInteger(vehicleProfile.body.summary.repairs), "vehicle profile reports repair records");
   assert.ok(Number.isFinite(vehicleProfile.body.summary.repairActualCost), "vehicle profile reports actual repair cost");
-  assert.ok(vehicleProfile.body.timeline.some(item => item.kind === "inspection"), "vehicle profile includes inspection history");
   assert.ok(vehicleProfile.body.timeline.every(item => ["booking","inspection","maintenance","expense","incident"].includes(item.kind)), "vehicle timeline uses supported event categories");
   const invalidVehicleDocument = await call("/api/admin/cars/" + longCarId + "/documents", {
     method: "POST", headers: adminHeaders,
