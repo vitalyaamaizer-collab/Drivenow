@@ -50,6 +50,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       ...process.env,
       NODE_ENV: "development",
       PORT: String(port),
+      CORS_ORIGIN: base,
       AUTH_RATE_LIMIT: "100",
       DATABASE_FILE: path.join(directory, "test.sqlite"),
       PRIVATE_UPLOADS_DIR: path.join(directory, "uploads"),
@@ -86,6 +87,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     await new Promise(resolve => setTimeout(resolve, 150));
   }
   assert.equal(ready, true, `API did not start. Server output: ${logs}`);
+  const allowedCorsResponse = await fetch(base + "/api/health", { headers: { Origin: base } });
+  assert.equal(allowedCorsResponse.headers.get("access-control-allow-origin"), base, "configured application origin must receive CORS permission");
+  const rejectedCorsResponse = await fetch(base + "/api/health", { headers: { Origin: "https://untrusted.example.test" } });
+  assert.equal(rejectedCorsResponse.headers.get("access-control-allow-origin"), null, "unlisted origins must not receive CORS permission");
   const healthHeaders = await fetch(base + "/api/health");
   const reportOnlyPolicy = healthHeaders.headers.get("content-security-policy-report-only") || "";
   assert.ok(reportOnlyPolicy.includes("default-src 'self'"), "CSP report-only header must include a same-origin default policy");
