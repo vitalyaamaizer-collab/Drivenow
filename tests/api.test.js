@@ -1432,6 +1432,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(extendedBooking.endDate,extensionTarget);
   assert.equal(extendedBooking.days,5);
   const extensionHistory=await call(`/api/admin/bookings/${extensionBooking.body.booking.id}/history`,{headers:adminHeaders});
+  assert.equal(extensionHistory.response.status,200,`История бронирования не загрузилась: ${JSON.stringify(extensionHistory.body)}`);
+  assert.ok(Array.isArray(extensionHistory.body.history),`В ответе истории нет массива history: ${JSON.stringify(extensionHistory.body)}`);
   assert.ok(extensionHistory.body.history.some(item=>item.reason.includes("Продление аренды одобрено")));
 
   const adminLogout = await call("/api/auth/logout", { method: "POST", headers: adminHeaders });
