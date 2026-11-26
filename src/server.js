@@ -951,7 +951,9 @@ const bookings=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_dat
  const loyalty=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,created_at createdAt FROM loyalty_ledger WHERE user_id=? ORDER BY id DESC LIMIT 20").all(id);
  const unreadNotifications=db.prepare("SELECT COUNT(*) count FROM notifications WHERE user_id=? AND read_at IS NULL").get(id).count;
  const notes=db.prepare("SELECT id,author_name authorName,note,created_at createdAt FROM customer_notes WHERE customer_id=? ORDER BY id DESC LIMIT 100").all(id);
- res.json({customer:{...customer,loyaltyPoints:Number(customer.loyaltyPoints||0)},stats:{...Object.fromEntries(Object.entries(stats).map(([key,value])=>[key,Number(value||0)])),...reliability},bookings,documents:{profile:profileDocuments,history:bookingDocuments},loyalty,unreadNotifications,notes});
+ const offers=db.prepare("SELECT a.id,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'Сотрудник') actorName,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a WHERE a.entity_type='customer' AND a.entity_id=? AND a.action='customer.offer.send' ORDER BY a.id DESC LIMIT 50").all(String(id)).map(row=>{let details={};try{details=JSON.parse(row.detailsJson||'{}')}catch{}return {id:row.id,type:"offer",actorName:row.actorName,title:details.title||"Предложение",createdAt:row.createdAt,notificationId:details.notificationId}});
+ const contactHistory=[...notes.map(n=>({...n,type:"note",title:n.note})),...offers].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100);
+ res.json({contactHistory,customer:{...customer,loyaltyPoints:Number(customer.loyaltyPoints||0)},stats:{...Object.fromEntries(Object.entries(stats).map(([key,value])=>[key,Number(value||0)])),...reliability},bookings,documents:{profile:profileDocuments,history:bookingDocuments},loyalty,unreadNotifications,notes});
 });
 app.post("/api/admin/customers/:id/notes",auth,admin,(req,res)=>{
  const id=Number(req.params.id),p=z.object({note:z.string().trim().min(3).max(1000)}).safeParse(req.body);
