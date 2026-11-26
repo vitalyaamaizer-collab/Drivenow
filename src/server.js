@@ -902,10 +902,11 @@ app.delete("/api/admin/cars/:id",auth,admin,(req,res)=>{
 });
 app.get("/api/admin/customers",auth,admin,(req,res)=>{
  const q=String(req.query.search||"").trim().slice(0,80),segment=String(req.query.segment||"all");
- if(!["all","repeat","high_value","pending","new"].includes(segment))return res.status(400).json({error:"Неизвестный сегмент клиентов"});
+ if(!["all","repeat","high_value","pending","new","vip","at_risk"].includes(segment))return res.status(400).json({error:"Неизвестный сегмент клиентов"});
  const rows=db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.loyalty_points loyaltyPoints,u.created_at createdAt,
   COUNT(b.id) bookings,
   SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END) completedBookings,
+  MAX(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN b.end_date END) lastCompletedRentalAt,
   SUM(CASE WHEN b.status='cancelled' THEN 1 ELSE 0 END) cancelledBookings,
   SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='pending' THEN 1 ELSE 0 END) pendingBookings,
   COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0) spent,
@@ -913,9 +914,9 @@ app.get("/api/admin/customers",auth,admin,(req,res)=>{
   FROM users u LEFT JOIN bookings b ON b.user_id=u.id
   WHERE u.role='customer' AND (u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone,'') LIKE ?)
   GROUP BY u.id
-  HAVING (?='all' OR (?='repeat' AND COUNT(b.id)>=2) OR (?='high_value' AND COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0)>=50000) OR (?='pending' AND SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='pending' THEN 1 ELSE 0 END)>0) OR (?='new' AND COUNT(b.id)=0))
-  ORDER BY COALESCE(MAX(b.created_at),u.created_at) DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`,segment,segment,segment,segment,segment);
- res.json({customers:rows.map(row=>({...row,bookings:Number(row.bookings||0),completedBookings:Number(row.completedBookings||0),cancelledBookings:Number(row.cancelledBookings||0),pendingBookings:Number(row.pendingBookings||0),loyaltyPoints:Number(row.loyaltyPoints||0),spent:Number(row.spent||0)}))});
+  HAVING (?='all' OR (?='repeat' AND SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)>=2) OR (?='high_value' AND COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0)>=50000) OR (?='pending' AND SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='pending' THEN 1 ELSE 0 END)>0) OR (?='new' AND SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)=0) OR (?='vip' AND (SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)>=3 OR COALESCE(SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0)>=100000)) OR (?='at_risk' AND SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)>0 AND MAX(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN b.end_date END)<date('now','-90 days')))
+  ORDER BY COALESCE(MAX(b.created_at),u.created_at) DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`,segment,segment,segment,segment,segment,segment,segment);
+ res.json({customers:rows.map(row=>({...row,bookings:Number(row.bookings||0),completedBookings:Number(row.completedBookings||0),cancelledBookings:Number(row.cancelledBookings||0),pendingBookings:Number(row.pendingBookings||0),lastCompletedRentalAt:row.lastCompletedRentalAt||null,loyaltyPoints:Number(row.loyaltyPoints||0),spent:Number(row.spent||0)}))});
 });
 app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
  const id=Number(req.params.id);
