@@ -181,6 +181,9 @@ if (!vehicleEventColumns.some(column => column.name === "signature_data")) {
 if (!vehicleEventColumns.some(column => column.name === "damage_marks_json")) {
  db.exec("ALTER TABLE vehicle_events ADD COLUMN damage_marks_json TEXT NOT NULL DEFAULT '[]'");
 }
+if (!vehicleEventColumns.some(column => column.name === "inventory_json")) {
+ db.exec("ALTER TABLE vehicle_events ADD COLUMN inventory_json TEXT NOT NULL DEFAULT '[]'");
+}
 
 
 
