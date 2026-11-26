@@ -599,6 +599,19 @@ if (!englishFleetNamesMigration) {
  CREATE INDEX IF NOT EXISTS idx_maintenance_alerts_user ON maintenance_alerts(user_id,created_at DESC);
  `);
 
+// Idempotency ledger for customer rental reminders; target_date allows a new reminder after an approved extension.
+db.exec(`
+ CREATE TABLE IF NOT EXISTS booking_reminders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  reminder_type TEXT NOT NULL CHECK(reminder_type IN ('pickup_tomorrow','return_tomorrow','return_overdue')),
+  target_date TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(booking_id,reminder_type,target_date)
+ );
+ CREATE INDEX IF NOT EXISTS idx_booking_reminders_booking ON booking_reminders(booking_id,created_at DESC);
+`);
+
  
  // Customer rental extension requests require explicit staff approval.
  db.exec(`
