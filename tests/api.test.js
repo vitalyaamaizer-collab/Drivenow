@@ -478,6 +478,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(weekBooking.body.booking.pricePerDay,weeklyRate);
   assert.equal(weekBooking.body.booking.longRentalDiscount,7*(longCar.pricePerDay-weeklyRate));
   assert.equal(weekBooking.body.booking.totalPrice,7*weeklyRate);
+  const cancelWeekBooking = await call("/api/admin/bookings/" + weekBooking.body.booking.id + "/status", { method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "cancelled" }) });
+  assert.equal(cancelWeekBooking.response.status, 200);
 
   const longStart = dateOffset(60), longEnd = dateOffset(74);
   const longBooking = await call("/api/bookings", {method:"POST",headers:authHeaders,body:JSON.stringify({carId:longCarId,startDate:longStart,endDate:longEnd,customerName:"Тестовый клиент",customerPhone:"+79990000000"})});
@@ -1102,6 +1104,12 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(regressiveBody.currentOdometerKm, 45000);
   assert.match(regressiveBody.error, /последнего зафиксированного показания/);
 
+  const blockedNextBooking = await call("/api/bookings", { method: "POST", headers: authHeaders, body: JSON.stringify({ carId: earnBooking.body.booking.carId, startDate: dateOffset(103), endDate: dateOffset(106), customerName: "Тестовый клиент", customerPhone: "+79990000000" }) });
+  assert.equal(blockedNextBooking.response.status, 409);
+  assert.match(blockedNextBooking.body.error, /ещё не возвращён/);
+  const availabilityWhileOut = await call("/api/cars/" + earnBooking.body.booking.carId + "/availability?from=" + dateOffset(103) + "&to=" + dateOffset(110));
+  assert.ok(availabilityWhileOut.body.busy.some(item => item.source === "overdue_return" && item.bookingId === earnBooking.body.booking.id));
+
   const returnPhotos = new FormData();
   returnPhotos.append("eventType", "return");
   returnPhotos.append("odometerKm", "45020");
@@ -1118,6 +1126,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     method: "POST", headers: adminHeaders, body: returnPhotos
   });
   assert.equal(savedReturn.status, 201);
+  const availabilityAfterReturn = await call("/api/cars/" + earnBooking.body.booking.carId + "/availability?from=" + dateOffset(103) + "&to=" + dateOffset(110));
+  assert.ok(!availabilityAfterReturn.body.busy.some(item => item.source === "overdue_return" && item.bookingId === earnBooking.body.booking.id));
   const operationsAfterReturn = await call("/api/admin/operations", { headers: adminHeaders });
   const returnEvent = operationsAfterReturn.body.operations.find(row => row.bookingId === earnBooking.body.booking.id).events.find(event => event.type === "return");
   assert.equal(returnEvent.photos.length, 1);
