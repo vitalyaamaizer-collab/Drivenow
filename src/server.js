@@ -845,7 +845,18 @@ app.get("/api/admin/overview",auth,admin,(req,res)=>{
  const fleetSize=Number(cars.active||0),utilization=fleetSize?Math.min(100,Math.round(occupied/(fleetSize*30)*100)):0;
  const recent=db.prepare("SELECT b.id,b.start_date startDate,b.end_date endDate,b.total_price totalPrice,b.status,b.customer_name customerName,c.name carName FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 6").all();
  const monthly=db.prepare(`SELECT strftime('%Y-%m',p.paid_at) month,COUNT(*) bookings,COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))),0) revenue FROM payments p WHERE p.status IN ('paid','refunded') AND p.paid_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',p.paid_at) ORDER BY month`).all();
- res.json({bookings:{...totals,...paid},customers,cars,utilization,recent,monthly});
+ const today=new Date().toISOString().slice(0,10);
+ const operations={
+  pendingApprovals:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE status='confirmed' AND review_status='pending'").get().count||0),
+  pickupsToday:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE status='confirmed' AND review_status='approved' AND start_date=?").get(today).count||0),
+  returnsToday:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE status='confirmed' AND review_status='approved' AND end_date=?").get(today).count||0),
+  overdueReturns:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE status='confirmed' AND review_status='approved' AND end_date<?").get(today).count||0),
+  openIncidents:Number(db.prepare("SELECT COUNT(*) count FROM vehicle_incidents WHERE status IN ('reported','charged')").get().count||0),
+  overdueMaintenance:Number(db.prepare("SELECT COUNT(*) count FROM vehicle_maintenance WHERE status='planned' AND due_date<?").get(today).count||0),
+  unpaidPenalties:Number(db.prepare("SELECT COUNT(*) count FROM penalties WHERE status='unpaid'").get().count||0),
+  unpaidPenaltyAmount:Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE status='unpaid'").get().total||0)
+ };
+ res.json({bookings:{...totals,...paid},customers,cars,utilization,recent,monthly,operations});
 });
 app.get("/api/admin/cars",auth,fleetReadAccess,(_,res)=>res.json({cars:db.prepare("SELECT * FROM cars ORDER BY id DESC").all().map(c=>({...carOut(c),active:!!c.active}))}));
 app.post("/api/admin/cars",auth,admin,(req,res)=>{
