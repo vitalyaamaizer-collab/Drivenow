@@ -271,6 +271,9 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(overview.response.status, 200);
   assert.equal(overview.body.bookings.total, 1);
+  for (const key of ["pendingApprovals","pickupsToday","returnsToday","overdueReturns","openIncidents","overdueMaintenance","unpaidPenalties","unpaidPenaltyAmount"]) {
+    assert.equal(typeof overview.body.operations[key], "number", "owner dashboard should include numeric " + key);
+  }
   const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
   const prematureDeposit = await call(`/api/admin/bookings/${booking.body.booking.id}/deposit`, {
     method: "POST", headers: adminHeaders, body: JSON.stringify({ amount: 10000, note: "Залог" })
