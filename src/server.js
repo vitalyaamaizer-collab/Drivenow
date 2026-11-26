@@ -1108,7 +1108,7 @@ app.get("/api/admin/documents",auth,admin,(req,res)=>res.json({documents:db.prep
 app.get("/api/admin/documents/:id/file",auth,admin,(req,res)=>{
  const d=db.prepare("SELECT * FROM documents WHERE id=?").get(Number(req.params.id));if(!d)return res.status(404).json({error:"Документ не найден"});
  const file=path.join(privateDir,d.stored_name);if(!fs.existsSync(file))return res.status(404).json({error:"Файл не найден"});
- res.setHeader("Content-Type",d.mime_type);res.setHeader("Content-Disposition",'attachment; filename="topavto-document"');res.setHeader("Cache-Control","private, no-store");res.setHeader("Pragma","no-cache");res.setHeader("X-Content-Type-Options","nosniff");res.sendFile(file);
+ res.setHeader("Content-Type",d.mime_type);res.setHeader("Content-Disposition",'inline; filename="topavto-document"');res.setHeader("Cache-Control","private, no-store");res.setHeader("Pragma","no-cache");res.setHeader("X-Content-Type-Options","nosniff");res.sendFile(file);
 });
 app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{
  const p=z.object({status:z.enum(["approved","rejected"]),note:z.string().max(500).optional().default("")}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Некорректное решение"});

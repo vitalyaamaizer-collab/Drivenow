@@ -795,7 +795,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   for (const doc of docsForBooking) {
     const privateDocument = await fetch(base + `/api/admin/documents/${doc.id}/file`, { headers: adminHeaders });
     assert.equal(privateDocument.status, 200);
-    assert.match(privateDocument.headers.get("content-disposition") || "", /^attachment;/);
+    assert.match(privateDocument.headers.get("content-disposition") || "", /^inline;/);
     assert.equal(privateDocument.headers.get("cache-control"), "private, no-store");
     assert.equal(privateDocument.headers.get("x-content-type-options"), "nosniff");
     const customerDocumentAccess = await fetch(base + `/api/admin/documents/${doc.id}/file`, { headers: authHeaders });

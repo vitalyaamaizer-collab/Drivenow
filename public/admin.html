@@ -67,7 +67,7 @@
   <label class="admin-style-7"><input id="requireApprovedDocuments" type="checkbox" class="admin-style-8"><span><b>Требовать одобрение документов перед оплатой и выдачей</b><br><span class="sub">Если включено, у бронирования должны быть одобрены и паспорт, и водительское удостоверение. По умолчанию выключено.</span></span></label>
   <div class="sub" id="documentRequirementMessage" aria-live="polite"></div>
  </div>
- <div class="panel"><div class="toolbar"><select id="documentStatus" class="field"><option value="">Все статусы</option><option value="pending">Ожидают проверки</option><option value="approved">Одобрены</option><option value="rejected">Отклонены</option></select></div><div class="table-wrap" id="documentsTable"></div></div>
+ <div class="panel"><div class="toolbar"><input id="documentBookingFilter" class="field" type="search" placeholder="Фильтр по номеру бронирования"><select id="documentStatus" class="field"><option value="">Все статусы</option><option value="pending">Ожидают проверки</option><option value="approved">Одобрены</option><option value="rejected">Отклонены</option></select></div><div class="table-wrap" id="documentsTable"></div></div>
 </section>
 <section id="staffTab" class="hidden">
  <div class="heading"><div><h1>Владелец и управляющий</h1><div class="sub">Два типа рабочих аккаунтов с одинаковыми полными правами на все разделы TopAvto</div></div><button class="btn" data-action="loadStaff" data-action-args='[]'>↻ Обновить</button></div>
@@ -199,4 +199,5 @@
  </div>
 </section>
 </div></main></div>
+<dialog id="documentPreviewDialog" class="document-preview-dialog"><div class="document-preview-head"><strong id="documentPreviewTitle">Документ клиента</strong><button type="button" class="btn small" id="closeDocumentPreview">Закрыть</button></div><iframe id="documentPreviewFrame" title="Предпросмотр документа клиента"></iframe></dialog>
 <script src="/js/csp-actions.js"></script><script src="/js/admin.js"></script></body></html>
