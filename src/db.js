@@ -511,6 +511,7 @@ if (!englishFleetNamesMigration) {
   repair_status TEXT NOT NULL DEFAULT 'not_assessed' CHECK(repair_status IN ('not_assessed','planned','in_progress','completed','not_required')),
   repair_completed_at TEXT,
   repair_completed_by INTEGER REFERENCES users(id),
+  repair_maintenance_id INTEGER REFERENCES vehicle_maintenance(id),
   reported_by INTEGER REFERENCES users(id),
   resolved_by INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -530,6 +531,7 @@ if (!englishFleetNamesMigration) {
  if(!incidentColumns.some(column=>column.name==="repair_status"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_status TEXT NOT NULL DEFAULT 'not_assessed' CHECK(repair_status IN ('not_assessed','planned','in_progress','completed','not_required'))");
  if(!incidentColumns.some(column=>column.name==="repair_completed_at"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_completed_at TEXT");
  if(!incidentColumns.some(column=>column.name==="repair_completed_by"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_completed_by INTEGER REFERENCES users(id)");
+ if(!incidentColumns.some(column=>column.name==="repair_maintenance_id"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_maintenance_id INTEGER REFERENCES vehicle_maintenance(id)");
  db.exec("CREATE INDEX IF NOT EXISTS idx_vehicle_incidents_date ON vehicle_incidents(incident_date,incident_type)");
 
 
