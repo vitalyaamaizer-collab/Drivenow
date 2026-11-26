@@ -1246,6 +1246,28 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(savedIncident.incidentDate, dateOffset(-1));
   assert.equal(savedIncident.repairCost, 12500);
   assert.equal(savedIncident.repairDescription, "Замена и окраска переднего бампера");
+  assert.equal(savedIncident.repairStatus, "not_assessed");
+  const repairPlanned = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "planned" })
+  });
+  assert.equal(repairPlanned.response.status, 200);
+  assert.equal(repairPlanned.body.repairStatus, "planned");
+  const repairStarted = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "in_progress" })
+  });
+  assert.equal(repairStarted.response.status, 200);
+  const repairWithoutDetails = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed", repairDescription: "" })
+  });
+  assert.equal(repairWithoutDetails.response.status, 400, "repair completion requires a work description");
+  const repairCompleted = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed", repairDescription: "Замена и окраска переднего бампера" })
+  });
+  assert.equal(repairCompleted.response.status, 200);
+  assert.ok(repairCompleted.body.repairCompletedAt);
+  const repairedIncident = (await call("/api/admin/incidents", { headers: adminHeaders })).body.incidents.find(item => item.id === incident.incidentId);
+  assert.equal(repairedIncident.repairStatus, "completed");
+  assert.ok(repairedIncident.repairCompletedAt);
   const incidentExpenses = await call("/api/admin/expenses?from="+dateOffset(-1)+"&to="+dateOffset(-1), { headers: adminHeaders });
   assert.ok(incidentExpenses.body.expenses.some(item => item.amount === 12500 && item.description.includes("инциденту #"+incident.incidentId)));
 
