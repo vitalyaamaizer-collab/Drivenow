@@ -1240,7 +1240,7 @@ app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>up
   incidentType:z.enum(["damage","accident","traffic_fine","fuel","other"]),
   description:z.string().trim().min(3).max(1000),
   amount:z.number().int().min(0).max(1000000),
-  incidentDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  incidentDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   fineReference:z.string().trim().max(100),
   repairCost:z.number().int().min(0).max(10000000),
   repairDescription:z.string().trim().max(500),
