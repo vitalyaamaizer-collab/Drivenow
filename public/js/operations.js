@@ -79,7 +79,7 @@ $('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catc
  const details=item=>{
   if(item.type==='inspection')return 'Бронь #'+item.bookingId+' · '+(item.eventType==='handover'?'Выдача':'Возврат')+' · Пробег '+(item.odometerKm??'—')+' км · Топливо '+(item.fuelLevel??'—')+'% · Повреждений '+(JSON.parse(item.damageMarksJson||'[]').length);
   if(item.type==='incident')return (item.description||'')+' · Ремонт: '+(item.repairDescription||'не указано')+' · Стоимость ремонта: '+money(item.repairCost);
-  if(item.type==='maintenance')return (item.description||'')+' · Плановый пробег: '+(item.odometerKm??'—')+' км · Стоимость: '+money(item.cost);
+  if(item.type==='maintenance')return (item.description||'')+' · Плановый пробег: '+(item.odometerKm??'—')+' км'+(item.completedOdometerKm==null?'':' · Фактический пробег: '+item.completedOdometerKm+' км')+' · Стоимость: '+money(item.cost);
   return (item.category||'')+' · '+(item.description||'')+' · '+money(item.amount);
  };
  const rowsHtml=rows.map(item=>'<tr><td>'+esc(String(item.occurredAt||'').slice(0,10))+'</td><td>'+esc(kind[item.type]||item.type)+'</td><td>'+esc(details(item))+'</td></tr>').join('');
