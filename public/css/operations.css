@@ -51,3 +51,41 @@ img,video,canvas,svg{max-width:100%}
 .inspection-event{padding:10px 0;border-top:1px solid #edf0f5}
 .inspection-event:first-child{border-top:0}
 @media(max-width:650px){.damage-tools{display:grid;grid-template-columns:1fr}.damage-tools .field{max-width:none}.signature-pad{min-height:100px}}
+
+/* Cross-device responsive guardrails for operations and inspection dialogs. */
+html{width:100%;min-width:0;max-width:100%;-webkit-text-size-adjust:100%}
+body{width:100%;min-width:0;max-width:100%;overflow-x:clip}
+.wrap,.panel,.row,.grid,.dialog,.dialog-grid{min-width:0;max-width:100%}
+.wrap{width:100%}
+.row{flex-wrap:wrap}
+.row>*{min-width:0;max-width:100%}
+.field{min-width:0;max-width:100%}
+input,select,textarea,button{min-width:0;max-width:100%;font-size:16px}
+textarea{width:100%;resize:vertical}
+img,video,canvas,svg{max-width:100%;height:auto}
+table{width:100%;max-width:100%}
+.table-scroll{width:100%;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+@media(min-width:900px){
+ .wrap{padding:28px 32px}
+ .row>.field{flex:1 1 220px}
+ .dialog{width:min(760px,100%)}
+}
+@media(max-width:650px){
+ .wrap{padding:12px}
+ .top{width:100%;min-width:0}
+ .top>*{min-width:0;max-width:100%}
+ .tabs{max-width:100%;scrollbar-width:thin}
+ .tabs button{flex:0 0 auto}
+ .actions .btn,.dialog-actions .btn{white-space:normal}
+ .dialog-backdrop{padding:8px}
+ .dialog{width:100%;max-height:calc(100dvh - 16px);padding:14px 12px}
+ .dialog-grid{grid-template-columns:minmax(0,1fr)}
+ .damage-section{min-width:0}
+ .signature-pad{width:100%;max-width:100%}
+}
+@media(max-width:360px){
+ .wrap{padding:9px}
+ .panel{padding:10px}
+ .tabs button{font-size:12px;padding:8px 9px}
+ .dialog-actions{grid-template-columns:minmax(0,1fr)}
+}
