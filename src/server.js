@@ -1563,7 +1563,7 @@ app.get("/api/admin/vehicle-documents/alerts",auth,fleetAccess,(req,res)=>{
  const rows=db.prepare(`SELECT d.id,d.car_id carId,c.name carName,d.document_type documentType,d.document_number documentNumber,d.expires_on expiresOn
  FROM vehicle_documents d JOIN cars c ON c.id=d.car_id WHERE d.status='active' AND d.expires_on IS NOT NULL AND d.expires_on<=? ORDER BY d.expires_on,d.id`).all(until);
  const alerts=rows.map(row=>({...row,daysUntil:diff(today,row.expiresOn),alertType:row.expiresOn<today?"overdue":diff(today,row.expiresOn)<=7?"due_7":"due_30"}));
- const recipients=db.prepare("SELECT id FROM users WHERE role='customer' AND COALESCE(staff_position,staff_role) IN ('owner','manager') AND is_active=1").all();
+ const recipients=db.prepare("SELECT id FROM users WHERE is_active=1 AND (role='admin' OR (role='customer' AND COALESCE(staff_position,staff_role) IN ('owner','manager')))").all();
  const insertAlert=db.prepare("INSERT OR IGNORE INTO vehicle_document_alerts(vehicle_document_id,user_id,alert_type) VALUES(?,?,?)");
  const insertNotification=db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)");
  for(const alert of alerts)for(const recipient of recipients){const inserted=insertAlert.run(alert.id,recipient.id,alert.alertType);if(inserted.changes){const title=alert.alertType==="overdue"?"Истёк документ автомобиля":alert.alertType==="due_7"?"Документ автомобиля истекает через 7 дней":"Скоро истекает документ автомобиля";const timing=alert.daysUntil<0?"Истёк "+Math.abs(alert.daysUntil)+" дн. назад":"Осталось "+alert.daysUntil+" дн.";insertNotification.run(recipient.id,title,alert.carName+": "+alert.documentType+". "+timing+". Дата окончания: "+alert.expiresOn+".");}}
