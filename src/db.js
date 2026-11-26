@@ -399,6 +399,9 @@ if (!englishFleetNamesMigration) {
  if (!maintenanceColumns.some(column => column.name === "blocks_booking")) {
   db.exec("ALTER TABLE vehicle_maintenance ADD COLUMN blocks_booking INTEGER NOT NULL DEFAULT 0 CHECK(blocks_booking IN (0,1))");
  }
+ if (!maintenanceColumns.some(column => column.name === "completed_odometer_km")) {
+  db.exec("ALTER TABLE vehicle_maintenance ADD COLUMN completed_odometer_km INTEGER CHECK(completed_odometer_km IS NULL OR completed_odometer_km BETWEEN 0 AND 10000000)");
+ }
  if (!maintenanceColumns.some(column => column.name === "block_until_completed")) {
   db.exec("ALTER TABLE vehicle_maintenance ADD COLUMN block_until_completed INTEGER NOT NULL DEFAULT 0 CHECK(block_until_completed IN (0,1))");
  }

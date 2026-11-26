@@ -79,7 +79,7 @@ $('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}catc
  const details=item=>{
   if(item.type==='inspection')return 'Бронь #'+item.bookingId+' · '+(item.eventType==='handover'?'Выдача':'Возврат')+' · Пробег '+(item.odometerKm??'—')+' км · Топливо '+(item.fuelLevel??'—')+'% · Повреждений '+(JSON.parse(item.damageMarksJson||'[]').length);
   if(item.type==='incident')return (item.description||'')+' · Ремонт: '+(item.repairDescription||'не указано')+' · Стоимость ремонта: '+money(item.repairCost);
-  if(item.type==='maintenance')return (item.description||'')+' · Плановый пробег: '+(item.odometerKm??'—')+' км · Стоимость: '+money(item.cost);
+  if(item.type==='maintenance')return (item.description||'')+' · Плановый пробег: '+(item.odometerKm??'—')+' км'+(item.completedOdometerKm==null?'':' · Фактический пробег: '+item.completedOdometerKm+' км')+' · Стоимость: '+money(item.cost);
   return (item.category||'')+' · '+(item.description||'')+' · '+money(item.amount);
  };
  const rowsHtml=rows.map(item=>'<tr><td>'+esc(String(item.occurredAt||'').slice(0,10))+'</td><td>'+esc(kind[item.type]||item.type)+'</td><td>'+esc(details(item))+'</td></tr>').join('');
@@ -135,7 +135,7 @@ async function refreshConditionHistory(force=true){
     return '<article class="item condition-history-item"><div class="row ops-js-style-1"><b>'+esc(labels[item.incidentType]||item.incidentType)+'</b><span class="muted">'+esc(item.occurredAt)+'</span></div><p>Бронь #'+item.bookingId+(item.customerName?' · '+esc(item.customerName):'')+'</p><p>'+esc(item.description)+'</p><p>Начисление: '+money(item.amount)+' · Оценка ремонта: '+money(item.repairCost)+' · Факт: '+(item.repairActualCost==null?'—':money(item.repairActualCost))+' · Статус: '+esc(item.status)+' · Ремонт: '+esc(({not_assessed:'Требует оценки',planned:'Запланирован',in_progress:'В работе',completed:'Завершён',not_required:'Не требуется'})[item.repairStatus]||'Требует оценки')+'</p>'+(item.repairCompletedAt?'<p>Ремонт завершён: '+esc(item.repairCompletedAt.slice(0,10))+'</p>':'')+(item.repairDescription?'<p>Работы: '+esc(item.repairDescription)+'</p>':'')+(item.photoAvailable?'<a class="btn small" href="/api/admin/incidents/'+item.id+'/photo" target="_blank" rel="noopener">Фото инцидента</a>':'')+'</article>';
    }
    if(item.type==='maintenance'){
-    return '<article class="item condition-history-item"><div class="row ops-js-style-1"><b>ТО / ремонт: '+esc(item.maintenanceType)+'</b><span class="muted">'+esc(item.occurredAt)+'</span></div><p>'+esc(item.description)+'</p><p>Плановый пробег: '+(item.odometerKm==null?'—':Number(item.odometerKm).toLocaleString('ru-RU')+' км')+' · Стоимость: '+money(item.cost)+' · '+esc(maintenanceStatus[item.status]||item.status)+'</p></article>';
+    return '<article class="item condition-history-item"><div class="row ops-js-style-1"><b>ТО / ремонт: '+esc(item.maintenanceType)+'</b><span class="muted">'+esc(item.occurredAt)+'</span></div><p>'+esc(item.description)+'</p><p>Плановый пробег: '+(item.odometerKm==null?'—':Number(item.odometerKm).toLocaleString('ru-RU')+' км')+(item.completedOdometerKm==null?'':' · Факт выполнения: '+Number(item.completedOdometerKm).toLocaleString('ru-RU')+' км')+' · Стоимость: '+money(item.cost)+' · '+esc(maintenanceStatus[item.status]||item.status)+'</p></article>';
    }
    return '<article class="item condition-history-item"><div class="row ops-js-style-1"><b>Расход автомобиля</b><span class="muted">'+esc(item.occurredAt)+'</span></div><p>'+esc(item.category)+' · '+money(item.amount)+'</p><p>'+esc(item.description)+'</p></article>';
   }).join('')+'</div>':'<p class="muted">История по этому автомобилю пока пуста. Она будет пополняться после осмотров, фиксации инцидентов, обслуживания и расходов.</p>';
@@ -301,13 +301,21 @@ async function loadMaintenance(){
   $('maintenanceRows').innerHTML=rows.length?'<div class="ops-js-style-2"><table><thead><tr><th>Автомобиль</th><th>Работы</th><th>Период</th><th>Плановый пробег</th><th>Стоимость</th><th>Статус</th><th>Действия</th></tr></thead><tbody>'+rows.map(m=>{
    const state=({planned:'Запланировано',completed:'Выполнено',cancelled:'Отменено'})[m.status]||m.status;
    const actions=m.status==='planned'? `<div class="actions"><button class="btn primary" data-action="setMaintenanceStatus" data-action-event="click" data-action-args='[${m.id},"completed"]'>Выполнено</button><button class="btn" data-action="setMaintenanceStatus" data-action-event="click" data-action-args='[${m.id},"cancelled"]'>Отменить</button></div>`:(m.completedAt?esc(m.completedAt):'—');
-   return `<tr><td>${esc(m.carName)}</td><td><b>${esc(m.type)}</b><br><small>${esc(m.description)}</small></td><td>${esc(m.dueDate)}${m.endDate&&m.endDate!==m.dueDate?` — ${esc(m.endDate)}`:""}${m.blocksBooking?'<br><small class="danger">Недоступен для аренды</small>':""}</td><td>${m.odometerKm==null?'—':m.odometerKm.toLocaleString('ru-RU')+' км'}</td><td>${money(m.cost)}</td><td>${state}</td><td>${actions}</td></tr>`;
+   return `<tr><td>${esc(m.carName)}</td><td><b>${esc(m.type)}</b><br><small>${esc(m.description)}</small></td><td>${esc(m.dueDate)}${m.endDate&&m.endDate!==m.dueDate?` — ${esc(m.endDate)}`:""}${m.blocksBooking?'<br><small class="danger">Недоступен для аренды</small>':""}</td><td>${m.odometerKm==null?'—':m.odometerKm.toLocaleString('ru-RU')+' км'}${m.completedOdometerKm==null?'':'<br><small>Факт: '+Number(m.completedOdometerKm).toLocaleString('ru-RU')+' км</small>'}</td><td>${money(m.cost)}</td><td>${state}</td><td>${actions}</td></tr>`;
   }).join('')+'</tbody></table></div>':'<p class="muted">Записей пока нет. Добавьте плановое ТО или выполненную работу.</p>';
  }catch(e){$('maintenanceRows').textContent=e.message}
 }
 window.setMaintenanceStatus=async(id,status)=>{
- try{await api('/admin/maintenance/'+id+'/status',{method:'PATCH',body:JSON.stringify({status})});await loadMaintenance()}
- catch(e){alert(e.message)}
+ try{
+  let completedOdometerKm;
+  if(status==='completed'){
+   const raw=prompt('Фактический пробег при выполнении работ, км. Можно оставить поле пустым, если пробег не фиксировался.');
+   if(raw===null)return;
+   if(raw.trim()!==''){completedOdometerKm=Number(raw);if(!Number.isSafeInteger(completedOdometerKm)||completedOdometerKm<0||completedOdometerKm>10000000)return alert('Введите целое число от 0 до 10 000 000');}
+  }
+  await api('/admin/maintenance/'+id+'/status',{method:'PATCH',body:JSON.stringify({status,...(completedOdometerKm===undefined?{}:{completedOdometerKm})})});
+  await loadMaintenance();
+ }catch(e){alert(e.message)}
 };
 function syncMaintenanceDates(){
  const start=$('maintenanceDueDate').value,blocked=$('maintenanceBlocksBooking').checked,end=$('maintenanceEndDate');

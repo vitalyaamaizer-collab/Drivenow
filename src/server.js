@@ -1245,7 +1245,7 @@ app.get("/api/admin/vehicles/:id/condition-history",auth,operationsAccess,(req,r
   chargeCustomer:!!i.chargeCustomer,status:i.status,repairCost:i.repairCost,repairDescription:i.repairDescription,repairStatus:i.repairStatus,repairCompletedAt:i.repairCompletedAt,
   photoAvailable:!!i.photoName,customerName:i.customerName,occurredAt:i.incidentDate||i.createdAt,createdAt:i.createdAt
  }));
- const maintenance=db.prepare(`SELECT id,maintenance_type maintenanceType,description,due_date dueDate,end_date endDate,odometer_km odometerKm,cost,status,completed_at completedAt,created_at createdAt
+ const maintenance=db.prepare(`SELECT id,maintenance_type maintenanceType,description,due_date dueDate,end_date endDate,odometer_km odometerKm,completed_odometer_km completedOdometerKm,cost,status,completed_at completedAt,created_at createdAt
   FROM vehicle_maintenance WHERE car_id=? ORDER BY COALESCE(completed_at,due_date) DESC,id DESC`).all(carId).map(m=>({
   ...m,type:"maintenance",occurredAt:m.completedAt||m.dueDate
  }));
@@ -1946,7 +1946,7 @@ app.put("/api/admin/cars/:id/preparation",auth,fleetAccess,(req,res)=>{
  res.json({ok:true,ready,updatedAt:db.prepare("SELECT updated_at updatedAt FROM vehicle_preparation_checks WHERE car_id=?").get(carId).updatedAt});
 });
 app.get("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
- const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.end_date endDate,m.blocks_booking blocksBooking,m.odometer_km odometerKm,m.cost,m.status,m.completed_at completedAt,m.created_at createdAt FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id ORDER BY CASE m.status WHEN 'planned' THEN 0 ELSE 1 END,m.due_date ASC,m.created_at DESC`).all().map(x=>({...x,blocksBooking:!!x.blocksBooking}));
+ const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.end_date endDate,m.blocks_booking blocksBooking,m.odometer_km odometerKm,m.completed_odometer_km completedOdometerKm,m.cost,m.status,m.completed_at completedAt,m.created_at createdAt FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id ORDER BY CASE m.status WHEN 'planned' THEN 0 ELSE 1 END,m.due_date ASC,m.created_at DESC`).all().map(x=>({...x,blocksBooking:!!x.blocksBooking}));
  res.json({maintenance:rows});
 });
 app.get("/api/admin/maintenance/alerts",auth,fleetAccess,(req,res)=>{
@@ -2011,7 +2011,7 @@ app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
  res.status(201).json({id:maintenanceId});
 });
 app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
- const p=z.object({status:z.enum(["planned","completed","cancelled"])}).safeParse(req.body);
+ const p=z.object({status:z.enum(["planned","completed","cancelled"]),completedOdometerKm:z.number().int().min(0).max(10000000).nullable().optional()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Недопустимый статус обслуживания"});
  const id=Number(req.params.id),current=db.prepare("SELECT * FROM vehicle_maintenance WHERE id=?").get(id);
  if(!current)return res.status(404).json({error:"Запись обслуживания не найдена"});
@@ -2019,10 +2019,15 @@ app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
   const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(current.car_id,current.end_date||current.due_date,current.due_date);
   if(overlap)return res.status(409).json({error:"Нельзя запланировать ТО: период пересекается с подтверждённой бронью"});
  }
+ let completedOdometerKm=p.data.status==="completed"?(p.data.completedOdometerKm??current.completed_odometer_km??null):null;
+ if(completedOdometerKm!==null){
+  const latest=db.prepare("SELECT COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) odometerKm FROM vehicle_events e WHERE e.car_id=? ORDER BY e.id DESC LIMIT 1").get(current.car_id);
+  if(latest&&completedOdometerKm<latest.odometerKm)return res.status(409).json({error:"Пробег при выполнении ТО не может быть меньше последнего зафиксированного пробега ("+latest.odometerKm+" км)"});
+ }
  const completedAt=p.data.status==="completed"?"CURRENT_TIMESTAMP":"NULL";
- db.prepare(`UPDATE vehicle_maintenance SET status=?,completed_at=${completedAt} WHERE id=?`).run(p.data.status,id);
- writeAudit(req,"maintenance.status.update","vehicle_maintenance",id,{status:p.data.status});
- res.json({ok:true,status:p.data.status});
+ db.prepare(`UPDATE vehicle_maintenance SET status=?,completed_at=${completedAt},completed_odometer_km=? WHERE id=?`).run(p.data.status,completedAt==="NULL"?null:completedOdometerKm,id);
+ writeAudit(req,"maintenance.status.update","vehicle_maintenance",id,{status:p.data.status,completedOdometerKm});
+ res.json({ok:true,status:p.data.status,completedOdometerKm});
 });
 app.post("/api/bookings/:id/signature",auth,(req,res)=>{
  const p=z.object({signerName:z.string().trim().min(2).max(100),accepted:z.literal(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Подтвердите согласие и укажите ФИО"});
