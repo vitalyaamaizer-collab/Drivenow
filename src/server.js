@@ -1290,6 +1290,46 @@ app.get("/api/admin/bookings/:id/inspection-act/:eventType",auth,operationsAcces
  <div class="contract-actions"><button id="printContract" type="button">Печать / сохранить PDF</button><p class="print-hint">На iPhone: нажмите «Печать», откройте предпросмотр двумя пальцами, затем «Поделиться» → «Сохранить в Файлы».</p></div>
  </main><script src="/js/print.js"></script></body></html>`);
 });
+app.get("/api/admin/bookings/:id/inspection-comparison",auth,operationsAccess,(req,res)=>{
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер бронирования"});
+ const booking=db.prepare(`SELECT b.id,b.customer_name customerName,b.customer_phone customerPhone,b.start_date startDate,b.end_date endDate,b.days,b.total_price totalPrice,b.status bookingStatus,c.id carId,c.name carName,c.year carYear,c.class carClass
+  FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=?`).get(id);
+ if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
+ const events=db.prepare("SELECT * FROM vehicle_events WHERE booking_id=? ORDER BY CASE event_type WHEN 'handover' THEN 0 ELSE 1 END,id").all(id);
+ const handover=events.find(event=>event.event_type==="handover"),returned=events.find(event=>event.event_type==="return");
+ if(!handover||!returned)return res.status(409).json({error:"Для подробного сравнения нужны оба осмотра: выдача и возврат"});
+ const esc=value=>String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+ const labels={second_key:"Второй комплект ключей",spare_wheel:"Запасное колесо",jack:"Домкрат",tools:"Набор инструментов",triangle:"Знак аварийной остановки",first_aid:"Аптечка",extinguisher:"Огнетушитель",mats:"Коврики",documents:"Комплект документов"};
+ const statusLabels={present:"Есть",missing:"Нет",not_applicable:"Не предусмотрено",not_checked:"Не проверено"};
+ const statusOf=item=>item.status||(typeof item.present==="boolean"?(item.present?"present":"missing"):"not_checked");
+ const parseArray=value=>{try{const parsed=JSON.parse(value||"[]");return Array.isArray(parsed)?parsed:[]}catch{return []}};
+ const inventoryFor=event=>new Map(parseArray(event.inventory_json).map(item=>[item.key,statusOf(item)]));
+ const before=inventoryFor(handover),after=inventoryFor(returned);
+ const inventoryRows=Object.entries(labels).map(([key,label])=>({key,label,before:before.get(key)||"not_checked",after:after.get(key)||"not_checked"}));
+ const missing=inventoryRows.filter(item=>item.before==="present"&&item.after==="missing");
+ const unverified=inventoryRows.filter(item=>item.before==="not_checked"||item.after==="not_checked");
+ const kmDelta=returned.odometer_km-handover.odometer_km,fuelDelta=returned.fuel_level-handover.fuel_level;
+ const handoverMarks=parseArray(handover.damage_marks_json),returnMarks=parseArray(returned.damage_marks_json);
+ const damageKinds={scratch:"Царапина",dent:"Вмятина",chip:"Скол",crack:"Трещина"};
+ const renderDamage=marks=>{
+  const svgMarks=marks.map((mark,index)=>'<g><circle cx="'+(Number(mark.x)*0.3)+'" cy="'+(Number(mark.y)*0.5)+'" r="11" fill="#b51f3b" stroke="#fff" stroke-width="2"/><text x="'+(Number(mark.x)*0.3)+'" y="'+(Number(mark.y)*0.5+4)+'" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">'+(index+1)+'</text></g>').join("");
+  const list=marks.length?marks.map((mark,index)=>'<li>№'+(index+1)+' — '+esc(damageKinds[mark.kind]||"Повреждение")+'</li>').join(""):"<li>Отметки повреждений отсутствуют</li>";
+  return '<svg class="inspection-act-damage-map" viewBox="0 0 300 500" role="img" aria-label="Схема автомобиля с отметками повреждений"><path d="M92 18 Q150 0 208 18 L230 65 L250 135 L258 365 L230 435 L208 482 Q150 500 92 482 L70 435 L42 365 L50 135 L70 65 Z" fill="#f3f5f8" stroke="#344054" stroke-width="4"/><path d="M82 112 Q150 90 218 112 L220 190 Q150 205 80 190 Z M80 310 Q150 295 220 310 L218 390 Q150 410 82 390 Z" fill="#dbe4ef" stroke="#667085" stroke-width="2"/><path d="M62 205 L238 205 M62 295 L238 295" stroke="#98a2b3" stroke-width="2"/>'+svgMarks+'</svg><ul>'+list+'</ul>';
+ };
+ const renderPhotos=event=>{
+  const photos=db.prepare("SELECT id,original_name originalName FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(event.id);
+  const items=photos.length?photos.map(photo=>({url:"/api/admin/vehicle-events/"+event.id+"/photos/"+photo.id,name:photo.originalName})):event.photo_name?[{url:"/api/admin/vehicle-events/"+event.id+"/photos/legacy",name:"Фото осмотра"}]:[];
+  return items.length?'<div class="inspection-act-photos">'+items.map(photo=>'<figure><a href="'+photo.url+'" target="_blank" rel="noopener"><img src="'+photo.url+'" alt="Фото осмотра автомобиля"></a><figcaption>'+esc(photo.name)+'</figcaption></figure>').join("")+'</div>':"<p>Фотографии не приложены</p>";
+ };
+ const renderEvent=(event,title)=>'<section class="comparison-event"><h2>'+title+'</h2><p class="inspection-act-muted">Дата фиксации: '+esc(event.created_at)+'</p><table><tr><td>Пробег</td><td>'+Number(event.odometer_km).toLocaleString("ru-RU")+' км</td></tr><tr><td>Топливо</td><td>'+event.fuel_level+'%</td></tr><tr><td>Клиент подтвердил осмотр</td><td>'+esc(event.signed_by)+'</td></tr><tr><td>Замечания</td><td>'+esc(event.condition_notes||"Без дополнительных замечаний")+'</td></tr></table><h3>Схема повреждений ('+parseArray(event.damage_marks_json).length+')</h3>'+renderDamage(parseArray(event.damage_marks_json))+'<h3>Фотографии</h3>'+renderPhotos(event)+'</section>';
+ const inventoryTable='<div class="comparison-table-wrap"><table><thead><tr><th>Предмет</th><th>При выдаче</th><th>При возврате</th></tr></thead><tbody>'+inventoryRows.map(item=>'<tr><td>'+item.label+'</td><td>'+statusLabels[item.before]+'</td><td>'+statusLabels[item.after]+'</td></tr>').join("")+'</tbody></table></div>';
+ const inventoryWarning=missing.length?'<p class="danger">Отсутствуют при возврате: '+missing.map(item=>esc(item.label)).join(", ")+'</p>':unverified.length?'<p class="inspection-act-muted">Есть непроверенные позиции: '+unverified.map(item=>esc(item.label)).join(", ")+'</p>':'<p class="inspection-act-muted">По проверенной комплектности пропаж не выявлено.</p>';
+ res.setHeader("Cache-Control","private, no-store");
+ res.setHeader("Pragma","no-cache");
+ res.setHeader("X-Content-Type-Options","nosniff");
+ res.type("html").send('<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Сравнение выдачи и возврата №'+id+'</title><link rel="stylesheet" href="/css/contract.css"></head><body><main><h1>Фотоотчёт выдачи и возврата</h1><p>Бронирование №'+id+' · TopAvto</p><table><tr><td>Клиент</td><td>'+esc(booking.customerName)+'</td></tr><tr><td>Телефон</td><td>'+esc(booking.customerPhone)+'</td></tr><tr><td>Автомобиль</td><td>'+esc(booking.carName)+' · '+esc(booking.carYear)+' · '+esc(booking.carClass)+'</td></tr><tr><td>Период аренды</td><td>'+esc(booking.startDate)+' — '+esc(booking.endDate)+' ('+booking.days+' дн.)</td></tr><tr><td>Стоимость</td><td>'+Number(booking.totalPrice).toLocaleString("ru-RU")+' ₽</td></tr></table><section class="comparison-summary"><h2>Сводка изменений</h2><p>Пробег: '+Number(handover.odometer_km).toLocaleString("ru-RU")+' → '+Number(returned.odometer_km).toLocaleString("ru-RU")+' км ('+(kmDelta>=0?"+":"")+kmDelta+' км)</p><p>Топливо: '+handover.fuel_level+'% → '+returned.fuel_level+'% ('+(fuelDelta>0?"+":"")+fuelDelta+' п.п.)</p><p>Отметки повреждений: '+handoverMarks.length+' → '+returnMarks.length+'</p>'+inventoryWarning+'</section><h2>Комплектность автомобиля</h2>'+inventoryTable+renderEvent(handover,"Осмотр при выдаче")+renderEvent(returned,"Осмотр при возврате")+'<p class="inspection-act-muted">Отчёт собран из данных и фотографий, загруженных сотрудником при осмотрах. Система не распознаёт повреждения автоматически: отметки на схеме и фото необходимо сверить визуально. Подписи в приложении не являются квалифицированной электронной подписью.</p><div class="contract-actions"><button id="printContract" type="button">Печать / сохранить PDF</button><p class="print-hint">На iPhone: нажмите «Печать», откройте предпросмотр двумя пальцами, затем «Поделиться» → «Сохранить в Файлы».</p></div></main><script src="/js/print.js"></script></body></html>');
+});
 app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>upload.array("photos",8)(req,res,err=>{
  const files=req.files||[],cleanup=()=>files.forEach(file=>{try{fs.unlinkSync(file.path)}catch{}});
  if(err){cleanup();return res.status(400).json({error:err.message||"Не удалось загрузить фотографии"});}
