@@ -96,3 +96,6 @@ table{width:100%;max-width:100%}
  .tabs button{font-size:12px;padding:8px 9px}
  .dialog-actions{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Unified daily operations queue */
+.ops-queue-heading{justify-content:space-between;align-items:center}.ops-queue-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:16px 0}.ops-queue-metric{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border:1px solid #e4e8f0;border-radius:12px;background:#fff;color:#172033;text-align:left;cursor:pointer}.ops-queue-metric span{font-size:13px;color:#697386}.ops-queue-metric b{font-size:26px}.ops-queue-controls{margin:8px 0 14px}.ops-queue-task{display:flex;flex-direction:column;gap:6px}.ops-queue-task p{margin:3px 0}.ops-queue-task.is-overdue{border-color:#e4a6a6;background:#fffafa}.ops-queue-task-head{justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}@media(max-width:760px){.ops-queue-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ops-queue-heading{align-items:flex-start}.ops-queue-heading .btn{width:100%}}
