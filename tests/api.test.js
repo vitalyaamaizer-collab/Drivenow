@@ -1267,9 +1267,11 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(bookingDuringIncidentRepair.response.status, 409);
   const repairStarted = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
-    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "in_progress" })
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "in_progress", blocksBooking: true, blockStartDate: dateOffset(1), blockEndDate: dateOffset(2) })
   });
   assert.equal(repairStarted.response.status, 200);
+  const availabilityDuringOngoingRepair = await call("/api/cars/" + booking.body.booking.carId + "/availability?from=" + dateOffset(5) + "&to=" + dateOffset(8));
+  assert.ok(availabilityDuringOngoingRepair.body.busy.some(item => item.source === "maintenance"), "in-progress repair must keep car unavailable after estimated end date");
   const repairWithoutDetails = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed", repairDescription: "" })
   });
@@ -1284,6 +1286,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const repairedIncident = (await call("/api/admin/incidents", { headers: adminHeaders })).body.incidents.find(item => item.id === incident.incidentId);
   assert.equal(repairedIncident.repairStatus, "completed");
   assert.ok(repairedIncident.repairCompletedAt);
+  const availabilityAfterRepair = await call("/api/cars/" + booking.body.booking.carId + "/availability?from=" + dateOffset(5) + "&to=" + dateOffset(8));
+  assert.ok(!availabilityAfterRepair.body.busy.some(item => item.source === "maintenance"), "completed repair must release the car");
   assert.equal(repairedIncident.repairActualCost, 13800);
   const incidentExpenses = await call("/api/admin/expenses?from="+dateOffset(0)+"&to="+dateOffset(0), { headers: adminHeaders });
   assert.ok(incidentExpenses.body.expenses.some(item => item.amount === 13800 && item.description.includes("инциденту #"+incident.incidentId)));
