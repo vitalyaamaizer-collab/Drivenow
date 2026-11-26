@@ -1911,10 +1911,11 @@ app.get("/api/admin/cars/:id/profile",auth,fleetReadAccess,(req,res)=>{
   ...services.map(x=>({kind:"maintenance",id:x.id,date:x.completedAt||x.dueDate,title:x.type,description:x.description,amount:x.cost,status:x.status,odometerKm:x.odometerKm})),
   ...expenses.map(x=>({kind:"expense",id:x.id,date:x.expenseDate,title:x.category,description:x.description,amount:x.amount})),
   ...inspections.map(x=>({kind:"inspection",id:x.id,date:x.createdAt,title:x.type==="handover"?"Выдача автомобиля":"Возврат автомобиля",description:"Бронь #"+x.bookingId+" · "+x.odometerKm+" км · "+x.fuelLevel+"% топлива · "+x.photoCount+" фото",odometerKm:x.odometerKm})),
-  ...incidents.map(x=>({kind:"incident",id:x.id,date:x.incidentDate||x.createdAt,title:x.type,description:x.description+(x.fineReference?" · Постановление "+x.fineReference:"")+(x.repairDescription?" · Ремонт: "+x.repairDescription:""),amount:x.amount,repairCost:x.repairCost,status:x.status}))
+  ...incidents.map(x=>({kind:"incident",id:x.id,date:x.incidentDate||x.createdAt,title:x.type,description:x.description+(x.fineReference?" · Постановление "+x.fineReference:"")+(x.repairDescription?" · Ремонт: "+x.repairDescription:""),amount:x.repairActualCost||x.repairCost||x.amount,repairCost:x.repairCost,repairActualCost:x.repairActualCost,status:x.status}))
  ].sort((a,b)=>String(b.date).localeCompare(String(a.date))).slice(0,200);
  const latestOdometer=inspections.reduce((max,x)=>Math.max(max,Number(x.odometerKm)||0),0);
- res.json({car:{...car,active:!!car.active,fleetStatus,latestOdometer},summary:{bookings:bookings.length,maintenance:services.length,expenses:expenses.reduce((n,x)=>n+Number(x.amount),0),incidents:incidents.length,documents:documents.filter(x=>x.status==="active").length},documents,timeline,bookings,maintenance:services,expenses,inspections,incidents});
+ res.setHeader("Cache-Control","private, no-store");
+ res.json({car:{...car,active:!!car.active,fleetStatus,latestOdometer},summary:{bookings:bookings.length,maintenance:services.length,expenses:expenses.reduce((n,x)=>n+Number(x.amount),0),incidents:incidents.length,inspections:inspections.length,repairs:incidents.filter(x=>x.repairCost!==null||x.repairActualCost!==null).length,repairActualCost:incidents.reduce((n,x)=>n+Number(x.repairActualCost||0),0),documents:documents.filter(x=>x.status==="active").length},documents,timeline,bookings,maintenance:services,expenses,inspections,incidents});
 });
 app.get("/api/admin/cars/:id/documents",auth,fleetReadAccess,(req,res)=>{
  const id=Number(req.params.id);

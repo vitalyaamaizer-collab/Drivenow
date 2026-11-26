@@ -155,6 +155,15 @@ window.deleteCar=async id=>{if(!confirm('Переместить автомоби
 window.restoreCar=async id=>{if(!confirm('Вернуть автомобиль в активный автопарк?'))return;try{await api(`/admin/cars/${id}/restore`,{method:'PATCH',body:JSON.stringify({})});await loadCars()}catch(e){alert(e.message)}};
 const vehicleDocNames={osago:'ОСАГО',kasko:'КАСКО',sts:'СТС',pts:'ПТС',diagnostic_card:'Диагностическая карта',other:'Другое'};
 const fleetStatusNames={free:'Свободен',reserved:'Забронирован',rental:'В аренде',maintenance:'На обслуживании',awaiting_review:'Заявка на проверке',archived:'В архиве'};
+function renderVehicleTimeline(){
+ const filter=$('vehicleTimelineFilter')?.value||'all',query=($('vehicleTimelineSearch')?.value||'').trim().toLowerCase();
+ const labels={booking:'Аренда / бронь',maintenance:'ТО',expense:'Расход',inspection:'Выдача / осмотр',incident:'Инцидент / ремонт'};
+ const rows=(window.vehicleProfileTimeline||[]).filter(x=>(filter==='all'||x.kind===filter)&&(!query||[x.title,x.description,x.status,x.date].some(v=>String(v||'').toLowerCase().includes(query))));
+ $('vehicleTimelineTable').innerHTML=table(['Дата','Событие','Описание','Сумма / пробег'],rows.map(x=>'<tr><td>'+esc(x.date||'—')+'</td><td>'+esc(labels[x.kind]||x.kind)+' · '+esc(x.title||'')+'</td><td>'+esc(x.description||'—')+(x.status?' · '+esc(x.status):'')+(x.repairActualCost?' · Факт. ремонт: '+money(x.repairActualCost):'')+'</td><td>'+(x.amount?money(x.amount):'')+(x.odometerKm?' · '+Number(x.odometerKm).toLocaleString('ru-RU')+' км':'')+'</td></tr>'));
+ if(!rows.length)$('vehicleTimelineTable').innerHTML='<p class="sub">По выбранному фильтру событий нет</p>';
+}
+$('vehicleTimelineFilter').onchange=renderVehicleTimeline;
+$('vehicleTimelineSearch').oninput=renderVehicleTimeline;
 window.viewCarProfile=async id=>{
  currentVehicleProfileId=id;$('vehicleProfilePanel').classList.remove('hidden');$('vehicleProfileTitle').textContent='Загрузка карточки автомобиля…';$('vehicleProfileSubtitle').textContent='';$('vehicleProfilePanel').scrollIntoView({behavior:'smooth',block:'start'});
  try{
@@ -164,12 +173,12 @@ window.viewCarProfile=async id=>{
   $('vehicleProfileStatus').textContent=fleetStatusNames[car.fleetStatus]||car.fleetStatus;
   $('vehicleProfileStatus').className='pill '+(car.fleetStatus==='free'?'confirmed':car.fleetStatus==='archived'?'':'pending');
   $('vehicleProfileOdometer').textContent='Последний зафиксированный пробег: '+(car.latestOdometer?car.latestOdometer.toLocaleString('ru-RU')+' км':'нет данных');
-  $('vehicleProfileMetrics').innerHTML=[['Бронирования',d.summary.bookings],['Записи ТО',d.summary.maintenance],['Расходы',money(d.summary.expenses)],['Инциденты',d.summary.incidents],['Документы',d.summary.documents]].map(x=>'<div class="metric"><div class="metric-label">'+x[0]+'</div><div class="metric-value">'+x[1]+'</div></div>').join('');
+  $('vehicleProfileMetrics').innerHTML=[['Брони и аренды',d.summary.bookings],['Выдачи и осмотры',d.summary.inspections||0],['Записи ТО',d.summary.maintenance],['Ремонты',d.summary.repairs||0],['Факт. стоимость ремонтов',money(d.summary.repairActualCost||0)],['Расходы',money(d.summary.expenses)],['Инциденты',d.summary.incidents],['Документы',d.summary.documents]].map(x=>'<div class="metric"><div class="metric-label">'+x[0]+'</div><div class="metric-value">'+x[1]+'</div></div>').join('');
   $('vehicleDocumentsTable').innerHTML=table(['Документ','Номер','Кем выдан','Действует до','Статус','Действия'],d.documents.map(x=>{
    const due=x.expiresOn?date(x.expiresOn):'Без срока',expired=x.status==='active'&&x.daysUntil!==null&&x.daysUntil<0,soon=x.status==='active'&&x.daysUntil!==null&&x.daysUntil<=30;
    return '<tr><td>'+esc(vehicleDocNames[x.documentType]||x.documentType)+'</td><td>'+esc(x.documentNumber||'—')+'</td><td>'+esc(x.issuer||'—')+'</td><td>'+due+(expired?' <span class="pill rejected">Истёк</span>':soon?' <span class="pill pending">Скоро истекает</span>':'')+'</td><td>'+esc(x.status==='active'?'Действует':'В архиве')+'</td><td>'+(x.status==='active'?'<button class="btn small danger" data-action="archiveVehicleDocument" data-action-event="click" data-action-args="['+x.id+']">В архив</button>':'—')+'</td></tr>'
   }));
-  $('vehicleTimelineTable').innerHTML=table(['Дата','Событие','Описание','Сумма / пробег'],d.timeline.map(x=>'<tr><td>'+esc(x.date||'—')+'</td><td>'+esc(({booking:'Бронирование',maintenance:'ТО',expense:'Расход',inspection:'Осмотр',incident:'Инцидент'}[x.kind]||x.kind))+' · '+esc(x.title)+'</td><td>'+esc(x.description||'—')+(x.status?' · '+esc(x.status):'')+'</td><td>'+(x.amount?money(x.amount):'')+(x.odometerKm?' · '+Number(x.odometerKm).toLocaleString('ru-RU')+' км':'')+'</td></tr>'));
+  window.vehicleProfileTimeline=d.timeline||[];renderVehicleTimeline();
   $('vehicleDocumentResult').textContent='';
  }catch(e){$('vehicleProfileSubtitle').textContent=e.message}
 };

@@ -299,3 +299,8 @@ img,video,canvas,svg{max-width:100%;height:auto}
 /* Private CRM notes */
 .customer-notes-panel textarea{display:block;width:100%;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:10px;color:var(--ink);font:inherit;background:#fff;margin-top:8px}.customer-notes-list{display:grid;gap:10px;margin-top:14px}.customer-note{border:1px solid var(--line);border-radius:10px;padding:12px;background:#fbfcfe}.customer-note>div{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.customer-note small{color:var(--muted)}.customer-note p{white-space:normal;margin:8px 0 0;overflow-wrap:anywhere}
 
+
+/* Unified vehicle profile timeline controls */
+.vehicle-timeline-tools{display:grid;grid-template-columns:minmax(170px,240px) minmax(220px,1fr);gap:10px;margin:12px 0}
+.vehicle-timeline-tools .field{min-width:0;width:100%}
+@media(max-width:560px){.vehicle-timeline-tools{grid-template-columns:minmax(0,1fr)}.vehicle-timeline-tools .field{width:100%}}
