@@ -253,6 +253,9 @@ app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,st
   });
   const stamp=new Date().toISOString().slice(0,10);
   writeAudit(req,"backup.download","backup",stamp,{includesDatabase:true,includesPrivateUploads:true});
+  res.setHeader("Cache-Control","private, no-store");
+  res.setHeader("Pragma","no-cache");
+  res.setHeader("X-Content-Type-Options","nosniff");
   res.download(archivePath,"topavto-backup-"+stamp+".tar.gz",cleanup);
  }catch(error){
   cleanup();
