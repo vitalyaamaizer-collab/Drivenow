@@ -55,6 +55,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       PORT: String(port),
       CORS_ORIGIN: base,
       AUTH_RATE_LIMIT: "100",
+      API_RATE_LIMIT: "1000",
       DATABASE_FILE: path.join(directory, "test.sqlite"),
       PRIVATE_UPLOADS_DIR: path.join(directory, "uploads"),
       JWT_SECRET: "test-only-secret-that-is-longer-than-thirty-two-characters",
@@ -1110,6 +1111,16 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(mileageMaintenance.response.status, 201);
   const mileageAlerts = await call("/api/admin/maintenance/alerts?withinDays=7&withinKm=500", { headers: adminHeaders });
   assert.ok(mileageAlerts.body.alerts.some(a => a.id === mileageMaintenance.body.id && a.alertType === "due_soon" && a.remainingKm === 180));
+  const conditionHistory = await call(`/api/admin/vehicles/${earnBooking.body.booking.carId}/condition-history`, { headers: adminHeaders });
+  assert.equal(conditionHistory.response.status, 200);
+  assert.ok(conditionHistory.body.history.some(item => item.type === "inspection" && item.eventType === "handover"));
+  assert.ok(conditionHistory.body.history.some(item => item.type === "inspection" && item.eventType === "return"));
+  assert.ok(conditionHistory.body.history.some(item => item.type === "maintenance" && item.id === mileageMaintenance.body.id));
+  assert.equal(conditionHistory.body.currentOdometer, 45020);
+  const customerConditionHistory = await call(`/api/admin/vehicles/${earnBooking.body.booking.carId}/condition-history`, { headers: authHeaders });
+  assert.equal(customerConditionHistory.response.status, 403);
+  const missingConditionHistory = await call("/api/admin/vehicles/999999/condition-history", { headers: adminHeaders });
+  assert.equal(missingConditionHistory.response.status, 404);
 
 
   const completedEarnBooking = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/status`, {
@@ -1422,6 +1433,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(extendedBooking.endDate,extensionTarget);
   assert.equal(extendedBooking.days,5);
   const extensionHistory=await call(`/api/admin/bookings/${extensionBooking.body.booking.id}/history`,{headers:adminHeaders});
+  assert.equal(extensionHistory.response.status,200,`История бронирования не загрузилась: ${JSON.stringify(extensionHistory.body)}`);
+  assert.ok(Array.isArray(extensionHistory.body.history),`В ответе истории нет массива history: ${JSON.stringify(extensionHistory.body)}`);
   assert.ok(extensionHistory.body.history.some(item=>item.reason.includes("Продление аренды одобрено")));
 
   const adminLogout = await call("/api/auth/logout", { method: "POST", headers: adminHeaders });

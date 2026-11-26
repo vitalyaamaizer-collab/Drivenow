@@ -71,7 +71,7 @@ app.use("/api",(req,res,next)=>{
  if(req.get("sec-fetch-site")==="cross-site")return res.status(403).json({error:"Межсайтовый запрос заблокирован"});
  next();
 });
-app.use("/api",rateLimit({windowMs:15*60*1000,limit:300,standardHeaders:"draft-7"}));
+app.use("/api",rateLimit({windowMs:15*60*1000,limit:Number(process.env.API_RATE_LIMIT||300),standardHeaders:"draft-7"}));
 app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:Number(process.env.AUTH_RATE_LIMIT||20),standardHeaders:"draft-7"}));
 app.use(express.static(path.resolve(here,"../public")));
 
@@ -1217,6 +1217,36 @@ app.get("/api/admin/calendar",auth,operationsAccess,(req,res)=>{
  if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to))return res.status(400).json({error:"Укажите даты в формате YYYY-MM-DD"});
  const rows=db.prepare(`SELECT b.id bookingId,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.status,b.customer_name customerName,b.customer_phone customerPhone,b.total_price totalPrice,COALESCE((SELECT status FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1),'unpaid') paymentStatus FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.status<>'cancelled' AND b.start_date<=? AND b.end_date>=? ORDER BY b.start_date,c.name`).all(to,from);
  res.json({from,to,items:rows});
+});
+app.get("/api/admin/vehicles/:id/condition-history",auth,operationsAccess,(req,res)=>{
+ const carId=Number(req.params.id);
+ if(!Number.isSafeInteger(carId)||carId<1)return res.status(400).json({error:"Некорректный автомобиль"});
+ const car=db.prepare("SELECT id,name,year,class,active FROM cars WHERE id=?").get(carId);
+ if(!car)return res.status(404).json({error:"Автомобиль не найден"});
+ const events=db.prepare(`SELECT e.id,e.booking_id bookingId,e.event_type eventType,e.odometer_km odometerKm,e.fuel_level fuelLevel,e.condition_notes conditionNotes,e.damage_marks_json damageMarksJson,e.inventory_json inventoryJson,e.signed_by signedBy,e.created_at createdAt,b.customer_name customerName
+  FROM vehicle_events e JOIN bookings b ON b.id=e.booking_id WHERE e.car_id=? ORDER BY e.created_at DESC,e.id DESC`).all(carId).map(e=>({
+  ...e,type:"inspection",occurredAt:e.createdAt,
+  photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(e.id),
+  legacyPhoto:!!db.prepare("SELECT photo_name FROM vehicle_events WHERE id=? AND photo_name IS NOT NULL").get(e.id)
+ }));
+ const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.incident_type incidentType,i.description,i.incident_date incidentDate,i.amount,i.charge_customer chargeCustomer,i.status,i.repair_cost repairCost,i.repair_description repairDescription,i.photo_stored_name photoName,i.created_at createdAt,b.customer_name customerName
+  FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id WHERE i.car_id=? ORDER BY COALESCE(i.incident_date,i.created_at) DESC,i.id DESC`).all(carId).map(i=>({
+  id:i.id,bookingId:i.bookingId,type:"incident",incidentType:i.incidentType,description:i.description,amount:i.amount,
+  chargeCustomer:!!i.chargeCustomer,status:i.status,repairCost:i.repairCost,repairDescription:i.repairDescription,
+  photoAvailable:!!i.photoName,customerName:i.customerName,occurredAt:i.incidentDate||i.createdAt,createdAt:i.createdAt
+ }));
+ const maintenance=db.prepare(`SELECT id,maintenance_type maintenanceType,description,due_date dueDate,end_date endDate,odometer_km odometerKm,cost,status,completed_at completedAt,created_at createdAt
+  FROM vehicle_maintenance WHERE car_id=? ORDER BY COALESCE(completed_at,due_date) DESC,id DESC`).all(carId).map(m=>({
+  ...m,type:"maintenance",occurredAt:m.completedAt||m.dueDate
+ }));
+ const expenses=db.prepare(`SELECT id,category,expense_date expenseDate,amount,description,created_at createdAt
+  FROM vehicle_expenses WHERE car_id=? ORDER BY expense_date DESC,id DESC`).all(carId).map(e=>({
+  ...e,type:"expense",occurredAt:e.expenseDate
+ }));
+ const history=[...events,...incidents,...maintenance,...expenses].sort((a,b)=>String(b.occurredAt).localeCompare(String(a.occurredAt))||Number(b.id)-Number(a.id));
+ const currentOdometer=db.prepare("SELECT MAX(odometer_km) value FROM vehicle_events WHERE car_id=?").get(carId)?.value??null;
+ res.setHeader("Cache-Control","private, no-store");
+ res.json({car:{...car,active:!!car.active},currentOdometer,counts:{inspections:events.length,incidents:incidents.length,maintenance:maintenance.length,expenses:expenses.length},history});
 });
 app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{
  const rows=db.prepare(`SELECT b.id bookingId,b.start_date startDate,b.end_date endDate,b.status bookingStatus,b.customer_name customerName,c.name carName,c.id carId,
