@@ -256,8 +256,8 @@ body.customer-modal-open{overflow:hidden}
 }
 
 /* Cross-device responsive guardrails for every admin section. */
-html{width:100%;min-width:320px;max-width:100%;-webkit-text-size-adjust:100%}
-body{width:100%;min-width:320px;max-width:100%;overflow-x:clip}
+html{width:100%;min-width:0;max-width:100%;-webkit-text-size-adjust:100%}
+body{width:100%;min-width:0;max-width:100%;overflow-x:clip}
 .shell,.main,.content,.panel,.metric,.form-box,.table-wrap{min-width:0;max-width:100%}
 .content{width:100%}
 .heading,.panel-head,.toolbar,.actions,.top,.top-right,.row{min-width:0;flex-wrap:wrap}
