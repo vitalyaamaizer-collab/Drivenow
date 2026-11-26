@@ -53,8 +53,8 @@ img,video,canvas,svg{max-width:100%}
 .image-fallback-opacity{opacity:0}.image-fallback-hidden{visibility:hidden}
 \n/* Booking awaiting administrator review */\n.status.pending{background:#fff4df;color:#98620a}\n
 /* Cross-device layout baseline: small phones through wide desktop displays. */
-html{width:100%;min-width:320px;max-width:100%;scrollbar-gutter:stable}
-body{min-width:320px;max-width:100%;overflow-x:clip}
+html{width:100%;min-width:0;max-width:100%;scrollbar-gutter:stable}
+body{min-width:0;max-width:100%;overflow-x:clip}
 .app,.page,.car,.panel,.booking,.sheet{min-width:0}
 .page,.carbody,.booking,.panel,.profile{overflow-wrap:anywhere}
 button,a,input,select,textarea{max-width:100%;min-width:0}
