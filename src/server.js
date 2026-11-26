@@ -1223,9 +1223,10 @@ app.get("/api/admin/vehicles/:id/condition-history",auth,operationsAccess,(req,r
  if(!Number.isSafeInteger(carId)||carId<1)return res.status(400).json({error:"Некорректный автомобиль"});
  const car=db.prepare("SELECT id,name,year,class,active FROM cars WHERE id=?").get(carId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
- const events=db.prepare(`SELECT e.id,e.booking_id bookingId,e.event_type eventType,e.odometer_km odometerKm,e.fuel_level fuelLevel,e.condition_notes conditionNotes,e.damage_marks_json damageMarksJson,e.inventory_json inventoryJson,e.signed_by signedBy,e.created_at createdAt,b.customer_name customerName
+ const events=db.prepare(`SELECT e.id,e.booking_id bookingId,e.event_type eventType,e.odometer_km originalOdometerKm,COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.vehicle_event_id=e.id ORDER BY c.id DESC LIMIT 1),e.odometer_km) odometerKm,e.fuel_level fuelLevel,e.condition_notes conditionNotes,e.damage_marks_json damageMarksJson,e.inventory_json inventoryJson,e.signed_by signedBy,e.created_at createdAt,b.customer_name customerName
   FROM vehicle_events e JOIN bookings b ON b.id=e.booking_id WHERE e.car_id=? ORDER BY e.created_at DESC,e.id DESC`).all(carId).map(e=>({
   ...e,type:"inspection",occurredAt:e.createdAt,
+  corrections:db.prepare("SELECT c.id,c.odometer_km odometerKm,c.reason,c.created_at createdAt,u.name correctedBy FROM vehicle_event_odometer_corrections c JOIN users u ON u.id=c.corrected_by WHERE c.vehicle_event_id=? ORDER BY c.id DESC LIMIT 10").all(e.id),
   photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(e.id),
   legacyPhoto:!!db.prepare("SELECT photo_name FROM vehicle_events WHERE id=? AND photo_name IS NOT NULL").get(e.id)
  }));
@@ -1244,9 +1245,34 @@ app.get("/api/admin/vehicles/:id/condition-history",auth,operationsAccess,(req,r
   ...e,type:"expense",occurredAt:e.expenseDate
  }));
  const history=[...events,...incidents,...maintenance,...expenses].sort((a,b)=>String(b.occurredAt).localeCompare(String(a.occurredAt))||Number(b.id)-Number(a.id));
- const currentOdometer=db.prepare("SELECT MAX(odometer_km) value FROM vehicle_events WHERE car_id=?").get(carId)?.value??null;
+ const latestEvent=db.prepare("SELECT id,COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.vehicle_event_id=vehicle_events.id ORDER BY c.id DESC LIMIT 1),odometer_km) odometerKm FROM vehicle_events WHERE car_id=? ORDER BY id DESC LIMIT 1").get(carId);
+ const currentOdometer=latestEvent?.odometerKm??null,latestOdometerEventId=latestEvent?.id??null;
  res.setHeader("Cache-Control","private, no-store");
- res.json({car:{...car,active:!!car.active},currentOdometer,counts:{inspections:events.length,incidents:incidents.length,maintenance:maintenance.length,expenses:expenses.length},history});
+ res.json({car:{...car,active:!!car.active},currentOdometer,latestOdometerEventId,counts:{inspections:events.length,incidents:incidents.length,maintenance:maintenance.length,expenses:expenses.length},history});
+});
+app.post("/api/admin/vehicle-events/:eventId/odometer-corrections",auth,operationsAccess,(req,res)=>{
+ const eventId=Number(req.params.eventId),p=z.object({odometerKm:z.number().int().min(0).max(10000000),reason:z.string().trim().min(5).max(500)}).safeParse(req.body);
+ if(!Number.isSafeInteger(eventId)||eventId<1||!p.success)return res.status(400).json({error:"Укажите корректный пробег и причину исправления (от 5 до 500 символов)"});
+ const event=db.prepare("SELECT id,car_id carId,odometer_km odometerKm FROM vehicle_events WHERE id=?").get(eventId);
+ if(!event)return res.status(404).json({error:"Запись осмотра не найдена"});
+ try{
+  const result=db.transaction(()=>{
+   const latest=db.prepare("SELECT id FROM vehicle_events WHERE car_id=? ORDER BY id DESC LIMIT 1").get(event.carId);
+   if(!latest||latest.id!==event.id){const error=new Error("Исправлять можно только последнее показание пробега автомобиля");error.code="ODOMETER_NOT_LATEST";throw error;}
+   const current=db.prepare("SELECT COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.vehicle_event_id=e.id ORDER BY c.id DESC LIMIT 1),e.odometer_km) odometerKm FROM vehicle_events e WHERE e.id=?").get(eventId).odometerKm;
+   const previous=db.prepare("SELECT COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.vehicle_event_id=e.id ORDER BY c.id DESC LIMIT 1),e.odometer_km) odometerKm FROM vehicle_events e WHERE e.car_id=? AND e.id<? ORDER BY e.id DESC LIMIT 1").get(event.carId,eventId);
+   if(previous&&p.data.odometerKm<previous.odometerKm){const error=new Error("Исправленный пробег не может быть меньше предыдущего показания автомобиля");error.code="ODOMETER_BELOW_PREVIOUS";error.currentOdometerKm=previous.odometerKm;throw error;}
+   if(p.data.odometerKm===current){const error=new Error("Новое значение совпадает с текущим");error.code="ODOMETER_UNCHANGED";throw error;}
+   db.prepare("INSERT INTO vehicle_event_odometer_corrections(vehicle_event_id,odometer_km,reason,corrected_by) VALUES(?,?,?,?)").run(eventId,p.data.odometerKm,p.data.reason,req.user.id);
+   return {previousOdometerKm:current,odometerKm:p.data.odometerKm};
+  })();
+  writeAudit(req,"vehicle.odometer.corrected","vehicle_event",eventId,{previousOdometerKm:result.previousOdometerKm,odometerKm:result.odometerKm,reason:p.data.reason});
+  res.json({ok:true,eventId,...result});
+ }catch(error){
+  if(error.code==="ODOMETER_NOT_LATEST"||error.code==="ODOMETER_BELOW_PREVIOUS"||error.code==="ODOMETER_UNCHANGED")return res.status(409).json({error:error.message,currentOdometerKm:error.currentOdometerKm});
+  console.error("Odometer correction failed:",error.message);
+  res.status(500).json({error:"Не удалось исправить пробег"});
+ }
 });
 app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{
  const rows=db.prepare(`SELECT b.id bookingId,b.start_date startDate,b.end_date endDate,b.status bookingStatus,b.customer_name customerName,c.name carName,c.id carId,
@@ -1766,7 +1792,7 @@ app.get("/api/admin/cars/:id/profile",auth,fleetReadAccess,(req,res)=>{
  const bookings=db.prepare("SELECT b.id,b.start_date startDate,b.end_date endDate,b.status,b.review_status reviewStatus,b.customer_name customerName,b.total_price totalPrice,b.created_at createdAt FROM bookings b WHERE b.car_id=? ORDER BY b.created_at DESC LIMIT 100").all(id);
  const services=db.prepare("SELECT id,maintenance_type type,description,due_date dueDate,COALESCE(end_date,due_date) endDate,odometer_km odometerKm,cost,status,completed_at completedAt,created_at createdAt FROM vehicle_maintenance WHERE car_id=? ORDER BY COALESCE(completed_at,due_date) DESC,id DESC LIMIT 100").all(id);
  const expenses=db.prepare("SELECT id,category,expense_date expenseDate,amount,description,created_at createdAt FROM vehicle_expenses WHERE car_id=? ORDER BY expense_date DESC,id DESC LIMIT 100").all(id);
- const inspections=db.prepare("SELECT e.id,e.booking_id bookingId,e.event_type type,e.odometer_km odometerKm,e.fuel_level fuelLevel,e.condition_notes notes,e.signed_by signedBy,e.created_at createdAt,(SELECT COUNT(*) FROM vehicle_event_photos p WHERE p.vehicle_event_id=e.id) photoCount FROM vehicle_events e WHERE e.car_id=? ORDER BY e.created_at DESC LIMIT 100").all(id);
+ const inspections=db.prepare("SELECT e.id,e.booking_id bookingId,e.event_type type,COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) odometerKm,e.odometer_km originalOdometerKm,e.fuel_level fuelLevel,e.condition_notes notes,e.signed_by signedBy,e.created_at createdAt,(SELECT COUNT(*) FROM vehicle_event_photos p WHERE p.vehicle_event_id=e.id) photoCount FROM vehicle_events e WHERE e.car_id=? ORDER BY e.created_at DESC LIMIT 100").all(id);
  const incidents=db.prepare("SELECT i.id,i.booking_id bookingId,i.incident_type type,i.description,i.amount,i.incident_date incidentDate,i.fine_reference fineReference,i.repair_cost repairCost,i.repair_description repairDescription,i.charge_customer chargeCustomer,i.status,i.created_at createdAt FROM vehicle_incidents i WHERE i.car_id=? ORDER BY COALESCE(i.incident_date,i.created_at) DESC LIMIT 100").all(id).map(x=>({...x,chargeCustomer:!!x.chargeCustomer}));
  const documents=db.prepare("SELECT id,document_type documentType,document_number documentNumber,issuer,issued_on issuedOn,expires_on expiresOn,notes,status,created_at createdAt FROM vehicle_documents WHERE car_id=? ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END,expires_on").all(id).map(vehicleDocumentOut);
  const timeline=[
@@ -1866,9 +1892,9 @@ app.get("/api/admin/maintenance/alerts",auth,fleetAccess,(req,res)=>{
  untilDate.setUTCDate(untilDate.getUTCDate()+withinDays);
  const until=untilDate.toISOString().slice(0,10);
  const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.end_date endDate,m.odometer_km odometerKm,m.blocks_booking blocksBooking,
-  COALESCE((SELECT MAX(e.odometer_km) FROM vehicle_events e WHERE e.car_id=m.car_id),0) currentOdometerKm
+  COALESCE((SELECT COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) FROM vehicle_events e WHERE e.car_id=m.car_id ORDER BY e.id DESC LIMIT 1),0) currentOdometerKm
   FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id
-  WHERE m.status='planned' AND (m.due_date<=? OR (m.odometer_km IS NOT NULL AND m.odometer_km<=COALESCE((SELECT MAX(e.odometer_km) FROM vehicle_events e WHERE e.car_id=m.car_id),0)+?))
+  WHERE m.status='planned' AND (m.due_date<=? OR (m.odometer_km IS NOT NULL AND m.odometer_km<=COALESCE((SELECT COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) FROM vehicle_events e WHERE e.car_id=m.car_id ORDER BY e.id DESC LIMIT 1),0)+?))
   ORDER BY m.due_date ASC,m.id ASC`).all(until,withinKm);
  const alerts=rows.map(row=>{
   const daysUntil=diff(today,row.dueDate),remainingKm=row.odometerKm==null?null:row.odometerKm-row.currentOdometerKm;
