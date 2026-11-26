@@ -553,6 +553,8 @@ app.post("/api/bookings",auth,(req,res)=>{
  try{
   const result=tx();
   writeAudit(req,"booking.create","booking",result.booking.id,{carId,startDate,endDate,days,totalPrice:result.booking.total_price,discountAmount:result.booking.discount_amount,longRentalDiscount:result.booking.long_rental_discount,loyaltyPointsUsed:result.booking.loyalty_points_used,loyaltyDiscount:result.booking.loyalty_discount,extrasTotal:result.booking.extras_total});
+  const attachedDocuments=db.prepare("SELECT id,document_type documentType,mime_type mimeType FROM documents WHERE booking_id=? AND user_id=?").all(result.booking.id,req.user.id);
+  for(const doc of attachedDocuments)writeAudit(req,"document.booking.attach","document",doc.id,{bookingId:result.booking.id,documentType:doc.documentType,mimeType:doc.mimeType,source:"profile"});
   notifyAdmin(`Новая бронь TopAvto №${result.booking.id}: ${result.booking.car_name}, ${result.booking.start_date} — ${result.booking.end_date}, ${result.booking.total_price} ₽.`);
   if(result.attachedCount)notify(req.user.id,"Документы приложены","Сохранённые документы из профиля автоматически добавлены к бронированию №"+result.booking.id+" и отправлены на проверку.");
   res.status(201).json({booking:bookingOut(result.booking),documentsAttached:result.attachedCount});
