@@ -502,6 +502,15 @@ if (!englishFleetNamesMigration) {
  CREATE INDEX IF NOT EXISTS idx_vehicle_incidents_status ON vehicle_incidents(status,created_at DESC);
  `);
 
+ const incidentColumns=db.pragma("table_info(vehicle_incidents)");
+ if(!incidentColumns.some(column=>column.name==="incident_date"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN incident_date TEXT");
+ if(!incidentColumns.some(column=>column.name==="fine_reference"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN fine_reference TEXT NOT NULL DEFAULT ''");
+ if(!incidentColumns.some(column=>column.name==="repair_cost"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_cost INTEGER NOT NULL DEFAULT 0 CHECK(repair_cost>=0)");
+ if(!incidentColumns.some(column=>column.name==="repair_description"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_description TEXT NOT NULL DEFAULT ''");
+ if(!incidentColumns.some(column=>column.name==="repair_expense_id"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_expense_id INTEGER REFERENCES vehicle_expenses(id)");
+ db.exec("CREATE INDEX IF NOT EXISTS idx_vehicle_incidents_date ON vehicle_incidents(incident_date,incident_type)");
+
+
  
  // Token version invalidates all previously issued sessions after a password change.
  const tokenVersionColumns = db.pragma("table_info(users)");
