@@ -66,7 +66,7 @@ jobs:
           endpoint_args=()
           if [ -n "${S3_ENDPOINT:-}" ]; then endpoint_args+=(--endpoint-url "$S3_ENDPOINT"); fi
           aws s3 cp topavto-backup.tavbak "s3://$S3_BUCKET/topavto/$stamp.tavbak" \
-            --only-show-errors --sse AES256 "${endpoint_args[@]}"
+            --only-show-errors "${endpoint_args[@]}"
           echo "Encrypted TopAvto backup uploaded: topavto/$stamp.tavbak"
 
       - name: Remove temporary encrypted archive
