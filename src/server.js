@@ -1613,7 +1613,7 @@ app.get("/api/admin/maintenance/alerts",auth,fleetAccess,(req,res)=>{
   FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id
   WHERE m.status='planned' AND m.due_date<=? ORDER BY m.due_date ASC,m.id ASC`).all(until);
  const alerts=rows.map(row=>({...row,blocksBooking:!!row.blocksBooking,daysUntil:diff(today,row.dueDate),alertType:row.dueDate<today?"overdue":"due_soon"}));
- const recipients=db.prepare("SELECT id FROM users WHERE role='customer' AND staff_role IN ('manager','mechanic') AND is_active=1").all();
+ const recipients=db.prepare("SELECT id FROM users WHERE role='customer' AND staff_role IN ('owner','manager') AND is_active=1").all();
  const insertAlert=db.prepare("INSERT OR IGNORE INTO maintenance_alerts(maintenance_id,user_id,alert_type) VALUES(?,?,?)");
  const insertNotification=db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)");
  for(const alert of alerts){
