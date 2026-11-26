@@ -591,6 +591,18 @@ if (!englishFleetNamesMigration) {
  `);
 
  
+ // Latest vehicle preparation checklist; one current readiness snapshot per vehicle.
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS vehicle_preparation_checks (
+  car_id INTEGER PRIMARY KEY REFERENCES cars(id),
+  checklist_json TEXT NOT NULL DEFAULT '{}',
+  notes TEXT NOT NULL DEFAULT '',
+  updated_by INTEGER REFERENCES users(id),
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_vehicle_preparation_updated ON vehicle_preparation_checks(updated_at DESC);
+ `);
+
  // Vehicle archive metadata and document expiry tracking.
  const carColumns = db.pragma("table_info(cars)");
  if (!carColumns.some(column => column.name === "archived_at")) db.exec("ALTER TABLE cars ADD COLUMN archived_at TEXT");
