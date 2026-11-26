@@ -81,3 +81,66 @@ img,video,canvas,svg{height:auto}
  .user-pill{padding:8px 9px;font-size:11px}
  .nav button{min-width:0;flex:1;font-size:9px}
 }
+
+
+/* Account security password form: stack labels and controls reliably on every screen. */
+#changePasswordForm.form-grid{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:14px;
+  width:100%;
+  min-width:0;
+  margin:16px 0 0;
+}
+#changePasswordForm.form-grid>label{
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  gap:7px;
+  width:100%;
+  min-width:0;
+  margin:0;
+  color:var(--ink);
+  font-size:14px;
+  line-height:1.35;
+  font-weight:600;
+}
+#changePasswordForm.form-grid input{
+  display:block;
+  width:100%;
+  min-width:0;
+  max-width:100%;
+  height:48px;
+  margin:0;
+  padding:0 13px;
+  border:1px solid var(--line);
+  border-radius:11px;
+  background:#fff;
+  color:var(--ink);
+  font:inherit;
+  font-size:16px;
+  box-sizing:border-box;
+}
+#changePasswordForm.form-grid>div{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:8px;
+  min-width:0;
+  width:100%;
+}
+#changePasswordForm.form-grid .btn{
+  width:auto;
+  max-width:100%;
+  min-height:48px;
+  padding:12px 20px;
+  white-space:normal;
+}
+#changePasswordForm.form-grid .hint{
+  margin:0;
+  overflow-wrap:anywhere;
+}
+@media(max-width:600px){
+  #changePasswordForm.form-grid{gap:13px}
+  #changePasswordForm.form-grid .btn{width:100%}
+}
