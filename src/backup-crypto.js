@@ -4,7 +4,7 @@ import { open, appendFile, rm, writeFile } from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
 
-const MAGIC = Buffer.from("TOPAVTO-BACKUP-ENC-V1\\n", "ascii");
+const MAGIC = Buffer.from("TOPAVTO-BACKUP-ENC-V1\n", "ascii");
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 
