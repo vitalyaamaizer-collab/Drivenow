@@ -399,6 +399,9 @@ if (!englishFleetNamesMigration) {
  if (!maintenanceColumns.some(column => column.name === "blocks_booking")) {
   db.exec("ALTER TABLE vehicle_maintenance ADD COLUMN blocks_booking INTEGER NOT NULL DEFAULT 0 CHECK(blocks_booking IN (0,1))");
  }
+ if (!maintenanceColumns.some(column => column.name === "block_until_completed")) {
+  db.exec("ALTER TABLE vehicle_maintenance ADD COLUMN block_until_completed INTEGER NOT NULL DEFAULT 0 CHECK(block_until_completed IN (0,1))");
+ }
 
  
  // Optional rental services and immutable price snapshots per booking.

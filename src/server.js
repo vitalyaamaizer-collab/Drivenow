@@ -468,8 +468,8 @@ app.get("/api/cars/:id/availability",(req,res)=>{
  const booked=db.prepare("SELECT start_date startDate,end_date endDate FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? ORDER BY start_date")
   .all(carId,to,from).map(x=>({...x,source:"booking"}));
  const unreturned=db.prepare("SELECT id,end_date FROM bookings b WHERE car_id=? AND status='confirmed' AND (review_status='approved' OR review_status IS NULL OR (review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND end_date<? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY end_date,id").all(carId,to).map(x=>({startDate:x.end_date>from?x.end_date:from,endDate:to,source:"overdue_return",bookingId:x.id}));
- const maintenance=db.prepare("SELECT due_date startDate,COALESCE(end_date,due_date) endDate FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? ORDER BY due_date")
-  .all(carId,to,from).map(x=>({...x,source:"maintenance"}));
+ const maintenance=db.prepare("SELECT due_date startDate,CASE WHEN block_until_completed=1 THEN ? ELSE COALESCE(end_date,due_date) END endDate FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) ORDER BY due_date")
+  .all(to,carId,to,from).map(x=>({...x,source:"maintenance"}));
  const busy=[...booked,...unreturned,...maintenance].sort((a,b)=>a.startDate.localeCompare(b.startDate));
  res.setHeader("Cache-Control","no-store");
  res.json({carId,from,to,busy});
@@ -512,7 +512,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   if(overlap)throw new Error("CAR_DATE_CONFLICT");
   const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.car_id=? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(carId,startDate);
   if(outstandingReturn)throw new Error("CAR_NOT_RETURNED:"+outstandingReturn.id);
-  const maintenanceConflict=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? LIMIT 1").get(carId,endDate,startDate);
+  const maintenanceConflict=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) LIMIT 1").get(carId,endDate,startDate);
   if(maintenanceConflict)throw new Error("CAR_MAINTENANCE_CONFLICT");
   const promo=promoCode?getActivePromo(promoCode):null;
   if(promoCode&&!promo)throw new Error("PROMO_INVALID");
@@ -593,7 +593,7 @@ app.post("/api/bookings/:id/extensions",auth,(req,res)=>{
  if(booking.end_date<today)return res.status(409).json({error:"Срок аренды уже завершён. Свяжитесь с менеджером"});
  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status IN ('confirmed','completed') AND (review_status='approved' OR review_status IS NULL) AND start_date<? AND end_date>? LIMIT 1").get(booking.car_id,id,p.data.endDate,booking.end_date);
  if(overlap)return res.status(409).json({error:"Автомобиль уже забронирован после текущей даты возврата"});
- const maintenance=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? LIMIT 1").get(booking.car_id,p.data.endDate,booking.end_date);
+ const maintenance=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) LIMIT 1").get(booking.car_id,p.data.endDate,booking.end_date);
  if(maintenance)return res.status(409).json({error:"В этот период запланировано обслуживание автомобиля"});
  const pending=db.prepare("SELECT id FROM booking_extension_requests WHERE booking_id=? AND status='requested'").get(id);
  if(pending)return res.status(409).json({error:"Запрос на продление уже ожидает решения"});
@@ -632,7 +632,7 @@ app.patch("/api/admin/extension-requests/:id",auth,admin,(req,res)=>{
  if(p.data.status==="approved"){
   const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status IN ('confirmed','completed') AND (review_status='approved' OR review_status IS NULL) AND start_date<? AND end_date>? LIMIT 1").get(booking.car_id,booking.id,request.requested_end_date,booking.end_date);
   if(overlap)return res.status(409).json({error:"Нельзя продлить: после текущей даты возврата уже есть бронь"});
-  const maintenance=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? LIMIT 1").get(booking.car_id,request.requested_end_date,booking.end_date);
+  const maintenance=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) LIMIT 1").get(booking.car_id,request.requested_end_date,booking.end_date);
   if(maintenance)return res.status(409).json({error:"Нельзя продлить: на этот период запланировано обслуживание"});
   const updated={...booking,end_date:request.requested_end_date};
   const quote=extensionQuote(updated);
@@ -793,7 +793,7 @@ app.get("/api/admin/bookings/:id/alternatives",auth,admin,(req,res)=>{
    AND b.start_date<? AND b.end_date>?)
   AND NOT EXISTS(SELECT 1 FROM bookings outstanding WHERE outstanding.car_id=c.id AND outstanding.id<>? AND outstanding.status='confirmed' AND (outstanding.review_status='approved' OR (outstanding.review_status='pending' AND outstanding.created_at>datetime('now','-4 hours'))) AND outstanding.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=outstanding.id AND e.event_type='return'))
   AND NOT EXISTS(SELECT 1 FROM vehicle_maintenance m WHERE m.car_id=c.id AND m.status='planned' AND m.blocks_booking=1
-   AND m.due_date<=? AND COALESCE(m.end_date,m.due_date)>=?)
+   AND m.due_date<=? AND (m.block_until_completed=1 OR COALESCE(m.end_date,m.due_date)>=?))
   ORDER BY ABS(c.price_per_day-(SELECT price_per_day FROM cars WHERE id=?)),c.name LIMIT 5`).all(
    booking.car_id,id,booking.end_date,booking.start_date,id,booking.start_date,booking.end_date,booking.start_date,booking.car_id);
  res.json({bookingId:id,startDate:booking.start_date,endDate:booking.end_date,alternatives});
@@ -1495,19 +1495,20 @@ app.patch("/api/admin/incidents/:id/repair-status",auth,operationsAccess,(req,re
   let maintenanceId=incident.maintenanceId,repairExpenseId=incident.repairExpenseId;
   if(shouldBlock){
    const maintenanceDescription=("Ремонт по инциденту #"+id+": "+(description||incident.description)).slice(0,500);
+   const blockUntilCompleted=p.data.status==="in_progress"?1:0;
    if(maintenanceId){
-    db.prepare("UPDATE vehicle_maintenance SET maintenance_type='Ремонт по инциденту',description=?,due_date=?,end_date=?,blocks_booking=1,status='planned',completed_at=NULL WHERE id=?")
-     .run(maintenanceDescription,p.data.blockStartDate,p.data.blockEndDate,maintenanceId);
+    db.prepare("UPDATE vehicle_maintenance SET maintenance_type='Ремонт по инциденту',description=?,due_date=?,end_date=?,blocks_booking=1,block_until_completed=?,status='planned',completed_at=NULL WHERE id=?")
+     .run(maintenanceDescription,p.data.blockStartDate,p.data.blockEndDate,blockUntilCompleted,maintenanceId);
    }else{
-    const inserted=db.prepare("INSERT INTO vehicle_maintenance(car_id,maintenance_type,description,due_date,end_date,blocks_booking,status) VALUES(?,'Ремонт по инциденту',?,?,?,1,'planned')")
-     .run(incident.carId,maintenanceDescription,p.data.blockStartDate,p.data.blockEndDate);
+    const inserted=db.prepare("INSERT INTO vehicle_maintenance(car_id,maintenance_type,description,due_date,end_date,blocks_booking,block_until_completed,status) VALUES(?,'Ремонт по инциденту',?,?,?,1,?,'planned')")
+     .run(incident.carId,maintenanceDescription,p.data.blockStartDate,p.data.blockEndDate,blockUntilCompleted);
     maintenanceId=Number(inserted.lastInsertRowid);
     db.prepare("UPDATE vehicle_incidents SET repair_maintenance_id=? WHERE id=?").run(maintenanceId,id);
    }
   }else if(maintenanceId&&completed){
-   db.prepare("UPDATE vehicle_maintenance SET status='completed',completed_at=CURRENT_TIMESTAMP WHERE id=?").run(maintenanceId);
+   db.prepare("UPDATE vehicle_maintenance SET status='completed',block_until_completed=0,completed_at=CURRENT_TIMESTAMP WHERE id=?").run(maintenanceId);
   }else if(maintenanceId&&p.data.status==="not_required"){
-   db.prepare("UPDATE vehicle_maintenance SET status='cancelled',completed_at=NULL WHERE id=?").run(maintenanceId);
+   db.prepare("UPDATE vehicle_maintenance SET status='cancelled',block_until_completed=0,completed_at=NULL WHERE id=?").run(maintenanceId);
   }else if(maintenanceId&&["planned","in_progress","not_assessed"].includes(p.data.status)){
    db.prepare("UPDATE vehicle_maintenance SET status='cancelled',completed_at=NULL WHERE id=?").run(maintenanceId);
   }
@@ -1847,7 +1848,7 @@ app.get("/api/admin/cars/:id/profile",auth,fleetReadAccess,(req,res)=>{
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const today=new Date().toISOString().slice(0,10);
  const booking=db.prepare("SELECT status,review_status reviewStatus,start_date startDate,end_date endDate,created_at createdAt FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<=? AND end_date>=? ORDER BY CASE review_status WHEN 'approved' THEN 0 ELSE 1 END LIMIT 1").get(id,today,today);
- const maintenance=db.prepare("SELECT id,due_date dueDate,COALESCE(end_date,due_date) endDate FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<=? AND COALESCE(end_date,due_date)>=? LIMIT 1").get(id,today,today);
+ const maintenance=db.prepare("SELECT id,due_date dueDate,COALESCE(end_date,due_date) endDate FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<=? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>=?) LIMIT 1").get(id,today,today);
  let fleetStatus="free";
  if(!car.active)fleetStatus="archived";
  else if(maintenance)fleetStatus="maintenance";
