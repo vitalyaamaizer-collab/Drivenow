@@ -33,13 +33,16 @@ async function loadAnalytics(){
    const stamp=String(b.createdAt||b.startDate||'').slice(0,10);
    return stamp&&stamp>=range.from&&stamp<=range.to;
   });
-  const count=status=>inRange.filter(b=>b.status===status).length;
-  const confirmed=count('confirmed'),completed=count('completed'),pending=count('pending_review'),cancelled=count('cancelled'),rejected=count('rejected');
+  const completed=inRange.filter(b=>b.status==='completed').length;
+  const pending=inRange.filter(b=>b.status==='confirmed'&&b.reviewStatus==='pending').length;
+  const rejected=inRange.filter(b=>b.reviewStatus==='rejected').length;
+  const confirmed=inRange.filter(b=>b.status==='confirmed'&&b.reviewStatus!=='pending'&&b.reviewStatus!=='rejected').length;
+  const cancelled=inRange.filter(b=>b.status==='cancelled'&&b.reviewStatus!=='rejected').length;
   const conversion=inRange.length?Math.round((confirmed+completed)/inRange.length*100):0;
   const rows=profitability.items||[];
   const totalFleetProfit=rows.reduce((sum,item)=>sum+Number(item.netProfit||0),0);
   $('analyticsMetrics').innerHTML=[
-   ['Заявки за период',inRange.length,'По дате создания заявки или начала аренды'],
+   ['Аренды с началом в периоде',inRange.length,'Группировка по дате начала аренды'],
    ['Оплаченные поступления',money(summary.netRevenue),'После фактических возвратов и оплаченных начислений'],
    ['Операционный результат',money(summary.operatingResult),'После учтённых расходов и ТО'],
    ['Средний результат на авто',money(rows.length?totalFleetProfit/rows.length:0),'Среднее по автомобилям в отчёте'],
