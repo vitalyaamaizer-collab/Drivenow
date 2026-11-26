@@ -144,3 +144,37 @@ img,video,canvas,svg{height:auto}
   #changePasswordForm.form-grid{gap:13px}
   #changePasswordForm.form-grid .btn{width:100%}
 }
+
+/* Customer account: booking overview and clear rental lifecycle */
+.booking-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:18px 0 14px}
+.booking-stat{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 10px;min-width:0}
+.booking-stat b{display:block;font-size:23px;line-height:1.2;color:var(--blue)}
+.booking-stat span{display:block;color:var(--muted);font-size:10px;margin-top:4px;overflow-wrap:anywhere}
+.booking-filters{display:flex;gap:7px;overflow-x:auto;padding:2px 0 14px;scrollbar-width:none}
+.booking-filters button{flex:0 0 auto;border:1px solid var(--line);background:#fff;color:var(--muted);border-radius:30px;padding:8px 11px;font-size:11px;font-weight:750}
+.booking-filters button.active{background:var(--blue);border-color:var(--blue);color:#fff}
+.booking-filters em{font-style:normal;opacity:.75;margin-left:4px}
+.customer-booking{padding:16px;margin-bottom:14px}
+.bookinghead>div{display:flex;flex-direction:column;gap:5px;min-width:0}
+.booking-number{font-size:10px;color:var(--muted);font-weight:700}
+.bookinghead strong{overflow-wrap:anywhere}
+.booking-progress{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:16px 0 14px}
+.booking-progress>span{display:flex;flex-direction:column;gap:6px;min-width:0;color:var(--muted)}
+.booking-progress i{height:4px;border-radius:8px;background:#e8e8e8;display:block}
+.booking-progress .done i{background:var(--blue)}
+.booking-progress small{font-size:9px;line-height:1.25;overflow-wrap:anywhere}
+.booking-progress-note{margin:12px 0;color:var(--muted);font-size:12px}
+.booking-callout{padding:10px 12px;background:#fff4df;border-radius:10px;color:#805a19;font-size:11px;line-height:1.45;margin-bottom:12px}
+.booking-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:13px;background:#f8f8f8;border-radius:12px}
+.booking-facts>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.booking-facts small{font-size:10px;color:var(--muted)}
+.booking-facts b{font-size:13px;overflow-wrap:anywhere}
+.booking-extra,.booking-contact{font-size:11px;line-height:1.5;color:var(--muted);margin:10px 0}
+.booking-docs{margin-top:13px;padding:12px;background:#f8f8f8;border-radius:12px}
+.booking-docs>strong{font-size:12px}
+.booking-docs .hint{margin:6px 0}
+.status.active{background:#e3f7ed;color:#087848}
+.status.pending{background:#fff4df;color:#98620a}
+.status.cancelled{background:#fff0f0;color:#a53c3c}
+.status.completed{background:#edf1f7;color:#52637a}
+@media(max-width:390px){.booking-summary{gap:6px}.booking-stat{padding:10px 7px}.booking-stat b{font-size:20px}.booking-stat span{font-size:9px}}
