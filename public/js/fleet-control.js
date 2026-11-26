@@ -30,9 +30,32 @@ $("savePreparation").addEventListener("click",async()=>{
  try{const result=await api("/admin/cars/"+carId+"/preparation",{method:"PUT",body:JSON.stringify({checklist,notes:$("prepNotes").value.trim()})});message.className="message "+(result.ready?"success":"");message.textContent=result.ready?"Автомобиль отмечен как готовый к выдаче.":"Чек-лист сохранён. Остались незаполненные пункты.";await load()}
  catch(error){message.className="message error";message.textContent=error.message}
 });
-\nasync function load(){
+\nasync function loadExtensions(){
+ const box=$("extensionRequests");
+ if(!box)return;
+ box.innerHTML='<div class="empty">Загружаем запросы…</div>';
+ try{
+  const d=await api("/admin/extension-requests"),status=$("extensionStatus")?.value||"";
+  const requests=(d.requests||[]).filter(x=>!status||x.status===status);
+  box.innerHTML=requests.length?requests.map(x=>'<article class="record"><div class="record-main"><div class="record-title"><h3>№'+x.bookingId+' · '+esc(x.carName)+'</h3><span class="status '+(x.status==="requested"?"planned":x.status==="approved"?"completed":"cancelled")+'">'+({requested:"Ожидает решения",approved:"Одобрено",rejected:"Отклонено"}[x.status])+'</span></div><p>'+esc(x.customerName)+' · '+esc(x.customerPhone||"")+'</p><div class="meta"><span>Было: '+date(x.baseEndDate)+'</span><span>Запрошено: '+date(x.requestedEndDate)+'</span><span>Доплата: '+money(x.additionalAmount)+'</span></div>'+(x.reviewNote?'<p>Комментарий: '+esc(x.reviewNote)+'</p>':'')+'</div><div class="record-actions">'+(x.status==="requested"?'<button class="button primary small" data-extension-approve="'+x.id+'">Одобрить</button><button class="button danger small" data-extension-reject="'+x.id+'">Отклонить</button>':'')+'</div></article>').join(""):'<div class="empty">Запросов с таким статусом нет</div>';
+ }catch(error){box.innerHTML='<div class="empty error">'+esc(error.message)+'</div>'}
+}
+async function decideExtension(id,status){
+ const note=status==="rejected"?(prompt("Укажите причину отказа (необязательно):")||""):"";
+ if(!confirm(status==="approved"?"Одобрить продление? Новая дата возврата появится в календаре.":"Отклонить запрос на продление?"))return;
+ try{const d=await api("/admin/extension-requests/"+id,{method:"PATCH",body:JSON.stringify({status,note})});alert(status==="approved"?"Продление одобрено. Доплата: "+money(d.additionalAmount):"Запрос отклонён.");await loadExtensions()}
+ catch(error){alert(error.message)}
+}
+$("extensionRequests")?.addEventListener("click",event=>{
+ const approve=event.target.closest("[data-extension-approve]"),reject=event.target.closest("[data-extension-reject]"),button=approve||reject;
+ if(button)decideExtension(Number(button.dataset.extensionApprove||button.dataset.extensionReject),approve?"approved":"rejected");
+});
+$("refreshExtensions")?.addEventListener("click",loadExtensions);
+$("extensionStatus")?.addEventListener("change",loadExtensions);
+
+async function load(){
  $("maintenanceList").innerHTML='<div class="empty">Загружаем данные…</div>';
- try{const [carData,maintenanceData,prepData]=await Promise.all([api("/admin/cars"),api("/admin/maintenance"),api("/admin/preparation")]);cars=carData.cars||[];records=maintenanceData.maintenance||[];preparations=prepData.items||[];$("carId").innerHTML='<option value="">Выберите автомобиль</option>'+cars.filter(x=>x.active).map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");$("prepCarId").innerHTML='<option value="">Выберите автомобиль</option>'+preparations.map(x=>'<option value="'+x.carId+'">'+esc(x.carName)+'</option>').join("");if(!$("prepCarId").value&&preparations.length)$("prepCarId").value=String(preparations[0].carId);render();renderPreparation()}
+ try{const [carData,maintenanceData,prepData]=await Promise.all([api("/admin/cars"),api("/admin/maintenance"),api("/admin/preparation")]);cars=carData.cars||[];records=maintenanceData.maintenance||[];preparations=prepData.items||[];$("carId").innerHTML='<option value="">Выберите автомобиль</option>'+cars.filter(x=>x.active).map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join("");$("prepCarId").innerHTML='<option value="">Выберите автомобиль</option>'+preparations.map(x=>'<option value="'+x.carId+'">'+esc(x.carName)+'</option>').join("");if(!$("prepCarId").value&&preparations.length)$("prepCarId").value=String(preparations[0].carId);render();renderPreparation();loadExtensions()}
  catch(error){$("maintenanceList").innerHTML='<div class="empty error">'+esc(error.message)+'</div>';if(error.message.toLowerCase().includes("авторизац")||error.message.toLowerCase().includes("войд"))$("formMessage").textContent="Сначала войдите в панель TopAvto."}
 }
 $("maintenanceForm").addEventListener("submit",async event=>{
