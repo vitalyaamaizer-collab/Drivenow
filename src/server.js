@@ -1238,10 +1238,10 @@ app.get("/api/admin/vehicles/:id/condition-history",auth,operationsAccess,(req,r
   photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(e.id),
   legacyPhoto:!!db.prepare("SELECT photo_name FROM vehicle_events WHERE id=? AND photo_name IS NOT NULL").get(e.id)
  }));
- const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.incident_type incidentType,i.description,i.incident_date incidentDate,i.amount,i.charge_customer chargeCustomer,i.status,i.repair_cost repairCost,i.repair_description repairDescription,i.photo_stored_name photoName,i.created_at createdAt,b.customer_name customerName
+ const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.incident_type incidentType,i.description,i.incident_date incidentDate,i.amount,i.charge_customer chargeCustomer,i.status,i.repair_cost repairCost,i.repair_description repairDescription,i.repair_status repairStatus,i.repair_completed_at repairCompletedAt,i.photo_stored_name photoName,i.created_at createdAt,b.customer_name customerName
   FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id WHERE i.car_id=? ORDER BY COALESCE(i.incident_date,i.created_at) DESC,i.id DESC`).all(carId).map(i=>({
   id:i.id,bookingId:i.bookingId,type:"incident",incidentType:i.incidentType,description:i.description,amount:i.amount,
-  chargeCustomer:!!i.chargeCustomer,status:i.status,repairCost:i.repairCost,repairDescription:i.repairDescription,
+  chargeCustomer:!!i.chargeCustomer,status:i.status,repairCost:i.repairCost,repairDescription:i.repairDescription,repairStatus:i.repairStatus,repairCompletedAt:i.repairCompletedAt,
   photoAvailable:!!i.photoName,customerName:i.customerName,occurredAt:i.incidentDate||i.createdAt,createdAt:i.createdAt
  }));
  const maintenance=db.prepare(`SELECT id,maintenance_type maintenanceType,description,due_date dueDate,end_date endDate,odometer_km odometerKm,cost,status,completed_at completedAt,created_at createdAt
@@ -1411,7 +1411,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  }catch(error){cleanup();if(error.code==="ODOMETER_REGRESSION")return res.status(409).json({error:error.message,currentOdometerKm:error.currentOdometerKm});console.error("Vehicle inspection save failed:",error.message);return res.status(500).json({error:"Не удалось сохранить осмотр"});}
 }));
 app.get("/api/admin/incidents",auth,operationsAccess,(req,res)=>{
- const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.car_id carId,c.name carName,b.customer_name customerName,b.start_date startDate,b.end_date endDate,i.incident_type incidentType,i.description,i.amount,i.incident_date incidentDate,i.fine_reference fineReference,i.repair_cost repairCost,i.repair_description repairDescription,i.charge_customer chargeCustomer,i.status,i.penalty_id penaltyId,i.photo_stored_name photoStoredName,u.name reportedBy,i.created_at createdAt FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id JOIN cars c ON c.id=i.car_id LEFT JOIN users u ON u.id=i.reported_by ORDER BY i.id DESC LIMIT 300`).all().map(x=>({...x,chargeCustomer:!!x.chargeCustomer,photoAvailable:!!x.photoStoredName,photoStoredName:undefined}));
+ const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.car_id carId,c.name carName,b.customer_name customerName,b.start_date startDate,b.end_date endDate,i.incident_type incidentType,i.description,i.amount,i.incident_date incidentDate,i.fine_reference fineReference,i.repair_cost repairCost,i.repair_description repairDescription,i.repair_status repairStatus,i.repair_completed_at repairCompletedAt,i.charge_customer chargeCustomer,i.status,i.penalty_id penaltyId,i.photo_stored_name photoStoredName,u.name reportedBy,i.created_at createdAt FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id JOIN cars c ON c.id=i.car_id LEFT JOIN users u ON u.id=i.reported_by ORDER BY i.id DESC LIMIT 300`).all().map(x=>({...x,chargeCustomer:!!x.chargeCustomer,photoAvailable:!!x.photoStoredName,photoStoredName:undefined}));
  res.json({incidents});
 });
 app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>upload.single("photo")(req,res,err=>{
@@ -1469,6 +1469,22 @@ app.get("/api/admin/incidents/:id/photo",auth,operationsAccess,(req,res)=>{
  const file=path.join(privateDir,incident.photoName);
  if(!fs.existsSync(file))return res.status(404).json({error:"Файл не найден"});
  res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.type(path.extname(file).toLowerCase()===".png"?"png":"jpeg");res.sendFile(file);
+});
+app.patch("/api/admin/incidents/:id/repair-status",auth,operationsAccess,(req,res)=>{
+ const p=z.object({status:z.enum(["not_assessed","planned","in_progress","completed","not_required"]),repairDescription:z.string().trim().max(500).optional()}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Недопустимый статус ремонта"});
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер инцидента"});
+ const incident=db.prepare("SELECT id,repair_description repairDescription FROM vehicle_incidents WHERE id=?").get(id);
+ if(!incident)return res.status(404).json({error:"Инцидент не найден"});
+ const description=p.data.repairDescription??incident.repairDescription;
+ if(p.data.status==="completed"&&!description.trim())return res.status(400).json({error:"Перед завершением ремонта укажите выполненные работы"});
+ const completed=p.data.status==="completed";
+ db.prepare("UPDATE vehicle_incidents SET repair_status=?,repair_description=?,repair_completed_at=?,repair_completed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+  .run(p.data.status,description,completed?new Date().toISOString():null,completed?req.user.id:null,id);
+ writeAudit(req,"incident.repair_status.update","vehicle_incident",id,{repairStatus:p.data.status,descriptionUpdated:typeof p.data.repairDescription==="string"});
+ const repairCompletedAt=completed?db.prepare("SELECT repair_completed_at value FROM vehicle_incidents WHERE id=?").get(id).value:null;
+ res.json({ok:true,repairStatus:p.data.status,repairCompletedAt});
 });
 app.patch("/api/admin/incidents/:id/status",auth,financeAccess,(req,res)=>{
  const p=z.object({status:z.enum(["resolved","waived"])}).safeParse(req.body);
