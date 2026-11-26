@@ -18,7 +18,8 @@ async function loadOverview(){try{const d=await api('/admin/overview'),b=d.booki
  ['Просроченные возвраты',o.overdueReturns||0,'/operations.html','Проверить'],
  ['Открытые инциденты',o.openIncidents||0,'/operations.html','Инциденты'],
  ['Просроченное ТО',o.overdueMaintenance||0,'/fleet-control.html','Автопарк'],
- ['Неоплаченные начисления',o.unpaidPenalties||0,'/operations.html','Финансы']
+ ['Неоплаченные начисления',o.unpaidPenalties||0,'/operations.html','Финансы'],
+ ['Ремонты по инцидентам',o.repairsInProgress||0,'/operations.html','Журнал инцидентов']
 ];$('dailyControl').innerHTML=controlItems.map((x,i)=>'<div class="metric"><div class="metric-label">'+x[0]+'</div><div class="metric-value">'+x[1]+'</div><div class="metric-note">'+(i===6?money(o.unpaidPenaltyAmount||0)+' · ':'')+(x[2]==='#bookings'?'<a href="#" data-open-tab="bookings">'+x[3]+' →</a>':'<a href="'+x[2]+'">'+x[3]+' →</a>')+'</div></div>').join('');const max=Math.max(1,...d.monthly.map(x=>x.revenue));$('chart').innerHTML=d.monthly.length?d.monthly.map(x=>`<div class="bar-col"><div class="bar-track" title="${money(x.revenue)}"><div class="bar bar-height-${Math.min(100,Math.max(2,Math.round(x.revenue/max*100)))}"></div></div><div class="bar-label">${esc(x.month.slice(5))}/${esc(x.month.slice(2,4))}</div></div>`).join(''):'<div class="empty">Нет данных за выбранный период</div>';$('recent').innerHTML=table(['№','Автомобиль','Клиент','Даты','Сумма','Статус'],d.recent.map(x=>`<tr><td>#${x.id}</td><td>${esc(x.carName)}</td><td>${esc(x.customerName)}</td><td>${date(x.startDate)} — ${date(x.endDate)}</td><td>${money(x.totalPrice)}</td><td>${status(x.status)}</td></tr>`))}catch(e){alert(e.message)}}
 async function loadFleetCalendar(){
  try{
