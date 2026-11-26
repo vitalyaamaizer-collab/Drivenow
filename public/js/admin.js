@@ -8,9 +8,52 @@ function showApp(user){me=user;$('loginView').classList.add('hidden');$('app').c
 async function boot(){try{const session=await api('/auth/me');if(!['admin','owner','manager'].includes(session.user.role==='admin'?'admin':session.user.staffRole))throw Error('Для входа нужен аккаунт владельца или управляющего');if(session.user.mustChangePassword){location.href='/operations.html';return}const d=await api('/admin/session');showApp(d.user);await loadOverview()}catch(e){$('loginView').classList.remove('hidden');$('app').classList.add('hidden');$('loginError').textContent=e.message}}
 $('loginForm').addEventListener('submit',async e=>{e.preventDefault();$('loginError').textContent='';try{const d=await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('email').value,password:$('password').value,remember:$('remember').checked})});if(!['admin','owner','manager'].includes(d.user.role==='admin'?'admin':d.user.staffRole))throw Error('Недостаточно прав: нужен аккаунт владельца или управляющего');if(d.user.mustChangePassword){location.href='/operations.html';return}showApp(d.user);await loadOverview()}catch(err){$('loginError').textContent=err.message}});
 $('logout').onclick=async()=>{try{await api('/auth/logout',{method:'POST'})}finally{location.reload()}};
-function activate(tab){document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['overview','finance','calendar','bookings','cars','customers','documents','staff','promos','extras','audit','loyalty'].forEach(t=>$(t+'Tab').classList.toggle('hidden',t!==tab));$('pageTitle').textContent=({overview:'Обзор',finance:'Финансы',calendar:'Календарь автопарка',bookings:'Бронирования',cars:'Автопарк',customers:'Клиенты',documents:'Документы',staff:'Сотрудники',promos:'Промокоды',extras:'Дополнительные услуги',audit:'Журнал действий',loyalty:'Лояльность'})[tab];({overview:loadOverview,finance:loadFinance,calendar:loadFleetCalendar,bookings:loadBookings,cars:loadCars,customers:loadCustomers,documents:loadDocuments,staff:loadStaff,promos:loadPromos,extras:loadExtras,audit:loadAudit,loyalty:loadLoyaltySettings})[tab]()}
+function activate(tab){document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));['overview','finance','analytics','calendar','bookings','cars','customers','documents','staff','promos','extras','audit','loyalty'].forEach(t=>$(t+'Tab').classList.toggle('hidden',t!==tab));$('pageTitle').textContent=({overview:'Обзор',finance:'Финансы',analytics:'Аналитика бизнеса',calendar:'Календарь автопарка',bookings:'Бронирования',cars:'Автопарк',customers:'Клиенты',documents:'Документы',staff:'Сотрудники',promos:'Промокоды',extras:'Дополнительные услуги',audit:'Журнал действий',loyalty:'Лояльность'})[tab];({overview:loadOverview,finance:loadFinance,analytics:loadAnalytics,calendar:loadFleetCalendar,bookings:loadBookings,cars:loadCars,customers:loadCustomers,documents:loadDocuments,staff:loadStaff,promos:loadPromos,extras:loadExtras,audit:loadAudit,loyalty:loadLoyaltySettings})[tab]()}
 document.querySelectorAll('.nav button').forEach(b=>b.onclick=()=>activate(b.dataset.tab));document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>activate(b.dataset.go));$('dailyControl').addEventListener('click',event=>{const link=event.target.closest('[data-open-tab]');if(link){event.preventDefault();activate(link.dataset.openTab)}});
 function table(headers,rows){return rows.length?`<table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`:'<div class="empty">Пока нет данных</div>'}
+function analyticsRange(){
+ const now=new Date(),iso=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+ if(!$('analyticsFrom').value)$('analyticsFrom').value=iso(new Date(now.getFullYear(),now.getMonth(),1));
+ if(!$('analyticsTo').value)$('analyticsTo').value=iso(now);
+ return {from:$('analyticsFrom').value,to:$('analyticsTo').value};
+}
+async function loadAnalytics(){
+ try{
+  const range=analyticsRange();
+  if(range.from>range.to)throw Error('Начало периода не может быть позже его окончания');
+  const query=new URLSearchParams(range).toString();
+  const [summary,profitability,bookingData,overview]=await Promise.all([
+   api('/admin/finance-summary?'+query),
+   api('/admin/fleet-profitability?'+query),
+   api('/admin/bookings'),
+   api('/admin/overview')
+  ]);
+  const allBookings=bookingData.bookings||[];
+  const inRange=allBookings.filter(b=>{
+   const stamp=String(b.createdAt||b.startDate||'').slice(0,10);
+   return stamp&&stamp>=range.from&&stamp<=range.to;
+  });
+  const count=status=>inRange.filter(b=>b.status===status).length;
+  const confirmed=count('confirmed'),completed=count('completed'),pending=count('pending_review'),cancelled=count('cancelled'),rejected=count('rejected');
+  const conversion=inRange.length?Math.round((confirmed+completed)/inRange.length*100):0;
+  const rows=profitability.items||[];
+  const totalFleetProfit=rows.reduce((sum,item)=>sum+Number(item.netProfit||0),0);
+  $('analyticsMetrics').innerHTML=[
+   ['Заявки за период',inRange.length,'По дате создания заявки или начала аренды'],
+   ['Оплаченные поступления',money(summary.netRevenue),'После фактических возвратов и оплаченных начислений'],
+   ['Операционный результат',money(summary.operatingResult),'После учтённых расходов и ТО'],
+   ['Средний результат на авто',money(rows.length?totalFleetProfit/rows.length:0),'Среднее по автомобилям в отчёте'],
+   ['Конверсия в подтверждение',conversion+'%','Подтверждённые и завершённые заявки']
+  ].map(v=>'<div class="metric"><div class="metric-label">'+v[0]+'</div><div class="metric-value">'+v[1]+'</div><div class="metric-note">'+v[2]+'</div></div>').join('');
+  $('analyticsBookingFunnel').innerHTML=[
+   ['Подтверждено',confirmed],['Завершено',completed],['На проверке',pending],['Отменено',cancelled],['Отклонено',rejected]
+  ].map(v=>'<div class="metric"><div class="metric-label">'+v[0]+'</div><div class="metric-value">'+v[1]+'</div><div class="metric-note">'+(inRange.length?Math.round(v[1]/inRange.length*100):0)+'% от заявок</div></div>').join('');
+  const monthly=overview.monthly||[],max=Math.max(1,...monthly.map(x=>Number(x.revenue||0)));
+  $('analyticsRevenueChart').innerHTML=monthly.length?monthly.map(x=>'<div class="bar-col"><div class="bar-track" title="'+money(x.revenue)+'"><div class="bar bar-height-'+Math.min(100,Math.max(2,Math.round(Number(x.revenue||0)/max*100)))+'"></div></div><div class="bar-label">'+esc(x.month.slice(5))+'/'+esc(x.month.slice(2,4))+'</div></div>').join(''):'<div class="empty">Пока нет данных</div>';
+  $('analyticsFleetProfit').innerHTML=table(['Автомобиль','Занято, дней','Загрузка','Оплаченная выручка','Расходы','Результат'],rows.slice().sort((a,b)=>Number(b.netProfit||0)-Number(a.netProfit||0)).map(v=>'<tr><td>'+esc(v.carName)+'</td><td>'+Number(v.bookedDays||0)+'</td><td>'+Number(v.utilizationPct||0).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%</td><td>'+money(v.paidRevenue)+'</td><td>'+money(v.totalExpenses)+'</td><td><b>'+money(v.netProfit)+'</b></td></tr>'));
+ }catch(e){alert(e.message)}
+}
+window.loadAnalytics=loadAnalytics;
 async function loadOverview(){try{const d=await api('/admin/overview'),b=d.bookings;$('metrics').innerHTML=[['Бронирования',b.total||0,`${b.active||0} активных`],['Оплачено',money(b.paidRevenue),'Фактически полученные платежи'],['Потенциальная выручка',money(b.bookedRevenue),'Подтверждённые и завершённые аренды'],['Загрузка автопарка',(d.utilization||0)+'%','Занятость за последние 30 дней'],['Клиенты',d.customers,'Зарегистрировано'],['Автомобили',d.cars.active||0,`из ${d.cars.total} в базе`]].map(x=>`<div class="metric"><div class="metric-label">${x[0]}</div><div class="metric-value">${x[1]}</div><div class="metric-note">${x[2]}</div></div>`).join('');const o=d.operations||{},controlItems=[
  ['Ожидают проверки',o.pendingApprovals||0,'#bookings','Открыть заявки'],
  ['Выдачи сегодня',o.pickupsToday||0,'/operations.html','Операции'],
