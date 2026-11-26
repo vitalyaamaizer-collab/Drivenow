@@ -478,6 +478,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(weekBooking.body.booking.pricePerDay,weeklyRate);
   assert.equal(weekBooking.body.booking.longRentalDiscount,7*(longCar.pricePerDay-weeklyRate));
   assert.equal(weekBooking.body.booking.totalPrice,7*weeklyRate);
+  const cancelWeekBooking = await call("/api/admin/bookings/" + weekBooking.body.booking.id + "/status", { method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "cancelled" }) });
+  assert.equal(cancelWeekBooking.response.status, 200);
 
   const longStart = dateOffset(60), longEnd = dateOffset(74);
   const longBooking = await call("/api/bookings", {method:"POST",headers:authHeaders,body:JSON.stringify({carId:longCarId,startDate:longStart,endDate:longEnd,customerName:"Тестовый клиент",customerPhone:"+79990000000"})});
