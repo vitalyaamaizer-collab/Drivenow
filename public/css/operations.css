@@ -53,8 +53,8 @@ img,video,canvas,svg{max-width:100%}
 @media(max-width:650px){.damage-tools{display:grid;grid-template-columns:1fr}.damage-tools .field{max-width:none}.signature-pad{min-height:100px}}
 
 /* Cross-device responsive guardrails for operations and inspection dialogs. */
-html{width:100%;min-width:320px;max-width:100%;-webkit-text-size-adjust:100%}
-body{width:100%;min-width:320px;max-width:100%;overflow-x:clip}
+html{width:100%;min-width:0;max-width:100%;-webkit-text-size-adjust:100%}
+body{width:100%;min-width:0;max-width:100%;overflow-x:clip}
 .wrap,.panel,.row,.grid,.dialog,.dialog-grid{min-width:0;max-width:100%}
 .wrap{width:100%}
 .row{flex-wrap:wrap}
