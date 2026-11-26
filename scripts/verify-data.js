@@ -15,7 +15,7 @@ function tableColumns(database, table) {
 }
 
 function safeStoredPath(value) {
-  if (typeof value !== "string" || !value || value.includes("\\\\") || path.isAbsolute(value)) return false;
+  if (typeof value !== "string" || !value || value.includes("\\") || path.isAbsolute(value)) return false;
   const normalized = path.posix.normalize(value);
   return normalized === value && normalized !== "." && !normalized.split("/").some(part => part === ".." || part === ".");
 }
