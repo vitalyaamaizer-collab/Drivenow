@@ -71,7 +71,7 @@ app.use("/api",(req,res,next)=>{
  if(req.get("sec-fetch-site")==="cross-site")return res.status(403).json({error:"Межсайтовый запрос заблокирован"});
  next();
 });
-app.use("/api",rateLimit({windowMs:15*60*1000,limit:300,standardHeaders:"draft-7"}));
+app.use("/api",rateLimit({windowMs:15*60*1000,limit:Number(process.env.API_RATE_LIMIT||300),standardHeaders:"draft-7"}));
 app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:Number(process.env.AUTH_RATE_LIMIT||20),standardHeaders:"draft-7"}));
 app.use(express.static(path.resolve(here,"../public")));
 
