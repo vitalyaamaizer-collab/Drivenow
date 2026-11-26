@@ -925,7 +925,19 @@ app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
   FROM documents d JOIN bookings b ON b.id=d.booking_id WHERE d.user_id=? ORDER BY d.created_at DESC LIMIT 50`).all(id);
  const loyalty=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,created_at createdAt FROM loyalty_ledger WHERE user_id=? ORDER BY id DESC LIMIT 20").all(id);
  const unreadNotifications=db.prepare("SELECT COUNT(*) count FROM notifications WHERE user_id=? AND read_at IS NULL").get(id).count;
- res.json({customer:{...customer,loyaltyPoints:Number(customer.loyaltyPoints||0)},stats:Object.fromEntries(Object.entries(stats).map(([key,value])=>[key,Number(value||0)])),bookings,documents:{profile:profileDocuments,history:bookingDocuments},loyalty,unreadNotifications});
+ const notes=db.prepare("SELECT id,author_name authorName,note,created_at createdAt FROM customer_notes WHERE customer_id=? ORDER BY id DESC LIMIT 100").all(id);
+ res.json({customer:{...customer,loyaltyPoints:Number(customer.loyaltyPoints||0)},stats:Object.fromEntries(Object.entries(stats).map(([key,value])=>[key,Number(value||0)])),bookings,documents:{profile:profileDocuments,history:bookingDocuments},loyalty,unreadNotifications,notes});
+});
+app.post("/api/admin/customers/:id/notes",auth,admin,(req,res)=>{
+ const id=Number(req.params.id),p=z.object({note:z.string().trim().min(3).max(1000)}).safeParse(req.body);
+ if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер клиента"});
+ if(!p.success)return res.status(400).json({error:"Заметка должна содержать от 3 до 1000 символов"});
+ const customer=db.prepare("SELECT id FROM users WHERE id=? AND role='customer'").get(id);
+ if(!customer)return res.status(404).json({error:"Клиент не найден"});
+ const authorName=String(req.user.name||req.user.email||"Сотрудник").slice(0,120);
+ const result=db.prepare("INSERT INTO customer_notes(customer_id,author_user_id,author_name,note) VALUES(?,?,?,?)").run(id,req.user.id,authorName,p.data.note);
+ writeAudit(req,"customer.note.create","customer",id,{noteId:Number(result.lastInsertRowid)});
+ res.status(201).json({ok:true,note:{id:Number(result.lastInsertRowid),authorName,note:p.data.note}});
 });
 app.post("/api/admin/customers/:id/offer",auth,admin,(req,res)=>{
  const id=Number(req.params.id),p=z.object({title:z.string().trim().min(3).max(80),message:z.string().trim().min(5).max(500)}).safeParse(req.body);
