@@ -1029,6 +1029,7 @@ const dispatchBookingReminders=()=>{
    if(!created.changes)continue;
    const detail=item.type==="pickup_tomorrow"?"Дата получения: "+row.startDate+".":item.type==="return_tomorrow"?"Плановая дата возврата: "+row.endDate+".":"Плановая дата возврата была "+row.endDate+". Свяжитесь с TopAvto, чтобы согласовать возврат.";
    notify(row.userId,item.title,"Автомобиль "+row.carName+", бронирование №"+row.id+". "+detail);
+   notifyAdmin("TopAvto: "+item.title.toLowerCase()+" — бронирование №"+row.id+", "+row.carName+". "+detail);
    sent++;
   }
  }
@@ -1127,7 +1128,9 @@ app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")
  if(old){fs.unlinkSync(path.join(privateDir,old.stored_name));db.prepare("DELETE FROM documents WHERE booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").run(bookingId,req.user.id,type);}
  const id=Number(db.prepare("INSERT INTO documents(booking_id,user_id,document_type,original_name,stored_name,mime_type) VALUES(?,?,?,?,?,?)").run(bookingId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype).lastInsertRowid);
  writeAudit(req,"document.booking.upload","document",id,{bookingId,documentType:type,mimeType:req.file.mimetype,sizeBytes:req.file.size});
- notify(req.user.id,"Документ загружен","Документ отправлен менеджеру на проверку.");res.status(201).json({document:{id,bookingId,documentType:type,status:"pending"}});
+ notify(req.user.id,"Документ загружен","Документ отправлен менеджеру на проверку.");
+ notifyAdmin("TopAvto: клиент загрузил "+(type==="passport"?"паспорт":"водительское удостоверение")+" по бронированию №"+bookingId+". Требуется проверка.");
+ res.status(201).json({document:{id,bookingId,documentType:type,status:"pending"}});
 }));
 app.get("/api/bookings/:id/documents",auth,(req,res)=>{
  const b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
@@ -1286,6 +1289,36 @@ app.post("/api/admin/vehicle-events/:eventId/odometer-corrections",auth,operatio
   console.error("Odometer correction failed:",error.message);
   res.status(500).json({error:"Не удалось исправить пробег"});
  }
+});
+app.get("/api/admin/alerts",auth,admin,(req,res)=>{
+ const today=businessToday(),tomorrow=shiftDate(today,1);
+ const pendingBookings=db.prepare(`SELECT b.id,b.customer_name customerName,b.start_date startDate,b.end_date endDate,c.name carName,b.created_at createdAt
+  FROM bookings b JOIN cars c ON c.id=b.car_id
+  WHERE b.status='confirmed' AND b.review_status='pending'
+  ORDER BY b.created_at DESC LIMIT 30`).all();
+ const pendingDocuments=db.prepare(`SELECT d.id documentId,d.booking_id bookingId,d.document_type documentType,d.created_at createdAt,b.customer_name customerName,b.start_date startDate,c.name carName
+  FROM documents d JOIN bookings b ON b.id=d.booking_id JOIN cars c ON c.id=b.car_id
+  WHERE d.status='pending' AND b.status='confirmed'
+  ORDER BY d.created_at DESC LIMIT 30`).all();
+ const upcomingPickups=db.prepare(`SELECT b.id,b.customer_name customerName,b.start_date startDate,c.name carName
+  FROM bookings b JOIN cars c ON c.id=b.car_id
+  WHERE b.status='confirmed' AND b.review_status='approved' AND b.start_date BETWEEN ? AND ?
+   AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='handover')
+  ORDER BY b.start_date,b.id LIMIT 30`).all(today,tomorrow);
+ const overdueReturns=db.prepare(`SELECT b.id,b.customer_name customerName,b.end_date endDate,c.name carName
+  FROM bookings b JOIN cars c ON c.id=b.car_id
+  WHERE b.status='confirmed' AND b.review_status='approved' AND b.end_date<?
+   AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return')
+  ORDER BY b.end_date,b.id LIMIT 30`).all(today);
+ const alerts=[
+  ...overdueReturns.map(row=>({id:"overdue-"+row.id,type:"overdue_return",priority:"critical",title:"Просрочен возврат · бронь №"+row.id,body:row.carName+" · "+row.customerName+" · плановый возврат "+row.endDate,href:"/operations.html",bookingId:row.id})),
+  ...pendingBookings.map(row=>({id:"booking-"+row.id,type:"new_booking",priority:"high",title:"Новая заявка №"+row.id,body:row.carName+" · "+row.customerName+" · "+row.startDate+" — "+row.endDate,href:"/admin.html?tab=bookings",bookingId:row.id,createdAt:row.createdAt})),
+  ...pendingDocuments.map(row=>({id:"document-"+row.documentId,type:"document",priority:"high",title:"Новый документ · бронь №"+row.bookingId,body:(row.documentType==="passport"?"Паспорт":"Водительское удостоверение")+" · "+row.customerName+" · "+row.carName,href:"/admin.html?tab=documents&bookingId="+row.bookingId,bookingId:row.bookingId,createdAt:row.createdAt})),
+  ...upcomingPickups.map(row=>({id:"pickup-"+row.id,type:"upcoming_pickup",priority:"normal",title:(row.startDate===today?"Выдача сегодня":"Выдача завтра")+" · бронь №"+row.id,body:row.carName+" · "+row.customerName+" · "+row.startDate,href:"/operations.html",bookingId:row.id}))
+ ];
+ const priority={critical:0,high:1,normal:2};
+ alerts.sort((a,b)=>(priority[a.priority]-priority[b.priority])||String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+ res.json({alerts:alerts.slice(0,60),generatedAt:new Date().toISOString(),businessDate:today});
 });
 app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{
  const rows=db.prepare(`SELECT b.id bookingId,b.start_date startDate,b.end_date endDate,b.status bookingStatus,b.review_status reviewStatus,b.customer_name customerName,c.name carName,c.id carId,

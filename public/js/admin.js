@@ -58,7 +58,15 @@ async function loadAnalytics(){
  }catch(e){alert(e.message)}
 }
 window.loadAnalytics=loadAnalytics;
-async function loadOverview(){try{const d=await api('/admin/overview'),b=d.bookings;$('metrics').innerHTML=[['Бронирования',b.total||0,`${b.active||0} активных`],['Оплачено',money(b.paidRevenue),'Фактически полученные платежи'],['Потенциальная выручка',money(b.bookedRevenue),'Подтверждённые и завершённые аренды'],['Загрузка автопарка',(d.utilization||0)+'%','Занятость за последние 30 дней'],['Клиенты',d.customers,'Зарегистрировано'],['Автомобили',d.cars.active||0,`из ${d.cars.total} в базе`]].map(x=>`<div class="metric"><div class="metric-label">${x[0]}</div><div class="metric-value">${x[1]}</div><div class="metric-note">${x[2]}</div></div>`).join('');const o=d.operations||{},controlItems=[
+async function loadStaffAlerts(){
+ try{
+  const d=await api('/admin/alerts'),alerts=d.alerts||[];
+  $('staffAlerts').innerHTML=alerts.length?alerts.map(item=>'<div class="notice"><div class="metric-label">'+esc(item.priority==='critical'?'СРОЧНО':item.priority==='high'?'ТРЕБУЕТ ВНИМАНИЯ':'ПРЕДСТОЯЩЕЕ СОБЫТИЕ')+'</div><b>'+esc(item.title)+'</b><div>'+esc(item.body)+'</div><a href="'+esc(item.href)+'">Открыть задачу →</a></div>').join(''):'<div class="empty">Срочных задач нет. Новые заявки и события появятся здесь автоматически.</div>';
+  $('staffAlertsUpdated').textContent='Обновлено: '+new Date(d.generatedAt||Date.now()).toLocaleTimeString('ru-RU');
+ }catch(e){$('staffAlerts').innerHTML='<div class="empty">Не удалось обновить уведомления: '+esc(e.message)+'</div>'}
+}
+window.loadStaffAlerts=loadStaffAlerts;
+async function loadOverview(){try{const d=await api('/admin/overview'),b=d.bookings;await loadStaffAlerts();$('metrics').innerHTML=[['Бронирования',b.total||0,`${b.active||0} активных`],['Оплачено',money(b.paidRevenue),'Фактически полученные платежи'],['Потенциальная выручка',money(b.bookedRevenue),'Подтверждённые и завершённые аренды'],['Загрузка автопарка',(d.utilization||0)+'%','Занятость за последние 30 дней'],['Клиенты',d.customers,'Зарегистрировано'],['Автомобили',d.cars.active||0,`из ${d.cars.total} в базе`]].map(x=>`<div class="metric"><div class="metric-label">${x[0]}</div><div class="metric-value">${x[1]}</div><div class="metric-note">${x[2]}</div></div>`).join('');const o=d.operations||{},controlItems=[
  ['Ожидают проверки',o.pendingApprovals||0,'#bookings','Открыть заявки'],
  ['Выдачи сегодня',o.pickupsToday||0,'/operations.html','Операции'],
  ['Возвраты сегодня',o.returnsToday||0,'/operations.html','Операции'],
@@ -460,3 +468,5 @@ $('financeExportBtn')?.addEventListener('click',()=>{
 });
 $('financeFrom')?.addEventListener('change',loadFinance);$('financeTo')?.addEventListener('change',loadFinance);
 boot();
+setInterval(()=>{if(me&&!document.hidden)loadStaffAlerts()},60_000);
+document.addEventListener('visibilitychange',()=>{if(me&&!document.hidden)loadStaffAlerts()});
