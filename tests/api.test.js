@@ -1110,6 +1110,16 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(mileageMaintenance.response.status, 201);
   const mileageAlerts = await call("/api/admin/maintenance/alerts?withinDays=7&withinKm=500", { headers: adminHeaders });
   assert.ok(mileageAlerts.body.alerts.some(a => a.id === mileageMaintenance.body.id && a.alertType === "due_soon" && a.remainingKm === 180));
+  const conditionHistory = await call(`/api/admin/vehicles/${earnBooking.body.booking.carId}/condition-history`, { headers: adminHeaders });
+  assert.equal(conditionHistory.response.status, 200);
+  assert.ok(conditionHistory.body.history.some(item => item.type === "inspection" && item.eventType === "handover"));
+  assert.ok(conditionHistory.body.history.some(item => item.type === "inspection" && item.eventType === "return"));
+  assert.ok(conditionHistory.body.history.some(item => item.type === "maintenance" && item.id === mileageMaintenance.body.id));
+  assert.equal(conditionHistory.body.currentOdometer, 45020);
+  const customerConditionHistory = await call(`/api/admin/vehicles/${earnBooking.body.booking.carId}/condition-history`, { headers: authHeaders });
+  assert.equal(customerConditionHistory.response.status, 403);
+  const missingConditionHistory = await call("/api/admin/vehicles/999999/condition-history", { headers: adminHeaders });
+  assert.equal(missingConditionHistory.response.status, 404);
 
 
   const completedEarnBooking = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/status`, {
