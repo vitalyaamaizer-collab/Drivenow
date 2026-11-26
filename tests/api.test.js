@@ -637,13 +637,15 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const completed = await call(`/api/admin/maintenance/${maintenance.body.id}/status`, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${adminLogin.body.token}` },
-    body: JSON.stringify({ status: "completed" })
+    body: JSON.stringify({ status: "completed", completedOdometerKm: 65000 })
   });
   assert.equal(completed.response.status, 200);
+  assert.equal(completed.body.completedOdometerKm, 65000);
   const afterCompletion = await call("/api/admin/maintenance", {
     headers: { Authorization: `Bearer ${adminLogin.body.token}` }
   });
   assert.equal(afterCompletion.body.maintenance[0].status, "completed");
+  assert.equal(afterCompletion.body.maintenance[0].completedOdometerKm, 65000);
 
   const dueSoonMaintenance = await call("/api/admin/maintenance", {
     method: "POST", headers: adminHeaders,
