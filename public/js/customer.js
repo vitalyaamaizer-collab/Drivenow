@@ -91,7 +91,7 @@ async function loadAvailability(carId){
   const data=await api(`/cars/${carId}/availability?${q}`);
   availabilityRanges=data.busy||[];availabilityLoaded=true;
   box.textContent=availabilityRanges.length
-   ?"Занятые периоды на ближайшие 90 дней: "+availabilityRanges.map(x=>(x.source==="maintenance"?"ТО: ":"")+dateFmt(x.startDate)+" — "+dateFmt(x.endDate)).join("; ")+"."
+   ?"Занятые периоды на ближайшие 90 дней: "+availabilityRanges.map(x=>(x.source==="maintenance"?"ТО: ":x.source==="overdue_return"?"Ожидается возврат по бронированию №"+x.bookingId+": ":"Бронь: ")+dateFmt(x.startDate)+" — "+dateFmt(x.endDate)).join("; ")+"."
    :"На ближайшие 90 дней подтверждённых броней нет — автомобиль свободен.";
   updateTotal();
  }catch(error){availabilityRanges=[];availabilityLoaded=true;box.textContent="Не удалось загрузить календарь. Доступность будет дополнительно проверена при отправке заявки.";updateTotal()}
