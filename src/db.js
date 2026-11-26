@@ -525,6 +525,7 @@ if (!englishFleetNamesMigration) {
  if(!incidentColumns.some(column=>column.name==="incident_date"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN incident_date TEXT");
  if(!incidentColumns.some(column=>column.name==="fine_reference"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN fine_reference TEXT NOT NULL DEFAULT ''");
  if(!incidentColumns.some(column=>column.name==="repair_cost"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_cost INTEGER NOT NULL DEFAULT 0 CHECK(repair_cost>=0)");
+ if(!incidentColumns.some(column=>column.name==="repair_actual_cost"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_actual_cost INTEGER NOT NULL DEFAULT 0 CHECK(repair_actual_cost>=0)");
  if(!incidentColumns.some(column=>column.name==="repair_description"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_description TEXT NOT NULL DEFAULT ''");
  if(!incidentColumns.some(column=>column.name==="repair_expense_id"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_expense_id INTEGER REFERENCES vehicle_expenses(id)");
  if(!incidentColumns.some(column=>column.name==="repair_status"))db.exec("ALTER TABLE vehicle_incidents ADD COLUMN repair_status TEXT NOT NULL DEFAULT 'not_assessed' CHECK(repair_status IN ('not_assessed','planned','in_progress','completed','not_required'))");
