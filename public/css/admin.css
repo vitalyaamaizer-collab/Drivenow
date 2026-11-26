@@ -254,3 +254,41 @@ body.customer-modal-open{overflow:hidden}
 @media(max-width:360px){
   .admin-style-9{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Cross-device responsive guardrails for every admin section. */
+html{width:100%;min-width:320px;max-width:100%;-webkit-text-size-adjust:100%}
+body{width:100%;min-width:320px;max-width:100%;overflow-x:clip}
+.shell,.main,.content,.panel,.metric,.form-box,.table-wrap{min-width:0;max-width:100%}
+.content{width:100%}
+.heading,.panel-head,.toolbar,.actions,.top,.top-right,.row{min-width:0;flex-wrap:wrap}
+.heading>*,.panel-head>*,.toolbar>*,.actions>*,.row>*{min-width:0;max-width:100%}
+.field,.search{min-width:0;max-width:100%}
+input,select,textarea,button{min-width:0;max-width:100%;font-size:16px}
+textarea{width:100%;resize:vertical}
+img,video,canvas,svg{max-width:100%;height:auto}
+.form-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.table-wrap{width:100%;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.table-wrap table{width:max-content;min-width:100%}
+.metric,.panel{overflow-wrap:anywhere}
+.actions .btn{white-space:normal}
+@media(max-width:700px){
+ .content{padding:16px 12px 28px}
+ .heading{align-items:flex-start}
+ .heading>.btn{width:100%}
+ .toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+ .toolbar>*{width:100%;min-width:0}
+ .toolbar .search{grid-column:1/-1}
+ .form-grid{grid-template-columns:minmax(0,1fr)}
+ .panel{padding:14px 12px}
+ .customer-modal-card{width:100%;min-width:0}
+}
+@media(max-width:380px){
+ .content{padding-left:9px;padding-right:9px}
+ .toolbar{grid-template-columns:minmax(0,1fr)}
+ .toolbar .search{grid-column:auto}
+ .metric-value{font-size:19px}
+ .btn{padding:9px 10px}
+}
+@media(min-width:1400px){
+ .content{max-width:1600px;padding-left:40px;padding-right:40px}
+}
