@@ -182,3 +182,19 @@ img,video,canvas,svg{height:auto}
 .current-rental{border:1px solid #b7dfca;background:linear-gradient(180deg,#f5fcf8 0%,#fff 42%)}
 .current-rental .status{background:#e1f5e9;color:#176a43}
 .current-rental-note{margin:12px 0;padding:11px 12px;border-radius:10px;background:#eaf7ef;color:#246846;font-size:11px;line-height:1.5}
+
+/* Customer booking history: compact, accessible status timeline */
+.booking-history{margin:12px 0 14px;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
+.booking-history summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px;padding:10px 13px;cursor:pointer;color:var(--ink);font-size:12px;font-weight:750;list-style:none}
+.booking-history summary::-webkit-details-marker{display:none}
+.booking-history summary::after{content:"＋";color:var(--blue);font-size:16px}
+.booking-history[open] summary::after{content:"−"}
+.booking-history-items{padding:0 13px 12px}
+.booking-history-list{display:grid;gap:0;margin:0;padding:0;list-style:none}
+.booking-history-list li{position:relative;display:grid;grid-template-columns:12px minmax(0,1fr);gap:9px;padding:10px 0 4px}
+.booking-history-list li:not(:last-child)::before{position:absolute;top:20px;bottom:-8px;left:4px;width:2px;background:#e7eaf0;content:""}
+.booking-history-dot{position:relative;z-index:1;width:9px;height:9px;margin-top:4px;border-radius:50%;background:var(--blue)}
+.booking-history-list strong{display:block;font-size:12px;line-height:1.4;color:var(--ink)}
+.booking-history-list p{margin:3px 0;color:var(--muted);font-size:11px;line-height:1.45;overflow-wrap:anywhere}
+.booking-history-list small{display:block;color:var(--muted);font-size:10px;line-height:1.4}
+@media(max-width:390px){.booking-history summary{padding:10px;font-size:11px}.booking-history-items{padding:0 10px 10px}}
