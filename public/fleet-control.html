@@ -31,6 +31,22 @@
 <div class="list-head"><div><h2>План обслуживания</h2><p class="muted">Все автомобили и записи ТО</p></div><div class="filters"><select id="statusFilter"><option value="">Все статусы</option><option value="planned">Запланировано</option><option value="completed">Завершено</option><option value="cancelled">Отменено</option></select><select id="blockFilter"><option value="">Все записи</option><option value="yes">Блокируют аренду</option><option value="no">Не блокируют</option></select></div></div>
 <div id="maintenanceList" class="records"><div class="empty">Загрузка…</div></div>
 </section>
+<section class="panel">
+<div class="list-head"><div><h2>Подготовка автомобиля к выдаче</h2><p class="muted">Отметьте обязательные пункты перед передачей ключей клиенту. Состояние сохраняется в карточке автомобиля.</p></div><span id="prepStatus" class="status">Не проверено</span></div>
+<div class="prep-toolbar"><label>Автомобиль<select id="prepCarId"><option value="">Выберите автомобиль</option></select></label><span id="prepUpdated" class="muted"></span></div>
+<div class="check-grid">
+<label><input type="checkbox" data-check="washed"><span><b>Кузов и мойка</b><small>Автомобиль вымыт, кузов и стёкла чистые</small></span></label>
+<label><input type="checkbox" data-check="fuelled"><span><b>Топливо</b><small>Уровень топлива соответствует условиям выдачи</small></span></label>
+<label><input type="checkbox" data-check="tires"><span><b>Шины</b><small>Давление, состояние шин и сезонность проверены</small></span></label>
+<label><input type="checkbox" data-check="lights"><span><b>Освещение</b><small>Фары, стоп-сигналы и поворотники исправны</small></span></label>
+<label><input type="checkbox" data-check="fluids"><span><b>Технические жидкости</b><small>Масло, охлаждающая и омывающая жидкости проверены</small></span></label>
+<label><input type="checkbox" data-check="documents"><span><b>Документы</b><small>СТС, страховка и необходимые документы в автомобиле</small></span></label>
+<label><input type="checkbox" data-check="equipment"><span><b>Комплектация</b><small>Запасное колесо/ремкомплект, аптечка, знак и инструменты</small></span></label>
+<label><input type="checkbox" data-check="interior"><span><b>Салон</b><small>Салон чистый, личные вещи предыдущего клиента убраны</small></span></label>
+</div>
+<label class="prep-notes">Замечания<textarea id="prepNotes" rows="3" maxlength="1000" placeholder="Например: заменить щётки стеклоочистителя"></textarea></label>
+<div class="form-actions"><button id="savePreparation" class="button primary" type="button">Сохранить чек-лист</button><span id="prepMessage" class="message" aria-live="polite"></span></div>
+</section>
 <section class="note"><b>Важно:</b> блокировка влияет на доступность автомобиля для новых бронирований. Уже подтверждённая бронь не отменяется автоматически — сначала согласуйте перенос или отмену с клиентом.</section>
 </main>
 <script src="/js/fleet-control.js" defer></script>
