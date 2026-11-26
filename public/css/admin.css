@@ -226,3 +226,31 @@ body.customer-modal-open{overflow:hidden}
  #vehicleProfilePanel .form-grid{grid-template-columns:1fr}
  .fleet-alert-item{align-items:flex-start}
 }
+
+/* Mobile form layout fixes: prevent inline label controls from colliding. */
+.admin-style-9{display:flex;gap:10px;min-width:0}
+.admin-style-9>.field{display:grid;gap:5px;min-width:0}
+.admin-style-9>.field input,
+.admin-style-9>.field select{display:block;width:100%;min-width:0;max-width:100%}
+.calendar-controls>.field{display:grid;gap:5px;min-width:0;flex:1 1 180px}
+.calendar-controls>.field input,
+.calendar-controls>.field select{display:block;width:100%;min-width:0;max-width:100%}
+@media(max-width:600px){
+  .admin-style-9{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .admin-style-9>.field{width:100%;min-width:0;padding:9px}
+  .admin-style-9>.field input,
+  .admin-style-9>.field select{font-size:13px;padding:9px 8px}
+  .admin-style-9>.btn{width:100%;min-width:0;white-space:normal;padding:10px 8px;font-size:13px}
+  .calendar-controls{display:grid;grid-template-columns:42px minmax(0,1fr) 42px;gap:8px;align-items:stretch}
+  .calendar-controls>#calendarPrev{grid-column:1;grid-row:1}
+  .calendar-controls>#calendarMonth{grid-column:2;grid-row:1;width:100%}
+  .calendar-controls>#calendarNext{grid-column:3;grid-row:1}
+  .calendar-controls>#calendarCar{grid-column:1/-1;grid-row:2;width:100%}
+  .calendar-controls>[data-action="loadFleetCalendar"]{grid-column:1/-1;grid-row:3;width:100%}
+  .calendar-controls>.field{width:100%;min-width:0;flex:auto;padding:9px}
+  .calendar-controls>.field input,
+  .calendar-controls>.field select{font-size:14px;padding:9px 8px}
+}
+@media(max-width:360px){
+  .admin-style-9{grid-template-columns:minmax(0,1fr)}
+}
