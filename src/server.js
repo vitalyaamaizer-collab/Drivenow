@@ -467,7 +467,7 @@ app.get("/api/cars/:id/availability",(req,res)=>{
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const booked=db.prepare("SELECT start_date startDate,end_date endDate FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? ORDER BY start_date")
   .all(carId,to,from).map(x=>({...x,source:"booking"}));
- const unreturned=db.prepare("SELECT id,end_date FROM bookings b WHERE car_id=? AND status='confirmed' AND (review_status='approved' OR review_status IS NULL) AND end_date<? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY end_date,id").all(carId,to).map(x=>({startDate:x.end_date>from?x.end_date:from,endDate:to,source:"overdue_return",bookingId:x.id}));
+ const unreturned=db.prepare("SELECT id,end_date FROM bookings b WHERE car_id=? AND status='confirmed' AND (review_status='approved' OR review_status IS NULL OR (review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND end_date<? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY end_date,id").all(carId,to).map(x=>({startDate:x.end_date>from?x.end_date:from,endDate:to,source:"overdue_return",bookingId:x.id}));
  const maintenance=db.prepare("SELECT due_date startDate,COALESCE(end_date,due_date) endDate FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? ORDER BY due_date")
   .all(carId,to,from).map(x=>({...x,source:"maintenance"}));
  const busy=[...booked,...unreturned,...maintenance].sort((a,b)=>a.startDate.localeCompare(b.startDate));
@@ -509,7 +509,7 @@ app.post("/api/bookings",auth,(req,res)=>{
  const tx=db.transaction(()=>{
   const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(carId,endDate,startDate);
   if(overlap)throw new Error("CAR_DATE_CONFLICT");
-  const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.car_id=? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(carId,startDate);
+  const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.car_id=? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(carId,startDate);
   if(outstandingReturn)throw new Error("CAR_NOT_RETURNED:"+outstandingReturn.id);
   const maintenanceConflict=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? LIMIT 1").get(carId,endDate,startDate);
   if(maintenanceConflict)throw new Error("CAR_MAINTENANCE_CONFLICT");
@@ -823,7 +823,7 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
   if(missing.length)return res.status(409).json({error:"Нельзя подтвердить бронирование: сначала одобрите паспорт и водительское удостоверение",missingDocuments:missing});
   const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status='confirmed' AND (review_status='approved' OR (review_status='pending' AND created_at>datetime('now','-4 hours'))) AND start_date<? AND end_date>? LIMIT 1").get(current.car_id,id,current.end_date,current.start_date);
   if(overlap)return res.status(409).json({error:"Нельзя подтвердить: автомобиль занят на эти даты"});
-  const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.car_id=? AND b.id<>? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(current.car_id,id,current.start_date);
+  const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.car_id=? AND b.id<>? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(current.car_id,id,current.start_date);
   if(outstandingReturn)return res.status(409).json({error:"Нельзя подтвердить: автомобиль ещё не возвращён по бронированию №"+outstandingReturn.id});
   db.prepare("UPDATE bookings SET status='confirmed',review_status='approved' WHERE id=?").run(id);
  }else if(p.data.status==="pending_review"){
