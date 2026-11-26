@@ -13,6 +13,7 @@ import os from "node:os";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import multer from "multer";
+import Database from "better-sqlite3";
 import { db } from "./db.js";
 import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } from "./tbank.js";
 
@@ -225,6 +226,15 @@ app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,st
  const cleanup=()=>{try{fs.rmSync(tempDir,{recursive:true,force:true})}catch{}};
  try{
   await db.backup(databasePath);
+  const backupDatabase = new Database(databasePath, { readonly: true, fileMustExist: true });
+  try {
+   const integrity = backupDatabase.pragma("integrity_check");
+   if (integrity.length !== 1 || integrity[0].integrity_check !== "ok") throw new Error("Резервная копия базы не прошла integrity_check");
+   const foreignKeys = backupDatabase.pragma("foreign_key_check");
+   if (foreignKeys.length) throw new Error("В резервной копии обнаружены нарушения внешних ключей");
+  } finally {
+   backupDatabase.close();
+  }
   const uploadFiles=[];
   const collectUploads=(directory,relative="")=>{
    for(const entry of fs.readdirSync(directory,{withFileTypes:true})){
