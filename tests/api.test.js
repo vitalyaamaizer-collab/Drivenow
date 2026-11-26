@@ -1063,7 +1063,16 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(returnEvent.hasSignature, 1);
   const returnAct=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/return`,{headers:adminHeaders});
   assert.equal(returnAct.status,200);
+
   assert.ok((await returnAct.text()).includes("Акт возврата автомобиля"));
+  const mileageMaintenance = await call("/api/admin/maintenance", {
+    method: "POST", headers: adminHeaders,
+    body: JSON.stringify({ carId: earnBooking.body.booking.carId, type: "Плановая замена масла", description: "Контроль по пробегу", dueDate: dateOffset(20), odometerKm: 45200, cost: 0 })
+  });
+  assert.equal(mileageMaintenance.response.status, 201);
+  const mileageAlerts = await call("/api/admin/maintenance/alerts?withinDays=7&withinKm=500", { headers: adminHeaders });
+  assert.ok(mileageAlerts.body.alerts.some(a => a.id === mileageMaintenance.body.id && a.alertType === "due_soon" && a.remainingKm === 180));
+
 
   const completedEarnBooking = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed" })
