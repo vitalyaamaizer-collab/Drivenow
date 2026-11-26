@@ -339,7 +339,7 @@ async function loadFinance(){
   const category={fuel:'Топливо',insurance:'Страхование',wash:'Мойка',tax:'Налог',parking:'Парковка',fine:'Штраф',other:'Другое'};
   $('financeExpenses').innerHTML=table(['Дата','Автомобиль','Категория','Описание','Сумма'],(expenses.expenses||[]).map(e=>'<tr><td>'+date(e.expenseDate)+'</td><td>'+esc(e.carName)+'</td><td>'+category[e.category]+'</td><td>'+esc(e.description)+'</td><td>'+money(e.amount)+'</td></tr>'));
   $('financeExpenseCar').innerHTML='<option value="">Выберите автомобиль</option>'+(carData.cars||[]).map(car=>'<option value="'+car.id+'">'+esc(car.name)+'</option>').join('');
-  $('financeProfitability').innerHTML=table(['Автомобиль','Оплаченная выручка','ТО','Прочие расходы','Всего расходов','Результат'],(profitability.items||[]).map(v=>'<tr><td>'+esc(v.carName)+'</td><td>'+money(v.paidRevenue)+'</td><td>'+money(v.maintenanceExpenses)+'</td><td>'+money(v.otherExpenses)+'</td><td>'+money(v.totalExpenses)+'</td><td><b>'+money(v.netProfit)+'</b></td></tr>'));
+  $('financeProfitability').innerHTML=table(['Автомобиль','Занято, дней','Загрузка, %','Оплаченная выручка','ТО','Прочие расходы','Всего расходов','Результат'],(profitability.items||[]).map(v=>'<tr><td>'+esc(v.carName)+'</td><td>'+Number(v.bookedDays||0)+'</td><td>'+Number(v.utilizationPct||0).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%</td><td>'+money(v.paidRevenue)+'</td><td>'+money(v.maintenanceExpenses)+'</td><td>'+money(v.otherExpenses)+'</td><td>'+money(v.totalExpenses)+'</td><td><b>'+money(v.netProfit)+'</b></td></tr>'));
  }catch(e){alert(e.message)}
 }
 window.requestPaymentRefund=async id=>{
