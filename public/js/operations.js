@@ -194,9 +194,13 @@ window.updateIncidentRepair=async(id)=>{
  if(choice===null)return;
  const status=options[Number(choice)-1];
  if(!status)return alert('Укажите номер от 1 до 5');
- let repairDescription;
+ let repairDescription,blocksBooking=false,blockStartDate,blockEndDate;
+ if(status==='planned'||status==='in_progress'){
+  blocksBooking=confirm('Закрыть автомобиль для новых бронирований на период ремонта?');
+  if(blocksBooking){blockStartDate=prompt('Дата начала недоступности (ГГГГ-ММ-ДД):');if(blockStartDate===null)return;blockEndDate=prompt('Дата окончания недоступности (ГГГГ-ММ-ДД):');if(blockEndDate===null)return;}
+ }
  if(status==='completed'){repairDescription=prompt('Опишите выполненные ремонтные работы:');if(repairDescription===null)return;if(!repairDescription.trim())return alert('Нужно указать выполненные работы');}
- try{await api('/admin/incidents/'+id+'/repair-status',{method:'PATCH',body:JSON.stringify({status,...(repairDescription?{repairDescription}:{})})});await loadIncidents()}
+ try{await api('/admin/incidents/'+id+'/repair-status',{method:'PATCH',body:JSON.stringify({status,...(repairDescription!==undefined?{repairDescription}:{}),blocksBooking,...(blocksBooking?{blockStartDate,blockEndDate}:{})})});await loadIncidents()}
  catch(e){alert(e.message)}
 };
 window.setIncidentStatus=async(id,status)=>{

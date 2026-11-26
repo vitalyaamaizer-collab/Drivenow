@@ -1248,10 +1248,22 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(savedIncident.repairDescription, "Замена и окраска переднего бампера");
   assert.equal(savedIncident.repairStatus, "not_assessed");
   const repairPlanned = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
-    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "planned" })
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({
+      status: "planned", blocksBooking: true, blockStartDate: dateOffset(60), blockEndDate: dateOffset(63)
+    })
   });
   assert.equal(repairPlanned.response.status, 200);
   assert.equal(repairPlanned.body.repairStatus, "planned");
+  assert.ok(repairPlanned.body.maintenanceId);
+  const repairAvailability = await call(`/api/cars/${carId}/availability?from=${dateOffset(60)}&to=${dateOffset(64)}`);
+  assert.ok(repairAvailability.body.busy.some(period => period.source === "maintenance" && period.startDate === dateOffset(60) && period.endDate === dateOffset(63)));
+  const bookingDuringIncidentRepair = await call("/api/bookings", {
+    method: "POST", headers: authHeaders, body: JSON.stringify({
+      carId, startDate: dateOffset(61), endDate: dateOffset(62),
+      customerName: "Тестовый клиент", customerPhone: "+79990000000"
+    })
+  });
+  assert.equal(bookingDuringIncidentRepair.response.status, 409);
   const repairStarted = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "in_progress" })
   });
@@ -1265,6 +1277,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(repairCompleted.response.status, 200);
   assert.ok(repairCompleted.body.repairCompletedAt);
+  const repairAvailabilityAfterCompletion = await call(`/api/cars/${carId}/availability?from=${dateOffset(60)}&to=${dateOffset(64)}`);
+  assert.ok(!repairAvailabilityAfterCompletion.body.busy.some(period => period.source === "maintenance" && period.startDate === dateOffset(60)), "completed repair no longer blocks availability");
   const repairedIncident = (await call("/api/admin/incidents", { headers: adminHeaders })).body.incidents.find(item => item.id === incident.incidentId);
   assert.equal(repairedIncident.repairStatus, "completed");
   assert.ok(repairedIncident.repairCompletedAt);
