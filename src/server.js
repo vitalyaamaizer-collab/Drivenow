@@ -57,7 +57,8 @@ app.post("/api/csp-report",cspReportLimiter,express.raw({type:["application/csp-
  if(!accepted)return res.status(400).end();
  res.status(204).end();
 });
-app.use(cors({origin:process.env.CORS_ORIGIN?.split(",")||true}));
+const allowedCorsOrigins=new Set((process.env.CORS_ORIGIN||"").split(",").map(origin=>origin.trim()).filter(Boolean));
+app.use(cors({origin:(origin,callback)=>callback(null,!!origin&&allowedCorsOrigins.has(origin))}));
 app.use(express.json({limit:"30kb",verify:(req,res,buf)=>{req.rawBody=Buffer.from(buf);}}));
 app.use("/api",(req,res,next)=>{
  const unsafe=!["GET","HEAD","OPTIONS"].includes(req.method),hasCookie=!!(req.headers.cookie||"").match(/(?:^|;\s*)(?:drivenow_customer_session|drivenow_staff_session|drivenow_admin_session)=/);
