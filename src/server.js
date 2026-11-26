@@ -951,6 +951,39 @@ const rejectInvalidUpload=(req,res,{imagesOnly=false}={})=>{
  return true;
 };
 const notify=(userId,title,body)=>db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)").run(userId,title,body);
+const businessToday=()=>{
+ const parts=new Intl.DateTimeFormat("en-CA",{timeZone:process.env.BUSINESS_TIME_ZONE||"Europe/Moscow",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+ const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+ return values.year+"-"+values.month+"-"+values.day;
+};
+const shiftDate=(value,days)=>{
+ const date=new Date(value+"T00:00:00.000Z");
+ date.setUTCDate(date.getUTCDate()+days);
+ return date.toISOString().slice(0,10);
+};
+const dispatchBookingReminders=()=>{
+ const today=businessToday(),tomorrow=shiftDate(today,1);
+ const categories=[
+  {type:"pickup_tomorrow",date:tomorrow,title:"Завтра получение автомобиля",query:"b.start_date=? AND b.status='confirmed'"},
+  {type:"return_tomorrow",date:tomorrow,title:"Завтра возврат автомобиля",query:"b.end_date=? AND b.status='confirmed'"},
+  {type:"return_overdue",date:today,title:"Просрочка возврата автомобиля",query:"b.end_date<? AND b.status='confirmed'"}
+ ];
+ const insert=db.prepare("INSERT OR IGNORE INTO booking_reminders(booking_id,reminder_type,target_date) VALUES(?,?,?)");
+ const rows=db.prepare("SELECT b.id,b.user_id userId,b.start_date startDate,b.end_date endDate,c.name carName FROM bookings b JOIN cars c ON c.id=b.car_id WHERE "+categories.map(x=>"("+x.query+" AND COALESCE(b.review_status,'approved')='approved')").join(" OR ")+" ORDER BY b.id").all(tomorrow,tomorrow,today);
+ let sent=0;
+ for(const row of rows){
+  for(const item of categories){
+   const matches=item.type==="pickup_tomorrow"?row.startDate===tomorrow:item.type==="return_tomorrow"?row.endDate===tomorrow:row.endDate<today;
+   if(!matches)continue;
+   const created=insert.run(row.id,item.type,item.date);
+   if(!created.changes)continue;
+   const detail=item.type==="pickup_tomorrow"?"Дата получения: "+row.startDate+".":item.type==="return_tomorrow"?"Плановая дата возврата: "+row.endDate+".":"Плановая дата возврата была "+row.endDate+". Свяжитесь с TopAvto, чтобы согласовать возврат.";
+   notify(row.userId,item.title,"Автомобиль "+row.carName+", бронирование №"+row.id+". "+detail);
+   sent++;
+  }
+ }
+ return {sent,today,tomorrow};
+};
 const notifyAdmin=(message)=>{
  const botToken=process.env.TELEGRAM_BOT_TOKEN,chatId=process.env.TELEGRAM_CHAT_ID;
  if(!botToken||!chatId)return;
@@ -976,6 +1009,14 @@ const expirePendingBookingHolds=()=>{
 expirePendingBookingHolds();
 const bookingHoldExpiryTimer=setInterval(expirePendingBookingHolds,60_000);
 bookingHoldExpiryTimer.unref?.();
+dispatchBookingReminders();
+const bookingReminderTimer=setInterval(dispatchBookingReminders,30*60_000);
+bookingReminderTimer.unref?.();
+app.post("/api/admin/booking-reminders/run",auth,operationsAccess,(req,res)=>{
+ const result=dispatchBookingReminders();
+ writeAudit(req,"booking.reminders.dispatch","booking_reminders",null,result);
+ res.json({ok:true,...result});
+});
 app.post("/api/payments/tbank/notification",(req,res)=>{
  const payload=req.body||{};
  if(!verifyTbankNotification(payload))return res.status(403).type("text/plain").send("Invalid token");
