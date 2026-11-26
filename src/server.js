@@ -223,7 +223,7 @@ app.patch("/api/admin/promos/:id",auth,admin,(req,res)=>{
 });
 const backupJobAuth=(req,res,next)=>{
  const expected=process.env.BACKUP_JOB_TOKEN||"";
- const provided=(req.get("authorization")||"").replace(/^Bearer\\s+/i,"");
+ const provided=(req.get("authorization")||"").replace(/^Bearer\s+/i,"");
  if(expected.length<32)return res.status(503).json({error:"Автоматическое резервирование не настроено"});
  const supplied=Buffer.from(provided),configured=Buffer.from(expected);
  if(supplied.length!==configured.length||!crypto.timingSafeEqual(supplied,configured))return res.status(401).json({error:"Недействительный токен резервного копирования"});
