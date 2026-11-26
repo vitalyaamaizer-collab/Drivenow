@@ -1276,7 +1276,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
   signatureText:z.string().trim().min(2).max(120),
   signatureData:z.string().min(100).max(200000).regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/),
   damageMarks:z.array(z.object({x:z.number().int().min(0).max(1000),y:z.number().int().min(0).max(1000),kind:z.enum(["scratch","dent","chip","crack"])})).max(30).default([]),
-  inventory:z.array(z.object({key:z.enum(["second_key","spare_wheel","jack","tools","triangle","first_aid","extinguisher","mats","documents"]),present:z.boolean()})).length(9)
+  inventory:z.array(z.object({key:z.enum(["second_key","spare_wheel","jack","tools","triangle","first_aid","extinguisher","mats","documents"]),present:z.boolean()})).max(9).default([])
  }).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel),damageMarks:damageMarksInput,inventory:inventoryInput});
  if(!p.success){cleanup();return res.status(400).json({error:"Проверьте данные осмотра"});}
  if(p.data.signatureText!==p.data.signedBy){cleanup();return res.status(400).json({error:"Повторное ФИО должно полностью совпадать"});}
