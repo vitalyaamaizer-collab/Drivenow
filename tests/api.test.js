@@ -55,6 +55,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       PORT: String(port),
       CORS_ORIGIN: base,
       AUTH_RATE_LIMIT: "100",
+      API_RATE_LIMIT: "1000",
       DATABASE_FILE: path.join(directory, "test.sqlite"),
       PRIVATE_UPLOADS_DIR: path.join(directory, "uploads"),
       JWT_SECRET: "test-only-secret-that-is-longer-than-thirty-two-characters",
