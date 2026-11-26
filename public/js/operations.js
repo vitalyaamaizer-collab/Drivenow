@@ -195,16 +195,16 @@ $('expenseForm').onsubmit=async e=>{
 };
 async function loadMaintenance(){
  try{
-  const [data,carsData,alertData]=await Promise.all([api('/admin/maintenance'),api('/admin/cars'),api('/admin/maintenance/alerts?withinDays=7')]);
+  const [data,carsData,alertData]=await Promise.all([api('/admin/maintenance'),api('/admin/cars'),api('/admin/maintenance/alerts?withinDays=7&withinKm=500')]);
   const select=$('maintenanceCar'),selected=select.value;
   select.innerHTML=(carsData.cars||[]).map(c=>`<option value="${c.id}">${esc(c.name)} · #${c.id}</option>`).join('');
   if(selected)select.value=selected;
   const alerts=alertData.alerts||[];
   $('maintenanceAlerts').innerHTML=alerts.length
-   ?'<p><b>Просрочено: '+alertData.counts.overdue+'</b> · Скоро: '+alertData.counts.dueSoon+'</p><div class="ops-js-style-2"><table><thead><tr><th>Статус</th><th>Автомобиль</th><th>Работы</th><th>Дата</th><th>Срок</th></tr></thead><tbody>'+alerts.map(a=>`<tr><td><span class="pill ${a.alertType==='overdue'?'cancelled':'confirmed'}">${a.alertType==='overdue'?'Просрочено':'Скоро'}</span></td><td>${esc(a.carName)}</td><td>${esc(a.type)}</td><td>${esc(a.dueDate)}</td><td>${a.daysUntil<0?'Просрочено на '+Math.abs(a.daysUntil)+' дн.':'Через '+a.daysUntil+' дн.'}</td></tr>`).join('')+'</tbody></table></div>'
-   :'<p class="muted">Просроченных работ и ТО в ближайшие 7 дней нет.</p>';
+   ?'<p><b>Просрочено: '+alertData.counts.overdue+'</b> · Скоро: '+alertData.counts.dueSoon+' <span class="muted">(по дате или в пределах 500 км до планового пробега)</span></p><div class="ops-js-style-2"><table><thead><tr><th>Статус</th><th>Автомобиль</th><th>Работы</th><th>Срок по дате</th><th>Пробег</th></tr></thead><tbody>'+alerts.map(a=>`<tr><td><span class="pill ${a.alertType==='overdue'?'cancelled':'confirmed'}">${a.alertType==='overdue'?'Просрочено':'Скоро'}</span></td><td>${esc(a.carName)}</td><td>${esc(a.type)}</td><td>${a.daysUntil<0?'Просрочено на '+Math.abs(a.daysUntil)+' дн.':a.daysUntil+' дн.'}</td><td>${a.odometerKm==null?'Не задан':a.remainingKm<=0?'Превышение на '+Math.abs(a.remainingKm).toLocaleString('ru-RU')+' км':'Осталось '+a.remainingKm.toLocaleString('ru-RU')+' км'}</td></tr>`).join('')+'</tbody></table></div>'
+   :'<p class="muted">Просроченных работ и ТО в ближайшие 7 дней или 500 км нет.</p>';
   const rows=data.maintenance||[];
-  $('maintenanceRows').innerHTML=rows.length?'<div class="ops-js-style-2"><table><thead><tr><th>Автомобиль</th><th>Работы</th><th>Период</th><th>Пробег</th><th>Стоимость</th><th>Статус</th><th>Действия</th></tr></thead><tbody>'+rows.map(m=>{
+  $('maintenanceRows').innerHTML=rows.length?'<div class="ops-js-style-2"><table><thead><tr><th>Автомобиль</th><th>Работы</th><th>Период</th><th>Плановый пробег</th><th>Стоимость</th><th>Статус</th><th>Действия</th></tr></thead><tbody>'+rows.map(m=>{
    const state=({planned:'Запланировано',completed:'Выполнено',cancelled:'Отменено'})[m.status]||m.status;
    const actions=m.status==='planned'? `<div class="actions"><button class="btn primary" data-action="setMaintenanceStatus" data-action-event="click" data-action-args='[${m.id},"completed"]'>Выполнено</button><button class="btn" data-action="setMaintenanceStatus" data-action-event="click" data-action-args='[${m.id},"cancelled"]'>Отменить</button></div>`:(m.completedAt?esc(m.completedAt):'—');
    return `<tr><td>${esc(m.carName)}</td><td><b>${esc(m.type)}</b><br><small>${esc(m.description)}</small></td><td>${esc(m.dueDate)}${m.endDate&&m.endDate!==m.dueDate?` — ${esc(m.endDate)}`:""}${m.blocksBooking?'<br><small class="danger">Недоступен для аренды</small>':""}</td><td>${m.odometerKm==null?'—':m.odometerKm.toLocaleString('ru-RU')+' км'}</td><td>${money(m.cost)}</td><td>${state}</td><td>${actions}</td></tr>`;
