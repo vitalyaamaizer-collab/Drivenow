@@ -910,13 +910,14 @@ app.get("/api/admin/customers",auth,admin,(req,res)=>{
   SUM(CASE WHEN b.status='cancelled' THEN 1 ELSE 0 END) cancelledBookings,
   SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='pending' THEN 1 ELSE 0 END) pendingBookings,
   COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0) spent,
+  COALESCE(SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0) completedRevenue,
   MAX(b.created_at) lastBookingAt
   FROM users u LEFT JOIN bookings b ON b.user_id=u.id
   WHERE u.role='customer' AND (u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone,'') LIKE ?)
   GROUP BY u.id
   HAVING (?='all' OR (?='repeat' AND SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)>=2) OR (?='high_value' AND COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0)>=50000) OR (?='pending' AND SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='pending' THEN 1 ELSE 0 END)>0) OR (?='new' AND SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)=0) OR (?='vip' AND (SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)>=3 OR COALESCE(SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0)>=100000)) OR (?='at_risk' AND SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)>0 AND MAX(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN b.end_date END)<date('now','-90 days')))
   ORDER BY COALESCE(MAX(b.created_at),u.created_at) DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`,segment,segment,segment,segment,segment,segment,segment);
- res.json({customers:rows.map(row=>({...row,bookings:Number(row.bookings||0),completedBookings:Number(row.completedBookings||0),cancelledBookings:Number(row.cancelledBookings||0),pendingBookings:Number(row.pendingBookings||0),lastCompletedRentalAt:row.lastCompletedRentalAt||null,loyaltyPoints:Number(row.loyaltyPoints||0),spent:Number(row.spent||0)}))});
+ res.json({customers:rows.map(row=>({...row,bookings:Number(row.bookings||0),completedBookings:Number(row.completedBookings||0),cancelledBookings:Number(row.cancelledBookings||0),pendingBookings:Number(row.pendingBookings||0),lastCompletedRentalAt:row.lastCompletedRentalAt||null,loyaltyPoints:Number(row.loyaltyPoints||0),spent:Number(row.spent||0),completedRevenue:Number(row.completedRevenue||0)}))});
 });
 app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
  const id=Number(req.params.id);
