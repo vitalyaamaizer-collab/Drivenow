@@ -1327,23 +1327,23 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(restoredCar.response.status, 200);
 
   const extensionStart=dateOffset(200),extensionEnd=dateOffset(203),extensionTarget=dateOffset(205);
-  const extensionBooking=await call("/api/bookings",{method:"POST",headers:authHeaders,body:JSON.stringify({carId:newFleetCar.body.car.id,startDate:extensionStart,endDate:extensionEnd,customerName:"Тестовый клиент",customerPhone:"+79990000000"})});
+  const extensionBooking=await call("/api/bookings",{method:"POST",headers:customerAccessHeaders,body:JSON.stringify({carId:newFleetCar.body.car.id,startDate:extensionStart,endDate:extensionEnd,customerName:"Тестовый клиент",customerPhone:"+79990000000"})});
   assert.equal(extensionBooking.response.status,201);
   const extensionDb=new Database(path.join(directory,"test.sqlite"));
   extensionDb.prepare("UPDATE bookings SET review_status='approved' WHERE id=?").run(extensionBooking.body.booking.id);
   extensionDb.close();
-  const customerExtension=await call(`/api/bookings/${extensionBooking.body.booking.id}/extensions`,{method:"POST",headers:authHeaders,body:JSON.stringify({endDate:extensionTarget})});
+  const customerExtension=await call(`/api/bookings/${extensionBooking.body.booking.id}/extensions`,{method:"POST",headers:customerAccessHeaders,body:JSON.stringify({endDate:extensionTarget})});
   assert.equal(customerExtension.response.status,201,"customer can request an extension for an approved booking");
   assert.ok(customerExtension.body.additionalAmount>=0);
-  const duplicateExtension=await call(`/api/bookings/${extensionBooking.body.booking.id}/extensions`,{method:"POST",headers:authHeaders,body:JSON.stringify({endDate:dateOffset(206)})});
+  const duplicateExtension=await call(`/api/bookings/${extensionBooking.body.booking.id}/extensions`,{method:"POST",headers:customerAccessHeaders,body:JSON.stringify({endDate:dateOffset(206)})});
   assert.equal(duplicateExtension.response.status,409,"only one pending extension request is allowed per booking");
-  assert.equal((await call("/api/admin/extension-requests",{headers:authHeaders})).response.status,403,"customers cannot review extension requests");
+  assert.equal((await call("/api/admin/extension-requests",{headers:customerAccessHeaders})).response.status,403,"customers cannot review extension requests");
   const pendingExtensions=await call("/api/admin/extension-requests",{headers:adminHeaders});
   assert.ok(pendingExtensions.body.requests.some(item=>item.id===customerExtension.body.id&&item.status==="requested"));
   const approvedExtension=await call(`/api/admin/extension-requests/${customerExtension.body.id}`,{method:"PATCH",headers:adminHeaders,body:JSON.stringify({status:"approved"})});
   assert.equal(approvedExtension.response.status,200,"staff approval must apply the new rental end date");
   assert.equal(approvedExtension.body.newEndDate,extensionTarget);
-  const bookingsAfterExtension=await call("/api/bookings",{headers:authHeaders});
+  const bookingsAfterExtension=await call("/api/bookings",{headers:customerAccessHeaders});
   const extendedBooking=bookingsAfterExtension.body.bookings.find(item=>item.id===extensionBooking.body.booking.id);
   assert.equal(extendedBooking.endDate,extensionTarget);
   assert.equal(extendedBooking.days,5);
