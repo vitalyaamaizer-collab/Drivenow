@@ -1247,20 +1247,20 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(savedIncident.repairCost, 12500);
   assert.equal(savedIncident.repairDescription, "Замена и окраска переднего бампера");
   assert.equal(savedIncident.repairStatus, "not_assessed");
-  const repairPlanned = await call(\`/api/admin/incidents/\${incident.incidentId}/repair-status\`, {
+  const repairPlanned = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "planned" })
   });
   assert.equal(repairPlanned.response.status, 200);
   assert.equal(repairPlanned.body.repairStatus, "planned");
-  const repairStarted = await call(\`/api/admin/incidents/\${incident.incidentId}/repair-status\`, {
+  const repairStarted = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "in_progress" })
   });
   assert.equal(repairStarted.response.status, 200);
-  const repairWithoutDetails = await call(\`/api/admin/incidents/\${incident.incidentId}/repair-status\`, {
+  const repairWithoutDetails = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed" })
   });
   assert.equal(repairWithoutDetails.response.status, 400, "repair completion requires a work description");
-  const repairCompleted = await call(\`/api/admin/incidents/\${incident.incidentId}/repair-status\`, {
+  const repairCompleted = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed", repairDescription: "Замена и окраска переднего бампера" })
   });
   assert.equal(repairCompleted.response.status, 200);
