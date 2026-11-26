@@ -1127,6 +1127,9 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const backupResponse = await fetch(base + "/api/admin/backup", { headers: adminHeaders });
   assert.equal(backupResponse.status, 200);
   assert.ok((backupResponse.headers.get("content-type") || "").includes("gzip"));
+  assert.equal(backupResponse.headers.get("cache-control"), "private, no-store", "sensitive backup archives must never be cached");
+  assert.equal(backupResponse.headers.get("pragma"), "no-cache");
+  assert.equal(backupResponse.headers.get("x-content-type-options"), "nosniff");
   const backupBytes = await backupResponse.arrayBuffer();
   assert.ok(backupBytes.byteLength > 500);
   const backupArchivePath = path.join(directory, "topavto-test-backup.tar.gz");
