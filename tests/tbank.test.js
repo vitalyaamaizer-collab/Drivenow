@@ -57,7 +57,8 @@ test("rejects missing, malformed, and incorrect tokens", () => {
   delete missing.Token;
   assert.equal(verifyTbankNotification(missing), false);
 
-  const malformed = notification({ Token: "not-a-token" });
+  const malformed = notification();
+  malformed.Token = "not-a-token";
   assert.equal(verifyTbankNotification(malformed), false);
 
   const incorrect = notification();
