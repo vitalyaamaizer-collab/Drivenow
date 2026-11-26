@@ -1306,7 +1306,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
   signatureText:z.string().trim().min(2).max(120),
   signatureData:z.string().min(100).max(200000).regex(/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/),
   damageMarks:z.array(z.object({x:z.number().int().min(0).max(1000),y:z.number().int().min(0).max(1000),kind:z.enum(["scratch","dent","chip","crack"])})).max(30).default([]),
-  inventory:z.array(z.object({key:z.enum(["second_key","spare_wheel","jack","tools","triangle","first_aid","extinguisher","mats","documents"]),present:z.boolean()})).max(9).default([])
+  inventory:z.array(z.object({key:z.enum(["second_key","spare_wheel","jack","tools","triangle","first_aid","extinguisher","mats","documents"]),status:z.enum(["present","missing","not_applicable","not_checked"]).optional(),present:z.boolean().optional()}).refine(item=>item.status!==undefined||typeof item.present==="boolean")).max(9).default([])
  }).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel),damageMarks:damageMarksInput,inventory:inventoryInput});
  if(!p.success){cleanup();return res.status(400).json({error:"Проверьте данные осмотра"});}
  if(p.data.signatureText!==p.data.signedBy){cleanup();return res.status(400).json({error:"Повторное ФИО должно полностью совпадать"});}
@@ -1322,7 +1322,8 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  if(previous&&p.data.odometerKm<previous.odometer_km){cleanup();return res.status(400).json({error:"Пробег не может быть меньше предыдущего показания"});}
  try{
   const save=db.transaction(()=>{
-   const inserted=db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text,signature_data,damage_marks_json,inventory_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,files[0]?.filename||null,p.data.signedBy,p.data.signatureText,p.data.signatureData,JSON.stringify(p.data.damageMarks),JSON.stringify(p.data.inventory));
+   const normalizedInventory=p.data.inventory.map(item=>({key:item.key,status:item.status??(item.present?"present":"missing")}));
+   const inserted=db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text,signature_data,damage_marks_json,inventory_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,files[0]?.filename||null,p.data.signedBy,p.data.signatureText,p.data.signatureData,JSON.stringify(p.data.damageMarks),JSON.stringify(normalizedInventory));
    const eventId=Number(inserted.lastInsertRowid),addPhoto=db.prepare("INSERT INTO vehicle_event_photos(vehicle_event_id,original_name,stored_name,mime_type) VALUES(?,?,?,?)");
    for(const file of files)addPhoto.run(eventId,path.basename(file.originalname).slice(0,180)||"photo",file.filename,file.mimetype);
    return eventId;
