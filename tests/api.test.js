@@ -1257,7 +1257,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(repairStarted.response.status, 200);
   const repairWithoutDetails = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
-    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed" })
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed", repairDescription: "" })
   });
   assert.equal(repairWithoutDetails.response.status, 400, "repair completion requires a work description");
   const repairCompleted = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
