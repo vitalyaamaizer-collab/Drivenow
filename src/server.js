@@ -1576,6 +1576,28 @@ app.patch("/api/admin/cars/:id/restore",auth,admin,(req,res)=>{
  writeAudit(req,"car.restore","car",id,{});
  res.json({ok:true});
 });
+app.get("/api/admin/preparation",auth,fleetAccess,(req,res)=>{
+ const rows=db.prepare(`SELECT c.id carId,c.name carName,c.active,COALESCE(p.checklist_json,'{}') checklistJson,COALESCE(p.notes,'') notes,p.updated_at updatedAt,u.name updatedBy
+ FROM cars c LEFT JOIN vehicle_preparation_checks p ON p.car_id=c.id LEFT JOIN users u ON u.id=p.updated_by
+ WHERE c.active=1 ORDER BY c.name`).all();
+ const items=rows.map(row=>{let checklist={};try{checklist=JSON.parse(row.checklistJson||'{}')}catch{}return {carId:row.carId,carName:row.carName,checklist,notes:row.notes,updatedAt:row.updatedAt,updatedBy:row.updatedBy,ready:['washed','fuelled','tires','lights','fluids','documents','equipment','interior'].every(key=>checklist[key]===true)}});
+ res.json({items});
+});
+app.put("/api/admin/cars/:id/preparation",auth,fleetAccess,(req,res)=>{
+ const carId=Number(req.params.id);
+ if(!Number.isSafeInteger(carId)||carId<1)return res.status(400).json({error:"Некорректный автомобиль"});
+ if(!db.prepare("SELECT id FROM cars WHERE id=? AND active=1").get(carId))return res.status(404).json({error:"Активный автомобиль не найден"});
+ const checklistSchema=z.object({washed:z.boolean(),fuelled:z.boolean(),tires:z.boolean(),lights:z.boolean(),fluids:z.boolean(),documents:z.boolean(),equipment:z.boolean(),interior:z.boolean()}).strict();
+ const p=z.object({checklist:checklistSchema,notes:z.string().trim().max(1000).optional().default("")}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Отметьте все пункты чек-листа корректно"});
+ db.prepare(`INSERT INTO vehicle_preparation_checks(car_id,checklist_json,notes,updated_by,updated_at)
+ VALUES(?,?,?,?,CURRENT_TIMESTAMP)
+ ON CONFLICT(car_id) DO UPDATE SET checklist_json=excluded.checklist_json,notes=excluded.notes,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP`)
+ .run(carId,JSON.stringify(p.data.checklist),p.data.notes,req.user.id);
+ const ready=Object.values(p.data.checklist).every(Boolean);
+ writeAudit(req,"vehicle.preparation.update","car",carId,{ready,completedItems:Object.values(p.data.checklist).filter(Boolean).length});
+ res.json({ok:true,ready,updatedAt:db.prepare("SELECT updated_at updatedAt FROM vehicle_preparation_checks WHERE car_id=?").get(carId).updatedAt});
+});
 app.get("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
  const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.end_date endDate,m.blocks_booking blocksBooking,m.odometer_km odometerKm,m.cost,m.status,m.completed_at completedAt,m.created_at createdAt FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id ORDER BY CASE m.status WHEN 'planned' THEN 0 ELSE 1 END,m.due_date ASC,m.created_at DESC`).all().map(x=>({...x,blocksBooking:!!x.blocksBooking}));
  res.json({maintenance:rows});
