@@ -1227,7 +1227,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  }catch(error){cleanup();console.error("Vehicle inspection save failed:",error.message);return res.status(500).json({error:"Не удалось сохранить осмотр"});}
 }));
 app.get("/api/admin/incidents",auth,operationsAccess,(req,res)=>{
- const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.car_id carId,c.name carName,b.customer_name customerName,b.start_date startDate,b.end_date endDate,i.incident_type incidentType,i.description,i.amount,i.charge_customer chargeCustomer,i.status,i.penalty_id penaltyId,i.photo_stored_name photoStoredName,u.name reportedBy,i.created_at createdAt FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id JOIN cars c ON c.id=i.car_id LEFT JOIN users u ON u.id=i.reported_by ORDER BY i.id DESC LIMIT 300`).all().map(x=>({...x,chargeCustomer:!!x.chargeCustomer,photoAvailable:!!x.photoStoredName,photoStoredName:undefined}));
+ const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.car_id carId,c.name carName,b.customer_name customerName,b.start_date startDate,b.end_date endDate,i.incident_type incidentType,i.description,i.amount,i.incident_date incidentDate,i.fine_reference fineReference,i.repair_cost repairCost,i.repair_description repairDescription,i.charge_customer chargeCustomer,i.status,i.penalty_id penaltyId,i.photo_stored_name photoStoredName,u.name reportedBy,i.created_at createdAt FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id JOIN cars c ON c.id=i.car_id LEFT JOIN users u ON u.id=i.reported_by ORDER BY i.id DESC LIMIT 300`).all().map(x=>({...x,chargeCustomer:!!x.chargeCustomer,photoAvailable:!!x.photoStoredName,photoStoredName:undefined}));
  res.json({incidents});
 });
 app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>upload.single("photo")(req,res,err=>{
@@ -1240,27 +1240,38 @@ app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>up
   incidentType:z.enum(["damage","accident","traffic_fine","fuel","other"]),
   description:z.string().trim().min(3).max(1000),
   amount:z.number().int().min(0).max(1000000),
+  incidentDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),
+  fineReference:z.string().trim().max(100),
+  repairCost:z.number().int().min(0).max(10000000),
+  repairDescription:z.string().trim().max(500),
   chargeCustomer:z.boolean()
- }).safeParse({...req.body,amount:Number(req.body.amount||0),chargeCustomer});
- if(!p.success||(chargeCustomer&&p.data.amount<=0)){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Проверьте тип инцидента, описание и сумму"});}
+ }).safeParse({...req.body,amount:Number(req.body.amount||0),incidentDate:String(req.body.incidentDate||new Date().toISOString().slice(0,10)),fineReference:String(req.body.fineReference||""),repairCost:Number(req.body.repairCost||0),repairDescription:String(req.body.repairDescription||""),chargeCustomer});
+ if(!p.success||!isDateOnly(p.data.incidentDate)||(chargeCustomer&&p.data.amount<=0)||(p.data.repairCost>0&&!p.data.repairDescription.trim())){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Проверьте тип, дату, описание, сумму начисления и данные ремонта"});}
+ if(p.data.incidentType==="traffic_fine"&&!p.data.fineReference.trim()){if(req.file)fs.unlinkSync(req.file.path);return res.status(400).json({error:"Для штрафа ПДД укажите номер постановления"});}
  const bookingId=Number(req.params.id),booking=db.prepare("SELECT id,user_id userId,car_id carId FROM bookings WHERE id=?").get(bookingId);
  if(!booking){if(req.file)fs.unlinkSync(req.file.path);return res.status(404).json({error:"Бронирование не найдено"});}
  try{
   const result=db.transaction(()=>{
-   const incident=db.prepare("INSERT INTO vehicle_incidents(booking_id,car_id,incident_type,description,amount,charge_customer,status,photo_stored_name,photo_original_name,reported_by) VALUES(?,?,?,?,?,?,?, ?,?,?)")
-    .run(bookingId,booking.carId,p.data.incidentType,p.data.description,p.data.amount,chargeCustomer?1:0,chargeCustomer?"charged":"reported",req.file?.filename||null,req.file?.originalname||null,req.user.id);
-   const incidentId=Number(incident.lastInsertRowid);let penaltyId=null;
+   const incident=db.prepare("INSERT INTO vehicle_incidents(booking_id,car_id,incident_type,description,amount,incident_date,fine_reference,repair_cost,repair_description,charge_customer,status,photo_stored_name,photo_original_name,reported_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run(bookingId,booking.carId,p.data.incidentType,p.data.description,p.data.amount,p.data.incidentDate,p.data.fineReference,p.data.repairCost,p.data.repairDescription,chargeCustomer?1:0,chargeCustomer?"charged":"reported",req.file?.filename||null,req.file?.originalname||null,req.user.id);
+   const incidentId=Number(incident.lastInsertRowid);let penaltyId=null,repairExpenseId=null;
    if(chargeCustomer){
     const reason=("Инцидент ("+p.data.incidentType+"): "+p.data.description).slice(0,300);
     const penalty=db.prepare("INSERT INTO penalties(booking_id,reason,amount) VALUES(?,?,?)").run(bookingId,reason,p.data.amount);
     penaltyId=Number(penalty.lastInsertRowid);
     db.prepare("UPDATE vehicle_incidents SET penalty_id=? WHERE id=?").run(penaltyId,incidentId);
    }
-   return {incidentId,penaltyId};
+   if(p.data.repairCost>0){
+    const expense=db.prepare("INSERT INTO vehicle_expenses(car_id,category,expense_date,amount,description,created_by) VALUES(?,'other',?,?,?,?)")
+     .run(booking.carId,p.data.incidentDate,p.data.repairCost,("Ремонт по инциденту #"+incidentId+": "+p.data.repairDescription).slice(0,500),req.user.id);
+    repairExpenseId=Number(expense.lastInsertRowid);
+    db.prepare("UPDATE vehicle_incidents SET repair_expense_id=? WHERE id=?").run(repairExpenseId,incidentId);
+   }
+   return {incidentId,penaltyId,repairExpenseId};
   })();
   if(result.penaltyId)notify(booking.userId,"Дополнительный платёж",`По бронированию №${bookingId} добавлено начисление за инцидент. Сумма: ${p.data.amount} ₽.`);
   notifyAdmin("TopAvto: зафиксирован инцидент по бронированию №"+bookingId+". Тип: "+p.data.incidentType+".");
-  writeAudit(req,"incident.create","vehicle_incident",result.incidentId,{bookingId,carId:booking.carId,incidentType:p.data.incidentType,amount:p.data.amount,chargeCustomer,photoAttached:!!req.file,penaltyId:result.penaltyId});
+  writeAudit(req,"incident.create","vehicle_incident",result.incidentId,{bookingId,carId:booking.carId,incidentType:p.data.incidentType,incidentDate:p.data.incidentDate,amount:p.data.amount,repairCost:p.data.repairCost,chargeCustomer,photoAttached:!!req.file,penaltyId:result.penaltyId,repairExpenseId:result.repairExpenseId});
   res.status(201).json(result);
  }catch(error){
   if(req.file)try{fs.unlinkSync(req.file.path)}catch{}
