@@ -42,6 +42,9 @@ img,video,canvas,svg{max-width:100%}
 
 /* Vehicle condition map and touch signature */
 .damage-section{display:grid;gap:10px;margin:12px 0;padding:12px;border:1px solid #e4e8f0;border-radius:12px;background:#fbfcfe}
+.inventory-checklist{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+.inventory-item{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid #e4e8f0;border-radius:9px;background:#fff;font-size:14px}
+.inventory-item input{width:18px;height:18px;accent-color:#175cd3;flex:0 0 auto}
 .damage-tools{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
 .damage-tools .field{max-width:220px}
 .damage-map{display:block;width:230px;max-width:100%;height:auto;cursor:crosshair;touch-action:pan-y;border:1px solid #e4e8f0;border-radius:12px;background:#fff}
@@ -49,6 +52,9 @@ img,video,canvas,svg{max-width:100%}
 .signature-pad-wrap{display:grid;gap:8px;margin:12px 0}
 .signature-pad{display:block;width:100%;height:auto;min-height:110px;border:1px solid #98a2b3;border-radius:10px;background:#fff;touch-action:none;cursor:crosshair}
 .inspection-event{padding:10px 0;border-top:1px solid #edf0f5}
+.inspection-comparison{margin:12px 0;padding:12px;border:1px solid #d0d5dd;border-radius:10px;background:#f8fafc}
+.inspection-comparison p{margin:6px 0;font-size:14px}
+.inspection-comparison .danger{color:#b42318;font-weight:600}
 .inspection-event:first-child{border-top:0}
 @media(max-width:650px){.damage-tools{display:grid;grid-template-columns:1fr}.damage-tools .field{max-width:none}.signature-pad{min-height:100px}}
 
