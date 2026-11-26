@@ -98,14 +98,14 @@ function renderOperationsQueue(operations,documents){
  const today=queueDate(localDate(new Date())),week=new Date(today);week.setDate(week.getDate()+7);
  const pending=operations.filter(x=>x.bookingStatus==='confirmed'&&x.reviewStatus==='pending');
  const pickups=operations.filter(x=>x.bookingStatus==='confirmed'&&x.reviewStatus==='approved'&&!x.events.some(e=>e.type==='handover')&&queueDate(x.startDate)<=week);
- const openReturns=operations.filter(x=>['confirmed','completed'].includes(x.bookingStatus)&&x.events.some(e=>e.type==='handover')&&!x.events.some(e=>e.type==='return'));
+ const openReturns=operations.filter(x=>['confirmed','completed'].includes(x.bookingStatus)&&x.events.some(e=>e.type==='handover')&&!x.events.some(e=>e.type==='return')&&queueDate(x.endDate)<=week);
  const overdue=openReturns.filter(x=>queueDate(x.endDate)<today);
  const tasks=pending.map(x=>({kind:'documents',priority:0,booking:x,title:'Проверить документы',detail:'Заявка ожидает решения'}))
   .concat(pickups.map(x=>({kind:'pickup',priority:1,booking:x,title:'Подготовить автомобиль к выдаче',detail:'Выдача: '+queueDateLabel(x.startDate)})))
   .concat(openReturns.map(x=>({kind:queueDate(x.endDate)<today?'overdue':'return',priority:queueDate(x.endDate)<today?0:2,booking:x,title:queueDate(x.endDate)<today?'Просрочен возврат':'Ожидается возврат',detail:'Плановый возврат: '+queueDateLabel(x.endDate)})))
   .sort((a,b)=>a.priority-b.priority||String(a.booking.startDate).localeCompare(String(b.booking.startDate)));
  const filter=$('operationsQueueFilter').value,visible=filter==='all'?tasks:tasks.filter(t=>t.kind===filter);
- $('operationsQueueMetrics').innerHTML=[['Проверка документов',pending.length,'documents'],['Подготовка выдачи',pickups.length,'pickup'],['Открытые возвраты',openReturns.length,'return'],['Просроченные возвраты',overdue.length,'overdue']].map(x=>'<button class="ops-queue-metric" type="button" data-queue-filter="'+x[2]+'"><span>'+x[0]+'</span><b>'+x[1]+'</b></button>').join('');
+ $('operationsQueueMetrics').innerHTML=[['Проверка документов',pending.length,'documents'],['Подготовка выдачи',pickups.length,'pickup'],['Возвраты за 7 дней',openReturns.length,'return'],['Просроченные возвраты',overdue.length,'overdue']].map(x=>'<button class="ops-queue-metric" type="button" data-queue-filter="'+x[2]+'"><span>'+x[0]+'</span><b>'+x[1]+'</b></button>').join('');
  $('operationsQueueRows').innerHTML=visible.length?visible.map(t=>{
   const x=t.booking,docs=documents.filter(d=>Number(d.bookingId)===Number(x.bookingId));
   const approved=docs.filter(d=>d.status==='approved').length,pendingDocs=docs.filter(d=>d.status==='pending').length,rejected=docs.filter(d=>d.status==='rejected').length;
