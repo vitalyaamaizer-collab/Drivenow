@@ -568,6 +568,85 @@ app.post("/api/bookings",auth,(req,res)=>{
   throw e;
  }
 });
+const extensionQuote=booking=>{
+ const car=db.prepare("SELECT * FROM cars WHERE id=?").get(booking.car_id);
+ const days=diff(booking.start_date,booking.end_date),rate=rentalRateFor(car,days);
+ const longDiscount=longRentalSavings(car,days,rate);
+ const extras=db.prepare("SELECT price_type,price_each,quantity FROM booking_extras WHERE booking_id=?").all(booking.id);
+ const extrasTotal=extras.reduce((sum,item)=>sum+(item.price_type==="daily"?item.price_each*days:item.price_each)*item.quantity,0);
+ const calculated=Math.max(booking.total_price,days*rate-longDiscount-(booking.discount_amount||0)-(booking.loyalty_discount||0)+extrasTotal);
+ return {days,rate,longDiscount,extrasTotal,totalPrice:calculated,additionalAmount:Math.max(0,calculated-booking.total_price)};
+};
+app.post("/api/bookings/:id/extensions",auth,(req,res)=>{
+ const p=z.object({endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)}).safeParse(req.body);
+ if(!p.success||!isDateOnly(p.data?.endDate))return res.status(400).json({error:"Укажите корректную новую дату возврата"});
+ const id=Number(req.params.id),booking=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(id,req.user.id);
+ if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
+ if(booking.status!=="confirmed"||booking.review_status!=="approved")return res.status(409).json({error:"Продлить можно только подтверждённую бронь"});
+ if(p.data.endDate<=booking.end_date)return res.status(400).json({error:"Новая дата возврата должна быть позже текущей"});
+ const today=new Date().toISOString().slice(0,10);
+ if(booking.end_date<today)return res.status(409).json({error:"Срок аренды уже завершён. Свяжитесь с менеджером"});
+ const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status IN ('confirmed','completed') AND (review_status='approved' OR review_status IS NULL) AND start_date<? AND end_date>? LIMIT 1").get(booking.car_id,id,p.data.endDate,booking.end_date);
+ if(overlap)return res.status(409).json({error:"Автомобиль уже забронирован после текущей даты возврата"});
+ const maintenance=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? LIMIT 1").get(booking.car_id,p.data.endDate,booking.end_date);
+ if(maintenance)return res.status(409).json({error:"В этот период запланировано обслуживание автомобиля"});
+ const pending=db.prepare("SELECT id FROM booking_extension_requests WHERE booking_id=? AND status='requested'").get(id);
+ if(pending)return res.status(409).json({error:"Запрос на продление уже ожидает решения"});
+ const quote=extensionQuote(booking);
+ try{
+  const result=db.prepare("INSERT INTO booking_extension_requests(booking_id,user_id,base_end_date,requested_end_date,quoted_total_price,additional_amount) VALUES(?,?,?,?,?,?)")
+   .run(id,req.user.id,booking.end_date,p.data.endDate,quote.totalPrice,quote.additionalAmount);
+  const requestId=Number(result.lastInsertRowid);
+  writeAudit(req,"booking.extension.request","booking_extension_request",requestId,{bookingId:id,baseEndDate:booking.end_date,requestedEndDate:p.data.endDate,additionalAmount:quote.additionalAmount});
+  notifyAdmin("TopAvto: запрос на продление аренды №"+id+" до "+p.data.endDate+". Требуется решение владельца или управляющего.");
+  res.status(201).json({id:requestId,status:"requested",baseEndDate:booking.end_date,requestedEndDate:p.data.endDate,additionalAmount:quote.additionalAmount,quotedTotalPrice:quote.totalPrice});
+ }catch(error){if(String(error.message||"").includes("UNIQUE"))return res.status(409).json({error:"Запрос на продление уже ожидает решения"});throw error}
+});
+app.get("/api/bookings/:id/extensions",auth,(req,res)=>{
+ const booking=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
+ if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
+ const requests=db.prepare("SELECT id,base_end_date baseEndDate,requested_end_date requestedEndDate,quoted_total_price quotedTotalPrice,additional_amount additionalAmount,status,review_note reviewNote,created_at createdAt,updated_at updatedAt FROM booking_extension_requests WHERE booking_id=? ORDER BY id DESC").all(booking.id);
+ res.json({requests});
+});
+app.get("/api/admin/extension-requests",auth,admin,(req,res)=>{
+ const requests=db.prepare(`SELECT r.id,r.booking_id bookingId,r.user_id userId,r.base_end_date baseEndDate,r.requested_end_date requestedEndDate,r.quoted_total_price quotedTotalPrice,r.additional_amount additionalAmount,r.status,r.review_note reviewNote,r.created_at createdAt,
+ b.status bookingStatus,b.review_status reviewStatus,b.end_date currentEndDate,b.car_id carId,c.name carName,u.name customerName,u.phone customerPhone
+ FROM booking_extension_requests r JOIN bookings b ON b.id=r.booking_id JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=r.user_id
+ ORDER BY CASE r.status WHEN 'requested' THEN 0 ELSE 1 END,r.created_at DESC LIMIT 300`).all();
+ res.json({requests});
+});
+app.patch("/api/admin/extension-requests/:id",auth,admin,(req,res)=>{
+ const p=z.object({status:z.enum(["approved","rejected"]),note:z.string().trim().max(500).optional().default("")}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Проверьте решение и комментарий"});
+ const id=Number(req.params.id),request=db.prepare("SELECT * FROM booking_extension_requests WHERE id=?").get(id);
+ if(!request)return res.status(404).json({error:"Запрос на продление не найден"});
+ if(request.status!=="requested")return res.status(409).json({error:"По запросу уже принято решение"});
+ const booking=db.prepare("SELECT * FROM bookings WHERE id=?").get(request.booking_id);
+ if(!booking||booking.status!=="confirmed"||booking.review_status!=="approved")return res.status(409).json({error:"Бронирование больше не активно"});
+ if(booking.end_date!==request.base_end_date)return res.status(409).json({error:"Дата бронирования уже изменилась. Создайте новый запрос"});
+ if(p.data.status==="approved"){
+  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status IN ('confirmed','completed') AND (review_status='approved' OR review_status IS NULL) AND start_date<? AND end_date>? LIMIT 1").get(booking.car_id,booking.id,request.requested_end_date,booking.end_date);
+  if(overlap)return res.status(409).json({error:"Нельзя продлить: после текущей даты возврата уже есть бронь"});
+  const maintenance=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND COALESCE(end_date,due_date)>? LIMIT 1").get(booking.car_id,request.requested_end_date,booking.end_date);
+  if(maintenance)return res.status(409).json({error:"Нельзя продлить: на этот период запланировано обслуживание"});
+  const updated={...booking,end_date:request.requested_end_date};
+  const quote=extensionQuote(updated);
+  db.transaction(()=>{
+   const change=db.prepare("UPDATE bookings SET end_date=?,days=?,price_per_day=?,long_rental_discount=?,extras_total=?,total_price=? WHERE id=? AND end_date=? AND status='confirmed'").run(request.requested_end_date,quote.days,quote.rate,quote.longDiscount,quote.extrasTotal,quote.totalPrice,booking.id,request.base_end_date);
+   if(!change.changes)throw new Error("BOOKING_CHANGED");
+   db.prepare("UPDATE booking_extension_requests SET status='approved',reviewed_by=?,review_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='requested'").run(req.user.id,p.data.note,id);
+   db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?)").run(booking.id,"confirmed","confirmed","Продление аренды одобрено до "+request.requested_end_date,req.user.id,"admin");
+  })();
+  writeAudit(req,"booking.extension.approve","booking",booking.id,{requestId:id,newEndDate:request.requested_end_date,additionalAmount:quote.additionalAmount});
+  notify(request.user_id,"Продление аренды одобрено","Срок аренды автомобиля "+booking.car_id+" продлён до "+request.requested_end_date+". Доплата по расчёту: "+quote.additionalAmount+" ₽. Оплата будет подключена перед коммерческим запуском.");
+  res.json({ok:true,status:"approved",newEndDate:request.requested_end_date,additionalAmount:quote.additionalAmount});
+ }else{
+  db.prepare("UPDATE booking_extension_requests SET status='rejected',reviewed_by=?,review_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='requested'").run(req.user.id,p.data.note,id);
+  writeAudit(req,"booking.extension.reject","booking_extension_request",id,{bookingId:booking.id,note:p.data.note});
+  notify(request.user_id,"Продление аренды отклонено","Запрос на продление бронирования №"+booking.id+" отклонён."+ (p.data.note?" Причина: "+p.data.note:""));
+  res.json({ok:true,status:"rejected"});
+ }
+});
 app.get("/api/bookings",auth,(req,res)=>{
  expirePendingBookingHolds();
  const rows=db.prepare(`SELECT b.*,c.name car_name,

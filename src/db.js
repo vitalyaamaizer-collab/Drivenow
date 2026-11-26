@@ -591,6 +591,26 @@ if (!englishFleetNamesMigration) {
  `);
 
  
+ // Customer rental extension requests require explicit staff approval.
+ db.exec(`
+ CREATE TABLE IF NOT EXISTS booking_extension_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  booking_id INTEGER NOT NULL REFERENCES bookings(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  base_end_date TEXT NOT NULL,
+  requested_end_date TEXT NOT NULL,
+  quoted_total_price INTEGER NOT NULL CHECK(quoted_total_price>=0),
+  additional_amount INTEGER NOT NULL CHECK(additional_amount>=0),
+  status TEXT NOT NULL DEFAULT 'requested' CHECK(status IN ('requested','approved','rejected')),
+  review_note TEXT NOT NULL DEFAULT '',
+  reviewed_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT
+ );
+ CREATE UNIQUE INDEX IF NOT EXISTS idx_booking_extension_pending ON booking_extension_requests(booking_id) WHERE status='requested';
+ CREATE INDEX IF NOT EXISTS idx_booking_extension_status ON booking_extension_requests(status,created_at DESC);
+ `);
+
  // Latest vehicle preparation checklist; one current readiness snapshot per vehicle.
  db.exec(`
  CREATE TABLE IF NOT EXISTS vehicle_preparation_checks (
