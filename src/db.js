@@ -417,21 +417,13 @@ if (!englishFleetNamesMigration) {
  `);
 
  
- // Configurable long-rental tariff discounts.
+ // Per-booking savings from each vehicle's configured 7–13 and 14+ day rates.
  const longRentalColumns = db.pragma("table_info(bookings)");
  if (!longRentalColumns.some(column => column.name === "long_rental_discount")) {
   db.exec("ALTER TABLE bookings ADD COLUMN long_rental_discount INTEGER NOT NULL DEFAULT 0");
  }
- db.exec(`
- CREATE TABLE IF NOT EXISTS rental_discount_rules (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  min_days INTEGER NOT NULL UNIQUE CHECK(min_days>=2),
-  discount_percent INTEGER NOT NULL CHECK(discount_percent BETWEEN 1 AND 90),
-  active INTEGER NOT NULL DEFAULT 1,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
- );
- CREATE INDEX IF NOT EXISTS idx_rental_discount_rules_active ON rental_discount_rules(active,min_days DESC);
- `);
+ // The legacy rental_discount_rules table is intentionally not created or used.
+ // Existing installations may retain the old table; it is left untouched for data safety.
 
  
  // Append-only operational audit trail. Details must contain identifiers and non-sensitive metadata only.
