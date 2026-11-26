@@ -47,6 +47,8 @@ async function init(){
   if(firstTab&&!d.user.mustChangePassword)firstTab.click();
  }catch(e){$('login').classList.remove('hidden');$('staffLoginError').textContent=e.message}
 }
+$('incidentDate').value=localDate(new Date());
+$('incidentType').addEventListener('change',()=>{$('incidentFineReference').required=$('incidentType').value==='traffic_fine'});
 $('staffLoginForm').onsubmit=async e=>{
  e.preventDefault();$('staffLoginError').textContent='';
  try{
@@ -135,7 +137,7 @@ async function loadIncidents(){
   const rows=data.incidents||[];
   const typeLabels={damage:'Повреждение',accident:'ДТП',traffic_fine:'Штраф ПДД',fuel:'Топливо',other:'Другое'};
   const statusLabels={reported:'Зафиксирован',charged:'Начислено клиенту',resolved:'Решён',waived:'Списан'};
-  $('incidentRows').innerHTML=rows.length?'<div class="ops-js-style-2"><table><thead><tr><th>Дата</th><th>Бронь / авто</th><th>Тип и описание</th><th>Сумма</th><th>Статус</th><th>Фото / действия</th></tr></thead><tbody>'+rows.map(x=>`<tr><td>${esc(x.createdAt)}</td><td>#${x.bookingId}<br>${esc(x.carName)}<br><small>${esc(x.customerName)}</small></td><td><b>${typeLabels[x.incidentType]||x.incidentType}</b><br>${esc(x.description)}</td><td>${money(x.amount)}</td><td>${statusLabels[x.status]||x.status}</td><td>${x.photoAvailable?`<button class="btn" data-action="openIncidentPhoto" data-action-event="click" data-action-args='[${x.id}]'>Фото</button>`:'—'} ${(['admin','manager'].includes(currentRole)&&(x.status==='reported'||x.status==='charged'))?`<button class="btn" data-action="setIncidentStatus" data-action-event="click" data-action-args='[${x.id},"resolved"]'>Решён</button><button class="btn" data-action="setIncidentStatus" data-action-event="click" data-action-args='[${x.id},"waived"]'>Списать</button>`:''}</td></tr>`).join('')+'</tbody></table></div>':'<p class="muted">Инцидентов пока нет.</p>';
+  $('incidentRows').innerHTML=rows.length?'<div class="ops-js-style-2"><table><thead><tr><th>Дата события</th><th>Бронь / авто</th><th>Тип и описание</th><th>Начисление</th><th>Ремонт</th><th>Статус</th><th>Фото / действия</th></tr></thead><tbody>'+rows.map(x=>`<tr><td>${esc(x.incidentDate||x.createdAt)}${x.fineReference?'<br><small>Постановление: '+esc(x.fineReference)+'</small>':''}</td><td>#${x.bookingId}<br>${esc(x.carName)}<br><small>${esc(x.customerName)}</small></td><td><b>${typeLabels[x.incidentType]||x.incidentType}</b><br>${esc(x.description)}</td><td>${money(x.amount)}${x.chargeCustomer?'<br><small>Начислено клиенту</small>':''}</td><td>${money(x.repairCost)}${x.repairDescription?'<br><small>'+esc(x.repairDescription)+'</small>':''}</td><td>${statusLabels[x.status]||x.status}</td><td>${x.photoAvailable?`<button class="btn" data-action="openIncidentPhoto" data-action-event="click" data-action-args='[${x.id}]'>Фото</button>`:'—'} ${(['admin','manager'].includes(currentRole)&&(x.status==='reported'||x.status==='charged'))?`<button class="btn" data-action="setIncidentStatus" data-action-event="click" data-action-args='[${x.id},"resolved"]'>Решён</button><button class="btn" data-action="setIncidentStatus" data-action-event="click" data-action-args='[${x.id},"waived"]'>Списать</button>`:''}</td></tr>`).join('')+'</tbody></table></div>':'<p class="muted">Инцидентов пока нет.</p>';
  }catch(e){$('incidentRows').textContent=e.message}
 }
 window.openIncidentPhoto=async id=>{
@@ -153,9 +155,13 @@ $('incidentForm').onsubmit=async e=>{
  form.append('incidentType',$('incidentType').value);
  form.append('description',$('incidentDescription').value.trim());
  form.append('amount',$('incidentAmount').value||'0');
+ form.append('incidentDate',$('incidentDate').value);
+ form.append('fineReference',$('incidentFineReference').value.trim());
+ form.append('repairCost',$('incidentRepairCost').value||'0');
+ form.append('repairDescription',$('incidentRepairDescription').value.trim());
  form.append('chargeCustomer',$('incidentChargeCustomer').checked?'true':'false');
  const photo=$('incidentPhoto').files[0];if(photo)form.append('photo',photo);
- try{await api('/admin/bookings/'+$('incidentBooking').value+'/incidents',{method:'POST',body:form});$('incidentForm').reset();$('incidentAmount').value='0';$('incidentMessage').textContent='Инцидент сохранён';await loadIncidents()}
+ try{await api('/admin/bookings/'+$('incidentBooking').value+'/incidents',{method:'POST',body:form});$('incidentForm').reset();$('incidentAmount').value='0';$('incidentRepairCost').value='0';$('incidentDate').value=localDate(new Date());$('incidentMessage').textContent='Инцидент и связанные расходы сохранены';await loadIncidents()}
  catch(err){$('incidentMessage').textContent=err.message}
 };
 $('incidentRefresh').onclick=loadIncidents;
