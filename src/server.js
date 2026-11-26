@@ -1471,20 +1471,55 @@ app.get("/api/admin/incidents/:id/photo",auth,operationsAccess,(req,res)=>{
  res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.type(path.extname(file).toLowerCase()===".png"?"png":"jpeg");res.sendFile(file);
 });
 app.patch("/api/admin/incidents/:id/repair-status",auth,operationsAccess,(req,res)=>{
- const p=z.object({status:z.enum(["not_assessed","planned","in_progress","completed","not_required"]),repairDescription:z.string().trim().max(500).optional()}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Недопустимый статус ремонта"});
+ const p=z.object({
+  status:z.enum(["not_assessed","planned","in_progress","completed","not_required"]),
+  repairDescription:z.string().trim().max(500).optional(),
+  blocksBooking:z.boolean().optional().default(false),
+  blockStartDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  blockEndDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
+ }).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Недопустимый статус или период ремонта"});
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер инцидента"});
- const incident=db.prepare("SELECT id,repair_description repairDescription FROM vehicle_incidents WHERE id=?").get(id);
+ const incident=db.prepare("SELECT id,car_id carId,description,repair_description repairDescription,repair_maintenance_id maintenanceId FROM vehicle_incidents WHERE id=?").get(id);
  if(!incident)return res.status(404).json({error:"Инцидент не найден"});
  const description=p.data.repairDescription??incident.repairDescription;
  if(p.data.status==="completed"&&!description.trim())return res.status(400).json({error:"Перед завершением ремонта укажите выполненные работы"});
- const completed=p.data.status==="completed";
- db.prepare("UPDATE vehicle_incidents SET repair_status=?,repair_description=?,repair_completed_at=?,repair_completed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-  .run(p.data.status,description,completed?new Date().toISOString():null,completed?req.user.id:null,id);
- writeAudit(req,"incident.repair_status.update","vehicle_incident",id,{repairStatus:p.data.status,descriptionUpdated:typeof p.data.repairDescription==="string"});
- const repairCompletedAt=completed?db.prepare("SELECT repair_completed_at value FROM vehicle_incidents WHERE id=?").get(id).value:null;
- res.json({ok:true,repairStatus:p.data.status,repairCompletedAt});
+ const shouldBlock=p.data.blocksBooking;
+ if(shouldBlock&&(!["planned","in_progress"].includes(p.data.status)||!p.data.blockStartDate||!p.data.blockEndDate||!isDateOnly(p.data.blockStartDate)||!isDateOnly(p.data.blockEndDate)||p.data.blockEndDate<=p.data.blockStartDate))
+  return res.status(400).json({error:"Для блокировки автомобиля укажите корректный период ремонта"});
+ if(shouldBlock){
+  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(incident.carId,p.data.blockEndDate,p.data.blockStartDate);
+  if(overlap)return res.status(409).json({error:"Нельзя запланировать ремонт: период пересекается с подтверждённой бронью"});
+ }
+ const result=db.transaction(()=>{
+  let maintenanceId=incident.maintenanceId;
+  if(shouldBlock){
+   const maintenanceDescription=("Ремонт по инциденту #"+id+": "+(description||incident.description)).slice(0,500);
+   if(maintenanceId){
+    db.prepare("UPDATE vehicle_maintenance SET maintenance_type='Ремонт по инциденту',description=?,due_date=?,end_date=?,blocks_booking=1,status='planned',completed_at=NULL WHERE id=?")
+     .run(maintenanceDescription,p.data.blockStartDate,p.data.blockEndDate,maintenanceId);
+   }else{
+    const inserted=db.prepare("INSERT INTO vehicle_maintenance(car_id,maintenance_type,description,due_date,end_date,blocks_booking,status) VALUES(?,'Ремонт по инциденту',?,?,?,1,'planned')")
+     .run(incident.carId,maintenanceDescription,p.data.blockStartDate,p.data.blockEndDate);
+    maintenanceId=Number(inserted.lastInsertRowid);
+    db.prepare("UPDATE vehicle_incidents SET repair_maintenance_id=? WHERE id=?").run(maintenanceId,id);
+   }
+  }else if(maintenanceId&&p.data.status==="completed"){
+   db.prepare("UPDATE vehicle_maintenance SET status='completed',completed_at=CURRENT_TIMESTAMP WHERE id=?").run(maintenanceId);
+  }else if(maintenanceId&&p.data.status==="not_required"){
+   db.prepare("UPDATE vehicle_maintenance SET status='cancelled',completed_at=NULL WHERE id=?").run(maintenanceId);
+  }else if(maintenanceId&&["planned","in_progress","not_assessed"].includes(p.data.status)){
+   db.prepare("UPDATE vehicle_maintenance SET status='cancelled',completed_at=NULL WHERE id=?").run(maintenanceId);
+  }
+  const completed=p.data.status==="completed";
+  db.prepare("UPDATE vehicle_incidents SET repair_status=?,repair_description=?,repair_completed_at=?,repair_completed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+   .run(p.data.status,description,completed?new Date().toISOString():null,completed?req.user.id:null,id);
+  return {maintenanceId};
+ })();
+ writeAudit(req,"incident.repair_status.update","vehicle_incident",id,{repairStatus:p.data.status,descriptionUpdated:typeof p.data.repairDescription==="string",blocksBooking:shouldBlock,maintenanceId:result.maintenanceId,blockStartDate:p.data.blockStartDate||null,blockEndDate:p.data.blockEndDate||null});
+ const repairCompletedAt=p.data.status==="completed"?db.prepare("SELECT repair_completed_at value FROM vehicle_incidents WHERE id=?").get(id).value:null;
+ res.json({ok:true,repairStatus:p.data.status,repairCompletedAt,maintenanceId:result.maintenanceId,blocksBooking:shouldBlock});
 });
 app.patch("/api/admin/incidents/:id/status",auth,financeAccess,(req,res)=>{
  const p=z.object({status:z.enum(["resolved","waived"])}).safeParse(req.body);
