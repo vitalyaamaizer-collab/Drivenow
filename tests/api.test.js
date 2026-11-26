@@ -1247,6 +1247,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(savedIncident.repairCost, 12500);
   assert.equal(savedIncident.repairDescription, "Замена и окраска переднего бампера");
   assert.equal(savedIncident.repairStatus, "not_assessed");
+  const expensesBeforeRepair = await call("/api/admin/expenses?from="+dateOffset(-1)+"&to="+dateOffset(-1), { headers: adminHeaders });
+  assert.ok(!expensesBeforeRepair.body.expenses.some(item => item.description.includes("инцидент #"+incident.incidentId)), "repair estimate must not be booked as an actual expense");
   const repairPlanned = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "planned" })
   });
@@ -1261,15 +1263,17 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(repairWithoutDetails.response.status, 400, "repair completion requires a work description");
   const repairCompleted = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
-    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed", repairDescription: "Замена и окраска переднего бампера" })
+    method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "completed", repairDescription: "Замена и окраска переднего бампера", actualRepairCost: 13800 })
   });
   assert.equal(repairCompleted.response.status, 200);
   assert.ok(repairCompleted.body.repairCompletedAt);
   const repairedIncident = (await call("/api/admin/incidents", { headers: adminHeaders })).body.incidents.find(item => item.id === incident.incidentId);
   assert.equal(repairedIncident.repairStatus, "completed");
   assert.ok(repairedIncident.repairCompletedAt);
-  const incidentExpenses = await call("/api/admin/expenses?from="+dateOffset(-1)+"&to="+dateOffset(-1), { headers: adminHeaders });
-  assert.ok(incidentExpenses.body.expenses.some(item => item.amount === 12500 && item.description.includes("инциденту #"+incident.incidentId)));
+  assert.equal(repairedIncident.repairActualCost, 13800);
+  const incidentExpenses = await call("/api/admin/expenses?from="+dateOffset(0)+"&to="+dateOffset(0), { headers: adminHeaders });
+  assert.ok(incidentExpenses.body.expenses.some(item => item.amount === 13800 && item.description.includes("инцидент #"+incident.incidentId)));
+
 
   const invalidFineForm = new FormData();
   invalidFineForm.append("incidentType", "traffic_fine");
