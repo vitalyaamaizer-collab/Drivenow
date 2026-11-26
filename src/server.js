@@ -578,7 +578,7 @@ const extensionQuote=booking=>{
  return {days,rate,longDiscount,extrasTotal,totalPrice:calculated,additionalAmount:Math.max(0,calculated-booking.total_price)};
 };
 app.post("/api/bookings/:id/extensions",auth,(req,res)=>{
- const p=z.object({endDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/)}).safeParse(req.body);
+ const p=z.object({endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)}).safeParse(req.body);
  if(!p.success||!isDateOnly(p.data?.endDate))return res.status(400).json({error:"Укажите корректную новую дату возврата"});
  const id=Number(req.params.id),booking=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(id,req.user.id);
  if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
