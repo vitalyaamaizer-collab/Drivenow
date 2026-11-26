@@ -52,6 +52,9 @@ img,video,canvas,svg{max-width:100%}
 .signature-pad-wrap{display:grid;gap:8px;margin:12px 0}
 .signature-pad{display:block;width:100%;height:auto;min-height:110px;border:1px solid #98a2b3;border-radius:10px;background:#fff;touch-action:none;cursor:crosshair}
 .inspection-event{padding:10px 0;border-top:1px solid #edf0f5}
+.inspection-comparison{margin:12px 0;padding:12px;border:1px solid #d0d5dd;border-radius:10px;background:#f8fafc}
+.inspection-comparison p{margin:6px 0;font-size:14px}
+.inspection-comparison .danger{color:#b42318;font-weight:600}
 .inspection-event:first-child{border-top:0}
 @media(max-width:650px){.damage-tools{display:grid;grid-template-columns:1fr}.damage-tools .field{max-width:none}.signature-pad{min-height:100px}}
 
