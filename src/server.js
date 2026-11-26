@@ -1318,10 +1318,10 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  if(p.data.eventType==="return"&&!handover){cleanup();return res.status(409).json({error:"Сначала зарегистрируйте выдачу автомобиля"});}
  if(p.data.eventType==="handover"&&b.status!=="confirmed"){cleanup();return res.status(409).json({error:"Выдавать можно только подтверждённое бронирование"});}
  if(p.data.eventType==="handover"&&requireApprovedDocuments()){const missing=missingApprovedDocuments(id);if(missing.length){cleanup();return res.status(409).json({error:"Выдача запрещена: паспорт и водительское удостоверение ещё не одобрены",missingDocuments:missing});}}
- const previous=db.prepare("SELECT odometer_km FROM vehicle_events WHERE booking_id=? ORDER BY id DESC LIMIT 1").get(id);
- if(previous&&p.data.odometerKm<previous.odometer_km){cleanup();return res.status(400).json({error:"Пробег не может быть меньше предыдущего показания"});}
  try{
   const save=db.transaction(()=>{
+   const previous=db.prepare("SELECT odometer_km FROM vehicle_events WHERE car_id=? ORDER BY id DESC LIMIT 1").get(b.car_id);
+   if(previous&&p.data.odometerKm<previous.odometer_km){const error=new Error("Пробег не может быть меньше последнего зафиксированного показания по этому автомобилю");error.code="ODOMETER_REGRESSION";error.currentOdometerKm=previous.odometer_km;throw error;}
    const normalizedInventory=p.data.inventory.map(item=>({key:item.key,status:item.status??(item.present?"present":"missing")}));
    const inserted=db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text,signature_data,damage_marks_json,inventory_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,files[0]?.filename||null,p.data.signedBy,p.data.signatureText,p.data.signatureData,JSON.stringify(p.data.damageMarks),JSON.stringify(normalizedInventory));
    const eventId=Number(inserted.lastInsertRowid),addPhoto=db.prepare("INSERT INTO vehicle_event_photos(vehicle_event_id,original_name,stored_name,mime_type) VALUES(?,?,?,?)");
@@ -1334,7 +1334,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
   notify(b.user_id,p.data.eventType==="handover"?"Автомобиль выдан":"Автомобиль возвращён",`Менеджер зарегистрировал ${p.data.eventType==="handover"?"выдачу":"возврат"} автомобиля по бронированию №${id}.`);
   notifyAdmin("TopAvto: "+(p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".");
   res.status(201).json({ok:true,eventId,photoCount:files.length});
- }catch(error){cleanup();console.error("Vehicle inspection save failed:",error.message);return res.status(500).json({error:"Не удалось сохранить осмотр"});}
+ }catch(error){cleanup();if(error.code==="ODOMETER_REGRESSION")return res.status(409).json({error:error.message,currentOdometerKm:error.currentOdometerKm});console.error("Vehicle inspection save failed:",error.message);return res.status(500).json({error:"Не удалось сохранить осмотр"});}
 }));
 app.get("/api/admin/incidents",auth,operationsAccess,(req,res)=>{
  const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.car_id carId,c.name carName,b.customer_name customerName,b.start_date startDate,b.end_date endDate,i.incident_type incidentType,i.description,i.amount,i.incident_date incidentDate,i.fine_reference fineReference,i.repair_cost repairCost,i.repair_description repairDescription,i.charge_customer chargeCustomer,i.status,i.penalty_id penaltyId,i.photo_stored_name photoStoredName,u.name reportedBy,i.created_at createdAt FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id JOIN cars c ON c.id=i.car_id LEFT JOIN users u ON u.id=i.reported_by ORDER BY i.id DESC LIMIT 300`).all().map(x=>({...x,chargeCustomer:!!x.chargeCustomer,photoAvailable:!!x.photoStoredName,photoStoredName:undefined}));
