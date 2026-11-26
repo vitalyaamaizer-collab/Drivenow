@@ -1053,6 +1053,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   handoverPhotos.append("signatureText", "Тестовый клиент");
   handoverPhotos.append("signatureData", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
   handoverPhotos.append("damageMarks", JSON.stringify([{x:420,y:210,kind:"scratch"},{x:620,y:680,kind:"dent"}]));
+  handoverPhotos.append("inventory", JSON.stringify([{key:"second_key",present:true},{key:"spare_wheel",status:"not_applicable"},{key:"jack",status:"not_checked"}]));
   handoverPhotos.set("signedBy", "Тестовый клиент");
   const tinyPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j0X8AAAAASUVORK5CYII=", "base64");
   handoverPhotos.append("photos", new Blob([tinyPng], { type: "image/png" }), "front.png");
@@ -1067,6 +1068,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(handoverEvent.photos.length, 2);
   assert.equal(handoverEvent.hasSignature, 1);
   assert.equal(JSON.parse(handoverEvent.damageMarks).length, 2);
+  const handoverInventory=JSON.parse(handoverEvent.inventory);
+  assert.deepEqual(handoverInventory.map(item=>item.status),["present","not_applicable","not_checked"],"new status values and legacy boolean inventory must be normalized");
   const handoverAct=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/handover`,{headers:adminHeaders});
   assert.equal(handoverAct.status,200);
   const handoverActHtml=await handoverAct.text();
@@ -1090,6 +1093,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   returnPhotos.append("signatureText", "Тестовый клиент");
   returnPhotos.append("signatureData", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
   returnPhotos.append("damageMarks", "[]");
+  returnPhotos.append("inventory", JSON.stringify([{key:"second_key",status:"missing"},{key:"spare_wheel",status:"not_applicable"},{key:"jack",status:"not_checked"}]));
   returnPhotos.set("signedBy", "Тестовый клиент");
   returnPhotos.append("photos", new Blob([tinyPng], { type: "image/png" }), "return.png");
   const savedReturn = await fetch(base + `/api/admin/bookings/${earnBooking.body.booking.id}/inspection`, {
@@ -1100,6 +1104,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const returnEvent = operationsAfterReturn.body.operations.find(row => row.bookingId === earnBooking.body.booking.id).events.find(event => event.type === "return");
   assert.equal(returnEvent.photos.length, 1);
   assert.equal(returnEvent.hasSignature, 1);
+  assert.deepEqual(JSON.parse(returnEvent.inventory).map(item=>item.status),["missing","not_applicable","not_checked"]);
   const returnAct=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-act/return`,{headers:adminHeaders});
   assert.equal(returnAct.status,200);
 
