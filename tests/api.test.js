@@ -444,8 +444,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     body: JSON.stringify({name:longCar.name,year:longCar.year,class:longCar.class,pricePerDay:longCar.pricePerDay,price7To13:weeklyRate,price14Plus:fortnightRate,transmission:longCar.transmission,fuel:longCar.fuel,seats:longCar.seats,imageUrl:longCar.imageUrl,active:longCar.active})
   });
   assert.equal(configuredRates.response.status, 200);
-  const publicRules = await call("/api/pricing/long-rental-rules");
-  assert.deepEqual(publicRules.body.rules.map(rule => rule.minDays), [7,14]);
+  const legacyPricingRules = await call("/api/pricing/long-rental-rules");
+  assert.equal(legacyPricingRules.response.status, 404, "global percentage tariff rules are not exposed");
 
   const weekStart = dateOffset(45), weekEnd = dateOffset(52);
   const weekBooking = await call("/api/bookings", {method:"POST",headers:authHeaders,body:JSON.stringify({carId:longCarId,startDate:weekStart,endDate:weekEnd,customerName:"Тестовый клиент",customerPhone:"+79990000000"})});
