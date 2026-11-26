@@ -272,6 +272,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(overview.response.status, 200);
   assert.equal(overview.body.bookings.total, 1);
   const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
+  const unauthReminderRun = await call("/api/admin/booking-reminders/run", { method: "POST" });
+  assert.equal(unauthReminderRun.response.status, 401, "reminder dispatch is staff-only");
+  const reminderRun = await call("/api/admin/booking-reminders/run", { method: "POST", headers: adminHeaders, body: JSON.stringify({}) });
+  assert.equal(reminderRun.response.status, 200);
+  assert.equal(typeof reminderRun.body.sent, "number");
+  assert.match(reminderRun.body.today, /^\\d{4}-\\d{2}-\\d{2}$/);
+  assert.match(reminderRun.body.tomorrow, /^\\d{4}-\\d{2}-\\d{2}$/);
   const prematureDeposit = await call(`/api/admin/bookings/${booking.body.booking.id}/deposit`, {
     method: "POST", headers: adminHeaders, body: JSON.stringify({ amount: 10000, note: "Залог" })
   });
