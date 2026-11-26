@@ -236,6 +236,17 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(booking.response.status, 201);
 
+  const customerHistory = await call(`/api/bookings/${booking.body.booking.id}/history`, { headers: authHeaders });
+  assert.equal(customerHistory.response.status, 200);
+  assert.equal(customerHistory.body.history.length, 1);
+  assert.equal(customerHistory.body.history[0].toStatus, "pending_review");
+  assert.equal(customerHistory.body.history[0].actorRole, "customer");
+
+  const missingCustomerHistory = await call("/api/bookings/999999/history", { headers: authHeaders });
+  assert.equal(missingCustomerHistory.response.status, 404);
+  const unauthenticatedHistory = await fetch(base + `/api/bookings/${booking.body.booking.id}/history`);
+  assert.equal(unauthenticatedHistory.status, 401);
+
   const availability = await call(`/api/cars/${carId}/availability?from=${dateOffset(1)}&to=${dateOffset(30)}`);
   assert.equal(availability.response.status, 200);
   assert.ok(availability.body.busy.some(period => period.startDate === startDate && period.endDate === endDate));

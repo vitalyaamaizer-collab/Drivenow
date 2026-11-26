@@ -652,6 +652,14 @@ app.patch("/api/admin/extension-requests/:id",auth,admin,(req,res)=>{
   res.json({ok:true,status:"rejected"});
  }
 });
+app.get("/api/bookings/:id/history",auth,(req,res)=>{
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер заявки"});
+ const booking=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(id,req.user.id);
+ if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
+ const history=db.prepare("SELECT h.id,h.from_status fromStatus,h.to_status toStatus,h.reason,h.actor_role actorRole,h.created_at createdAt FROM booking_status_history h WHERE h.booking_id=? ORDER BY h.id ASC").all(id);
+ res.json({bookingId:id,history});
+});
 app.get("/api/bookings",auth,(req,res)=>{
  expirePendingBookingHolds();
  const rows=db.prepare(`SELECT b.*,c.name car_name,
