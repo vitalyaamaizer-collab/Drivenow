@@ -98,7 +98,7 @@ try {
   await mobile.locator("#bookingsPage.active .booking").first().waitFor({timeout:10000});
   assert.match(await mobile.locator("#bookingsPage").innerText(),/Browser Test Client/);
   assert.equal(await mobile.locator("#bookingsPage [data-pay]").count(),0,"payment entry point must be hidden in the pre-launch demo");
-  assert.match(await mobile.locator("#bookingsPage").innerText(),/Оплата будет подключена перед коммерческим запуском/);
+  assert.match(await mobile.locator("#bookingsPage").innerText(),/До этого оплата недоступна/);
   const [contractPage]=await Promise.all([mobile.waitForEvent("popup"),mobile.locator('[data-contract]').first().click()]);
   await contractPage.locator("#printContract").waitFor({timeout:10000});
   assert.match(await contractPage.locator(".print-hint").innerText(),/Сохранить в Файлы/);
