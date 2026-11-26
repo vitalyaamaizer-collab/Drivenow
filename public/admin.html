@@ -45,7 +45,7 @@
 </div></section>
 <section id="customersTab" class="hidden">
  <div class="heading"><div><h1>Клиенты</h1><div class="sub">CRM: история аренд, документы, платежи и персональные предложения</div></div><button class="btn" data-action="loadCustomers" data-action-args='[]'>↻ Обновить</button></div>
- <div class="panel"><div class="toolbar"><input class="field search" id="customerSearch" placeholder="Имя, email или телефон"><select class="field" id="customerSegment"><option value="all">Все клиенты</option><option value="repeat">Повторные клиенты</option><option value="high_value">Оборот от 50 000 ₽</option><option value="pending">Есть заявки на проверке</option><option value="new">Без бронирований</option></select></div><div class="table-wrap" id="customersTable"></div></div>
+ <div class="panel"><div class="toolbar"><input class="field search" id="customerSearch" placeholder="Имя, email или телефон"><select class="field" id="customerSegment"><option value="all">Все клиенты</option><option value="repeat">Постоянные · 2+ завершённые аренды</option><option value="vip">VIP · 3+ аренды или оборот от 100 000 ₽</option><option value="at_risk">Неактивные · нет аренды 90 дней</option><option value="high_value">Оборот от 50 000 ₽</option><option value="pending">Есть заявки на проверке</option><option value="new">Без завершённых аренд</option></select></div><div class="table-wrap" id="customersTable"></div></div>
  <div id="customerDetail" class="customer-modal hidden" role="dialog" aria-modal="true" aria-labelledby="customerDetailTitle">
   <div class="customer-modal-backdrop" data-action="closeCustomerDetails" data-action-args='[]'></div>
   <div class="customer-modal-card">
