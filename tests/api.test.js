@@ -747,6 +747,14 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(earnBooking.response.status, 201);
 
+  const replacementPassport = new FormData();
+  replacementPassport.append("documentType", "passport");
+  replacementPassport.append("document", new Blob(["%PDF-1.4\nReplacement passport test\n%%EOF"], { type: "application/pdf" }), "replacement-passport.pdf");
+  const bookingDocumentUpload = await fetch(base + `/api/bookings/${earnBooking.body.booking.id}/documents`, {
+    method: "POST", headers: authHeaders, body: replacementPassport
+  });
+  assert.equal(bookingDocumentUpload.status, 201, "customer can attach a validated document to their own booking");
+
   const blockedCheckout = await call(`/api/bookings/${earnBooking.body.booking.id}/checkout`, {
     method: "POST", headers: authHeaders, body: JSON.stringify({})
   });
@@ -1173,6 +1181,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(auditActions.includes("document.review"));
   assert.ok(auditActions.includes("document.profile.upload"));
   assert.ok(auditActions.includes("document.booking.upload"));
+  assert.ok(auditActions.includes("document.booking.attach"));
   assert.ok(auditActions.includes("backup.download"));
   assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
   assert.equal(JSON.stringify(auditLog.body.events).includes("owner@example.test"), false);
