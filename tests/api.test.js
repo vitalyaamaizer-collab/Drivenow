@@ -1248,7 +1248,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(savedIncident.repairDescription, "Замена и окраска переднего бампера");
   assert.equal(savedIncident.repairStatus, "not_assessed");
   const expensesBeforeRepair = await call("/api/admin/expenses?from="+dateOffset(-1)+"&to="+dateOffset(-1), { headers: adminHeaders });
-  assert.ok(!expensesBeforeRepair.body.expenses.some(item => item.description.includes("инцидент #"+incident.incidentId)), "repair estimate must not be booked as an actual expense");
+  assert.ok(!expensesBeforeRepair.body.expenses.some(item => item.description.includes("инциденту #"+incident.incidentId)), "repair estimate must not be booked as an actual expense");
   const repairPlanned = await call(`/api/admin/incidents/${incident.incidentId}/repair-status`, {
     method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "planned" })
   });
