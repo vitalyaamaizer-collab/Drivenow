@@ -189,7 +189,7 @@ async function requestBookingExtension(id){
  const value=prompt("Введите новую дату возврата в формате ГГГГ-ММ-ДД (например, 2026-12-05):");
  if(!value)return;
  const endDate=value.trim();
- if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(endDate)){toast("Используйте формат ГГГГ-ММ-ДД");return}
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(endDate)){toast("Используйте формат ГГГГ-ММ-ДД");return}
  try{const d=await api(`/bookings/${id}/extensions`,{method:"POST",body:JSON.stringify({endDate})});toast("Запрос отправлен. Доплата по расчёту: "+money(d.additionalAmount)+". Ожидайте решения менеджера.");loadBookings()}
  catch(e){toast(e.message)}
 }
