@@ -9,3 +9,12 @@
 .inspection-act-muted{color:#667085;font-size:12px}
 @media print{.inspection-act-grid{break-inside:avoid}.inspection-act-photos img{break-inside:avoid}}
 @media(max-width:600px){.inspection-act-grid{grid-template-columns:1fr}}
+
+/* Contract and handover documents remain readable on narrow and wide screens. */
+html{width:100%;min-width:320px;max-width:100%;-webkit-text-size-adjust:100%}
+body{width:100%;min-width:320px;max-width:800px;overflow-x:hidden;overflow-wrap:anywhere}
+table{display:block;width:100%;max-width:100%;overflow-x:auto;-webkit-overflow-scrolling:touch}
+td,th{overflow-wrap:anywhere}
+img,svg,canvas{max-width:100%;height:auto}
+@media(min-width:1000px){body{max-width:960px}}
+@media(max-width:360px){body{padding-left:10px;padding-right:10px}td{padding:6px;font-size:12px}}
