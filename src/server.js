@@ -865,6 +865,7 @@ app.get("/api/admin/overview",auth,admin,(req,res)=>{
   returnsToday:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE status='confirmed' AND review_status='approved' AND end_date=?").get(today).count||0),
   overdueReturns:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE status='confirmed' AND review_status='approved' AND end_date<?").get(today).count||0),
   openIncidents:Number(db.prepare("SELECT COUNT(*) count FROM vehicle_incidents WHERE status IN ('reported','charged')").get().count||0),
+  repairsInProgress:Number(db.prepare("SELECT COUNT(*) count FROM vehicle_incidents WHERE repair_status IN ('planned','in_progress')").get().count||0),
   overdueMaintenance:Number(db.prepare("SELECT COUNT(*) count FROM vehicle_maintenance WHERE status='planned' AND due_date<?").get(today).count||0),
   unpaidPenalties:Number(db.prepare("SELECT COUNT(*) count FROM penalties WHERE status='unpaid'").get().count||0),
   unpaidPenaltyAmount:Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE status='unpaid'").get().total||0)
