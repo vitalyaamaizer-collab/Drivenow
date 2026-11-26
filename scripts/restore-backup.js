@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import Database from "better-sqlite3";
+import { decryptBackupFile } from "../src/backup-crypto.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const archivePath = process.argv[2] ? path.resolve(process.argv[2]) : "";
@@ -184,12 +185,19 @@ function applyRestore(verified) {
 }
 
 if (!archivePath || process.argv.includes("--help")) {
-  console.log("Использование: node scripts/restore-backup.js <backup.tar.gz> [--apply]");
+  console.log("Использование: BACKUP_ENCRYPTION_KEY=... node scripts/restore-backup.js <backup.tavbak|backup.tar.gz> [--apply]");
   console.log("Без --apply выполняется только проверка. Для восстановления остановите приложение и повторите команду с --apply.");
 } else {
   let verified;
+  let decryptedDir;
   try {
-    verified = verifyArchive(archivePath);
+    let sourceArchive=archivePath;
+    if(archivePath.endsWith(".tavbak")){
+      decryptedDir=fs.mkdtempSync(path.join(os.tmpdir(),"topavto-decrypt-"));
+      sourceArchive=path.join(decryptedDir,"topavto-backup.tar.gz");
+      await decryptBackupFile(archivePath,sourceArchive,process.env.BACKUP_ENCRYPTION_KEY);
+    }
+    verified = verifyArchive(sourceArchive);
     console.log("Резервная копия проверена:");
     console.log("- Создана:", verified.manifest.createdAt);
     console.log("- Файлов документов:", verified.manifest.uploads.files.length);
@@ -210,5 +218,6 @@ if (!archivePath || process.argv.includes("--help")) {
     fail(error.message || String(error));
   } finally {
     if (verified?.tempDir) fs.rmSync(verified.tempDir, { recursive: true, force: true });
+    if (decryptedDir) fs.rmSync(decryptedDir, { recursive: true, force: true });
   }
 }

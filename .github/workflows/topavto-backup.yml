@@ -1,0 +1,74 @@
+name: TopAvto encrypted backups
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: topavto-encrypted-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check backup storage configuration
+        id: config
+        env:
+          BACKUP_JOB_TOKEN: ${{ secrets.TOPAVTO_BACKUP_JOB_TOKEN }}
+          S3_ACCESS_KEY: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          S3_SECRET_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          S3_REGION: ${{ vars.BACKUP_S3_REGION }}
+        run: |
+          missing=0
+          for name in BACKUP_JOB_TOKEN S3_ACCESS_KEY S3_SECRET_KEY S3_BUCKET S3_REGION; do
+            if [ -z "${!name}" ]; then
+              echo "::notice::Backup automation is not activated yet: missing GitHub secret/variable $name"
+              missing=1
+            fi
+          done
+          if [ "$missing" -eq 1 ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download encrypted backup from TopAvto
+        if: steps.config.outputs.ready == 'true'
+        env:
+          BACKUP_JOB_TOKEN: ${{ secrets.TOPAVTO_BACKUP_JOB_TOKEN }}
+          BACKUP_URL: https://drivenow-ce36.onrender.com/api/internal/backup
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 3 --retry-all-errors --connect-timeout 20 --max-time 1500 \
+            -H "Authorization: Bearer $BACKUP_JOB_TOKEN" \
+            "$BACKUP_URL" -o topavto-backup.tavbak
+          test -s topavto-backup.tavbak
+          file topavto-backup.tavbak
+
+      - name: Upload encrypted backup to S3-compatible storage
+        if: steps.config.outputs.ready == 'true'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.BACKUP_S3_REGION }}
+          S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +'%Y/%m/%d/%H%M%S')"
+          endpoint_args=()
+          if [ -n "${S3_ENDPOINT:-}" ]; then endpoint_args+=(--endpoint-url "$S3_ENDPOINT"); fi
+          aws s3 cp topavto-backup.tavbak "s3://$S3_BUCKET/topavto/$stamp.tavbak" \
+            --only-show-errors "${endpoint_args[@]}"
+          echo "Encrypted TopAvto backup uploaded: topavto/$stamp.tavbak"
+
+      - name: Remove temporary encrypted archive
+        if: always()
+        run: rm -f topavto-backup.tavbak

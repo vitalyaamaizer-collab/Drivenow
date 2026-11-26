@@ -14,6 +14,7 @@ import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import multer from "multer";
 import Database from "better-sqlite3";
+import { encryptBackupFile } from "./backup-crypto.js";
 import { db } from "./db.js";
 import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } from "./tbank.js";
 
@@ -220,21 +221,28 @@ app.patch("/api/admin/promos/:id",auth,admin,(req,res)=>{
  writeAudit(req,"promo.active.update","promo",req.params.id,{active:p.data.active});
  res.json({ok:true,active:p.data.active});
 });
-app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,standardHeaders:"draft-7"}),async(req,res)=>{
+const backupJobAuth=(req,res,next)=>{
+ const expected=process.env.BACKUP_JOB_TOKEN||"";
+ const provided=(req.get("authorization")||"").replace(/^Bearer\s+/i,"");
+ if(expected.length<32)return res.status(503).json({error:"Автоматическое резервирование не настроено"});
+ const supplied=Buffer.from(provided),configured=Buffer.from(expected);
+ if(supplied.length!==configured.length||!crypto.timingSafeEqual(supplied,configured))return res.status(401).json({error:"Недействительный токен резервного копирования"});
+ next();
+};
+const createEncryptedBackup=async(req,res)=>{
+ if(!process.env.BACKUP_ENCRYPTION_KEY)return res.status(503).json({error:"Шифрование резервных копий не настроено"});
  const tempDir=fs.mkdtempSync(path.join(os.tmpdir(),"topavto-backup-"));
- const databasePath=path.join(tempDir,"database.sqlite"),archivePath=path.join(tempDir,"topavto-backup.tar.gz");
+ const databasePath=path.join(tempDir,"database.sqlite"),archivePath=path.join(tempDir,"topavto-backup.tar.gz"),encryptedPath=path.join(tempDir,"topavto-backup.tavbak");
  const cleanup=()=>{try{fs.rmSync(tempDir,{recursive:true,force:true})}catch{}};
  try{
   await db.backup(databasePath);
-  const backupDatabase = new Database(databasePath, { readonly: true, fileMustExist: true });
-  try {
-   const integrity = backupDatabase.pragma("integrity_check");
-   if (integrity.length !== 1 || integrity[0].integrity_check !== "ok") throw new Error("Резервная копия базы не прошла integrity_check");
-   const foreignKeys = backupDatabase.pragma("foreign_key_check");
-   if (foreignKeys.length) throw new Error("В резервной копии обнаружены нарушения внешних ключей");
-  } finally {
-   backupDatabase.close();
-  }
+  const backupDatabase=new Database(databasePath,{readonly:true,fileMustExist:true});
+  try{
+   const integrity=backupDatabase.pragma("integrity_check");
+   if(integrity.length!==1||integrity[0].integrity_check!=="ok")throw new Error("Резервная копия базы не прошла integrity_check");
+   const foreignKeys=backupDatabase.pragma("foreign_key_check");
+   if(foreignKeys.length)throw new Error("В резервной копии обнаружены нарушения внешних ключей");
+  }finally{backupDatabase.close();}
   const uploadFiles=[];
   const collectUploads=(directory,relative="")=>{
    for(const entry of fs.readdirSync(directory,{withFileTypes:true})){
@@ -248,12 +256,8 @@ app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,st
   };
   collectUploads(privateDir);
   uploadFiles.sort((a,b)=>a.path.localeCompare(b.path));
-  const manifest={
-   format:"topavto-backup",version:1,createdAt:new Date().toISOString(),
-   database:{file:"database.sqlite",size:fs.statSync(databasePath).size,sha256:crypto.createHash("sha256").update(fs.readFileSync(databasePath)).digest("hex")},
-   uploads:{directory:path.basename(privateDir),files:uploadFiles}
-  };
-  fs.writeFileSync(path.join(tempDir,"manifest.json"),JSON.stringify(manifest,null,2));
+  const manifest={format:"topavto-backup",version:1,createdAt:new Date().toISOString(),database:{file:"database.sqlite",size:fs.statSync(databasePath).size,sha256:crypto.createHash("sha256").update(fs.readFileSync(databasePath)).digest("hex")},uploads:{directory:path.basename(privateDir),files:uploadFiles}};
+  fs.writeFileSync(path.join(tempDir,"manifest.json"),JSON.stringify(manifest,null,2),{mode:0o600});
   await new Promise((resolve,reject)=>{
    const tar=spawn("tar",["-czf",archivePath,"-C",tempDir,"manifest.json","database.sqlite","-C",path.dirname(privateDir),path.basename(privateDir)]);
    let errorText="";
@@ -261,17 +265,23 @@ app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,st
    tar.once("error",reject);
    tar.once("close",code=>code===0?resolve():reject(new Error(errorText||"Не удалось собрать архив")));
   });
+  await encryptBackupFile(archivePath,encryptedPath,process.env.BACKUP_ENCRYPTION_KEY);
   const stamp=new Date().toISOString().slice(0,10);
-  writeAudit(req,"backup.download","backup",stamp,{includesDatabase:true,includesPrivateUploads:true});
+  writeAudit(req,"backup.encrypted.create","backup",stamp,{encrypted:true,includesDatabase:true,includesPrivateUploads:true,delivery:req.path==="/api/internal/backup"?"automated":"manual"});
   res.setHeader("Cache-Control","private, no-store");
   res.setHeader("Pragma","no-cache");
   res.setHeader("X-Content-Type-Options","nosniff");
-  res.download(archivePath,"topavto-backup-"+stamp+".tar.gz",cleanup);
+  res.setHeader("Content-Type","application/octet-stream");
+  res.download(encryptedPath,"topavto-backup-"+stamp+".tavbak",cleanup);
  }catch(error){
   cleanup();
-  if(!res.headersSent)res.status(500).json({error:"Не удалось создать резервную копию"});
+  console.error("[BACKUP_CREATE_FAILED]",error.message);
+  if(!res.headersSent)res.status(500).json({error:"Не удалось создать зашифрованную резервную копию"});
  }
-});
+};
+app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,standardHeaders:"draft-7"}),createEncryptedBackup);
+app.get("/api/internal/backup",backupJobAuth,rateLimit({windowMs:60*60*1000,limit:2,standardHeaders:"draft-7"}),createEncryptedBackup);
+
 const auditQuery=z.object({
  from:z.string().optional(),to:z.string().optional(),
  actorRole:z.enum(["owner","manager","admin","operator","mechanic","accountant","customer","system"]).optional(),
