@@ -187,6 +187,19 @@ if (!vehicleEventColumns.some(column => column.name === "inventory_json")) {
 
 
 
+// Odometer corrections are append-only: the original inspection reading is never overwritten.
+db.exec(`
+CREATE TABLE IF NOT EXISTS vehicle_event_odometer_corrections (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ vehicle_event_id INTEGER NOT NULL REFERENCES vehicle_events(id),
+ odometer_km INTEGER NOT NULL CHECK(odometer_km>=0),
+ reason TEXT NOT NULL,
+ corrected_by INTEGER NOT NULL REFERENCES users(id),
+ created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_vehicle_event_odometer_corrections_event ON vehicle_event_odometer_corrections(vehicle_event_id,id);
+`);
+
 // Stage 8 uses the safe additive payment migration defined above.
 
 // Stage 7: one-time conversion of legacy demo prices to Russian rubles.
