@@ -791,6 +791,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(bookingDocumentUpload.status, 201, "customer can attach a validated document to their own booking");
 
+  const prematureContractSignature = await call(`/api/bookings/${earnBooking.body.booking.id}/signature`, {
+    method: "POST", headers: authHeaders, body: JSON.stringify({ signerName: "Тестовый клиент", accepted: true })
+  });
+  assert.equal(prematureContractSignature.response.status, 409, "customer cannot accept a contract before admin approves the booking");
   const blockedCheckout = await call(`/api/bookings/${earnBooking.body.booking.id}/checkout`, {
     method: "POST", headers: authHeaders, body: JSON.stringify({})
   });
@@ -831,6 +835,19 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(confirmEarnBooking.response.status, 200);
   assert.equal(confirmEarnBooking.body.reviewStatus, "approved");
+  const acceptedContract = await call(`/api/bookings/${earnBooking.body.booking.id}/signature`, {
+    method: "POST", headers: authHeaders, body: JSON.stringify({ signerName: "Тестовый клиент", accepted: true })
+  });
+  assert.equal(acceptedContract.response.status, 200);
+  assert.ok(acceptedContract.body.signedAt);
+  const adminBookingsWithSignature = await call("/api/admin/bookings", { headers: adminHeaders });
+  const signedAdminBooking = adminBookingsWithSignature.body.bookings.find(item => item.id === earnBooking.body.booking.id);
+  assert.equal(signedAdminBooking.contractSignerName, "Тестовый клиент");
+  assert.ok(signedAdminBooking.contractSignedAt);
+  const customerBookingsWithSignature = await call("/api/bookings", { headers: authHeaders });
+  const signedCustomerBooking = customerBookingsWithSignature.body.bookings.find(item => item.id === earnBooking.body.booking.id);
+  assert.equal(signedCustomerBooking.contractSignerName, "Тестовый клиент");
+  assert.ok(signedCustomerBooking.contractSignedAt);
 
   const depositCreate = await call(`/api/admin/bookings/${earnBooking.body.booking.id}/deposit`, {
     method: "POST", headers: adminHeaders, body: JSON.stringify({ amount: 15000, note: "Залог при выдаче" })
