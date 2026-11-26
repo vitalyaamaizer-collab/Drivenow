@@ -1495,22 +1495,32 @@ app.post("/api/admin/expenses",auth,financeAccess,(req,res)=>{
  const expenseId=Number(r.lastInsertRowid);writeAudit(req,"expense.create","vehicle_expense",expenseId,{carId:p.data.carId,category:p.data.category,expenseDate:p.data.expenseDate,amount:p.data.amount});
  res.status(201).json({id:expenseId});
 });
+const fleetUtilizationForPeriod=(from,to)=>{
+ const endExclusive=new Date(to+"T00:00:00Z");endExclusive.setUTCDate(endExclusive.getUTCDate()+1);
+ const toExclusive=endExclusive.toISOString().slice(0,10),periodDays=diff(from,toExclusive);
+ const rows=db.prepare("SELECT car_id carId,COALESCE(SUM(MAX(0,julianday(MIN(end_date,?))-julianday(MAX(start_date,?)))),0) bookedDays FROM bookings WHERE status IN ('confirmed','completed') AND (review_status='approved' OR review_status IS NULL) AND start_date<? AND end_date>? GROUP BY car_id").all(toExclusive,from,toExclusive,from);
+ return {periodDays,bookedByCar:new Map(rows.map(row=>[row.carId,Math.round(Number(row.bookedDays||0))]))};
+};
 app.get("/api/admin/fleet-profitability",auth,financeAccess,(req,res)=>{
  const from=String(req.query.from||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
  const to=String(req.query.to||new Date().toISOString().slice(0,10));
  if(!isDateOnly(from)||!isDateOnly(to)||from>to)return res.status(400).json({error:"Укажите корректный период"});
- const rows=db.prepare(`
+ const utilization=fleetUtilizationForPeriod(from,to);
+ const rows=db.prepare(\`
   SELECT c.id carId,c.name carName,
    COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.car_id=c.id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
    COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
    COALESCE((SELECT SUM(e.amount) FROM vehicle_expenses e WHERE e.car_id=c.id AND e.expense_date BETWEEN ? AND ?),0) otherExpenses
   FROM cars c WHERE c.active=1 ORDER BY c.name
- `).all(from,to,from,to,from,to).map(x=>{
+ \`).all(from,to,from,to,from,to).map(x=>{
   const totalExpenses=Number(x.maintenanceExpenses||0)+Number(x.otherExpenses||0);
-  return {...x,paidRevenue:Number(x.paidRevenue||0),maintenanceExpenses:Number(x.maintenanceExpenses||0),otherExpenses:Number(x.otherExpenses||0),totalExpenses,netProfit:Number(x.paidRevenue||0)-totalExpenses};
+  const bookedDays=utilization.bookedByCar.get(x.carId)||0;
+  const utilizationPct=utilization.periodDays?Math.round(bookedDays/utilization.periodDays*1000)/10:0;
+  return {...x,paidRevenue:Number(x.paidRevenue||0),maintenanceExpenses:Number(x.maintenanceExpenses||0),otherExpenses:Number(x.otherExpenses||0),totalExpenses,netProfit:Number(x.paidRevenue||0)-totalExpenses,bookedDays,utilizationPct};
  });
- const totals=rows.reduce((a,x)=>({paidRevenue:a.paidRevenue+x.paidRevenue,maintenanceExpenses:a.maintenanceExpenses+x.maintenanceExpenses,otherExpenses:a.otherExpenses+x.otherExpenses,totalExpenses:a.totalExpenses+x.totalExpenses,netProfit:a.netProfit+x.netProfit}),{paidRevenue:0,maintenanceExpenses:0,otherExpenses:0,totalExpenses:0,netProfit:0});
- res.json({from,to,items:rows,totals});
+ const totals=rows.reduce((a,x)=>({paidRevenue:a.paidRevenue+x.paidRevenue,maintenanceExpenses:a.maintenanceExpenses+x.maintenanceExpenses,otherExpenses:a.otherExpenses+x.otherExpenses,totalExpenses:a.totalExpenses+x.totalExpenses,netProfit:a.netProfit+x.netProfit,bookedDays:a.bookedDays+x.bookedDays}),{paidRevenue:0,maintenanceExpenses:0,otherExpenses:0,totalExpenses:0,netProfit:0,bookedDays:0});
+ totals.utilizationPct=rows.length&&utilization.periodDays?Math.round(totals.bookedDays/(utilization.periodDays*rows.length)*1000)/10:0;
+ res.json({from,to,periodDays:utilization.periodDays,items:rows,totals});
 });
 
 const financePeriod=(req)=>{
@@ -1607,12 +1617,17 @@ app.get("/api/admin/finance-export/:type",auth,financeAccess,(req,res)=>{
   return sendFinanceCsv(res,type,period,["ID ТО","ID автомобиля","Тип","Описание","Плановая дата","Завершено","Стоимость","Статус","Автомобиль"],rows.map(x=>[x.id,x.car_id,x.maintenance_type,x.description,x.due_date,x.completed_at,x.cost,x.status,x.car_name]));
  }
  if(type==="profitability"){
-  const rows=db.prepare(`SELECT c.id carId,c.name carName,
+  const utilization=fleetUtilizationForPeriod(from,to);
+  const rows=db.prepare(\`SELECT c.id carId,c.name carName,
    COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.car_id=c.id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
    COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
    COALESCE((SELECT SUM(e.amount) FROM vehicle_expenses e WHERE e.car_id=c.id AND e.expense_date BETWEEN ? AND ?),0) otherExpenses
-  FROM cars c WHERE c.active=1 ORDER BY c.name`).all(from,to,from,to,from,to).map(x=>({...x,totalExpenses:Number(x.maintenanceExpenses)+Number(x.otherExpenses),netProfit:Number(x.paidRevenue)-Number(x.maintenanceExpenses)-Number(x.otherExpenses)}));
-  return sendFinanceCsv(res,type,period,["ID автомобиля","Автомобиль","Оплаченная выручка","Расходы на ТО","Прочие расходы","Всего расходов","Результат"],rows.map(x=>[x.carId,x.carName,x.paidRevenue,x.maintenanceExpenses,x.otherExpenses,x.totalExpenses,x.netProfit]));
+  FROM cars c WHERE c.active=1 ORDER BY c.name\`).all(from,to,from,to,from,to).map(x=>{
+   const bookedDays=utilization.bookedByCar.get(x.carId)||0;
+   const utilizationPct=utilization.periodDays?Math.round(bookedDays/utilization.periodDays*1000)/10:0;
+   return {...x,bookedDays,utilizationPct,totalExpenses:Number(x.maintenanceExpenses)+Number(x.otherExpenses),netProfit:Number(x.paidRevenue)-Number(x.maintenanceExpenses)-Number(x.otherExpenses)};
+  });
+  return sendFinanceCsv(res,type,period,["ID автомобиля","Автомобиль","Оплаченная выручка","Дней занятости","Загрузка, %","Расходы на ТО","Прочие расходы","Всего расходов","Результат"],rows.map(x=>[x.carId,x.carName,x.paidRevenue,x.bookedDays,x.utilizationPct,x.maintenanceExpenses,x.otherExpenses,x.totalExpenses,x.netProfit]));
  }
  if(type==="reconciliation"){
   const data=db.prepare(`SELECT p.id,p.booking_id,p.amount,p.status,p.provider,date(COALESCE(p.paid_at,p.created_at)) operation_date,
