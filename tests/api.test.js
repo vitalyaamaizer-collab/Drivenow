@@ -1092,6 +1092,10 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   incidentForm.append("incidentType", "damage");
   incidentForm.append("description", "Повреждение переднего бампера");
   incidentForm.append("amount", "3500");
+  incidentForm.append("incidentDate", dateOffset(-1));
+  incidentForm.append("fineReference", "");
+  incidentForm.append("repairCost", "12500");
+  incidentForm.append("repairDescription", "Замена и окраска переднего бампера");
   incidentForm.append("chargeCustomer", "true");
   incidentForm.append("photo", new Blob([Buffer.from([0xff,0xd8,0xff,0xe0,0x00,0x10]), "fake-jpeg-evidence"], { type: "image/jpeg" }), "damage.jpg");
   const incidentResponse = await fetch(base + `/api/admin/bookings/${booking.body.booking.id}/incidents`, {
@@ -1106,6 +1110,19 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(savedIncident.status, "charged");
   assert.equal(savedIncident.chargeCustomer, true);
   assert.equal(savedIncident.photoAvailable, true);
+  assert.equal(savedIncident.incidentDate, dateOffset(-1));
+  assert.equal(savedIncident.repairCost, 12500);
+  assert.equal(savedIncident.repairDescription, "Замена и окраска переднего бампера");
+  const incidentExpenses = await call("/api/admin/expenses", { headers: adminHeaders });
+  assert.ok(incidentExpenses.body.expenses.some(item => item.amount === 12500 && item.description.includes("инцидент #"+incident.incidentId)));
+
+  const invalidFineForm = new FormData();
+  invalidFineForm.append("incidentType", "traffic_fine");
+  invalidFineForm.append("description", "Проверка обязательного номера постановления");
+  invalidFineForm.append("amount", "0");
+  invalidFineForm.append("chargeCustomer", "false");
+  const invalidFine = await fetch(base + `/api/admin/bookings/${booking.body.booking.id}/incidents`, { method: "POST", headers: ownerAccount.headers, body: invalidFineForm });
+  assert.equal(invalidFine.status, 400, "traffic fine requires a resolution reference");
 
   const incidentPhoto = await fetch(base + `/api/admin/incidents/${incident.incidentId}/photo`, { headers: adminHeaders });
   assert.equal(incidentPhoto.status, 200);
