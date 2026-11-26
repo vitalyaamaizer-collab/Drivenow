@@ -553,6 +553,8 @@ app.post("/api/bookings",auth,(req,res)=>{
  try{
   const result=tx();
   writeAudit(req,"booking.create","booking",result.booking.id,{carId,startDate,endDate,days,totalPrice:result.booking.total_price,discountAmount:result.booking.discount_amount,longRentalDiscount:result.booking.long_rental_discount,loyaltyPointsUsed:result.booking.loyalty_points_used,loyaltyDiscount:result.booking.loyalty_discount,extrasTotal:result.booking.extras_total});
+  const attachedDocuments=db.prepare("SELECT id,document_type documentType,mime_type mimeType FROM documents WHERE booking_id=? AND user_id=?").all(result.booking.id,req.user.id);
+  for(const doc of attachedDocuments)writeAudit(req,"document.booking.attach","document",doc.id,{bookingId:result.booking.id,documentType:doc.documentType,mimeType:doc.mimeType,source:"profile"});
   notifyAdmin(`Новая бронь TopAvto №${result.booking.id}: ${result.booking.car_name}, ${result.booking.start_date} — ${result.booking.end_date}, ${result.booking.total_price} ₽.`);
   if(result.attachedCount)notify(req.user.id,"Документы приложены","Сохранённые документы из профиля автоматически добавлены к бронированию №"+result.booking.id+" и отправлены на проверку.");
   res.status(201).json({booking:bookingOut(result.booking),documentsAttached:result.attachedCount});
@@ -929,6 +931,7 @@ app.post("/api/profile/documents",auth,(req,res)=>upload.single("document")(req,
  VALUES(?,?,?,?,?) ON CONFLICT(user_id,document_type) DO UPDATE SET
  original_name=excluded.original_name,stored_name=excluded.stored_name,mime_type=excluded.mime_type,created_at=CURRENT_TIMESTAMP`)
  .run(req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype);
+ writeAudit(req,"document.profile.upload","profile_document",type,{documentType:type,mimeType:req.file.mimetype,sizeBytes:req.file.size});
  if(old&&old.stored_name!==req.file.filename){const previous=path.join(privateDir,old.stored_name);if(fs.existsSync(previous))fs.unlinkSync(previous);}
  notify(req.user.id,"Документ сохранён в профиле",(type==="passport"?"Паспорт":"Водительское удостоверение")+" будет автоматически прикладываться к новым бронированиям.");
  res.status(201).json({document:{documentType:type,originalName:req.file.originalname,createdAt:new Date().toISOString(),available:true}});
@@ -939,6 +942,7 @@ app.delete("/api/profile/documents/:type",auth,(req,res)=>{
  const doc=db.prepare("SELECT stored_name FROM profile_documents WHERE user_id=? AND document_type=?").get(req.user.id,type);
  if(!doc)return res.status(404).json({error:"Документ не найден"});
  db.prepare("DELETE FROM profile_documents WHERE user_id=? AND document_type=?").run(req.user.id,type);
+ writeAudit(req,"document.profile.delete","profile_document",type,{documentType:type});
  const file=path.join(privateDir,doc.stored_name);if(fs.existsSync(file))fs.unlinkSync(file);
  res.json({ok:true});
 });
@@ -952,6 +956,7 @@ app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")
  const old=db.prepare("SELECT stored_name FROM documents WHERE booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").get(bookingId,req.user.id,type);
  if(old){fs.unlinkSync(path.join(privateDir,old.stored_name));db.prepare("DELETE FROM documents WHERE booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").run(bookingId,req.user.id,type);}
  const id=Number(db.prepare("INSERT INTO documents(booking_id,user_id,document_type,original_name,stored_name,mime_type) VALUES(?,?,?,?,?,?)").run(bookingId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype).lastInsertRowid);
+ writeAudit(req,"document.booking.upload","document",id,{bookingId,documentType:type,mimeType:req.file.mimetype,sizeBytes:req.file.size});
  notify(req.user.id,"Документ загружен","Документ отправлен менеджеру на проверку.");res.status(201).json({document:{id,bookingId,documentType:type,status:"pending"}});
 }));
 app.get("/api/bookings/:id/documents",auth,(req,res)=>{
@@ -972,7 +977,7 @@ app.get("/api/admin/documents",auth,admin,(req,res)=>res.json({documents:db.prep
 app.get("/api/admin/documents/:id/file",auth,admin,(req,res)=>{
  const d=db.prepare("SELECT * FROM documents WHERE id=?").get(Number(req.params.id));if(!d)return res.status(404).json({error:"Документ не найден"});
  const file=path.join(privateDir,d.stored_name);if(!fs.existsSync(file))return res.status(404).json({error:"Файл не найден"});
- res.setHeader("Content-Type",d.mime_type);res.setHeader("Content-Disposition",`attachment; filename="${encodeURIComponent(d.original_name)}"`);res.setHeader("Cache-Control","private, no-store");res.sendFile(file);
+ res.setHeader("Content-Type",d.mime_type);res.setHeader("Content-Disposition",'attachment; filename="topavto-document"');res.setHeader("Cache-Control","private, no-store");res.setHeader("Pragma","no-cache");res.setHeader("X-Content-Type-Options","nosniff");res.sendFile(file);
 });
 app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{
  const p=z.object({status:z.enum(["approved","rejected"]),note:z.string().max(500).optional().default("")}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Некорректное решение"});
@@ -1189,7 +1194,7 @@ app.get("/api/admin/incidents/:id/photo",auth,operationsAccess,(req,res)=>{
  if(!incident?.photoName)return res.status(404).json({error:"Фото не найдено"});
  const file=path.join(privateDir,incident.photoName);
  if(!fs.existsSync(file))return res.status(404).json({error:"Файл не найден"});
- res.setHeader("Cache-Control","private, no-store");res.sendFile(file);
+ res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.type(path.extname(file).toLowerCase()===".png"?"png":"jpeg");res.sendFile(file);
 });
 app.patch("/api/admin/incidents/:id/status",auth,financeAccess,(req,res)=>{
  const p=z.object({status:z.enum(["resolved","waived"])}).safeParse(req.body);
@@ -1204,7 +1209,7 @@ app.patch("/api/admin/incidents/:id/status",auth,financeAccess,(req,res)=>{
 app.get("/api/admin/inspections/:id/photo",auth,operationsAccess,(req,res)=>{
  const e=db.prepare("SELECT photo_name FROM vehicle_events WHERE id=?").get(Number(req.params.id));
  if(!e?.photo_name)return res.status(404).json({error:"Фото не найдено"});const f=path.join(privateDir,e.photo_name);
- if(!fs.existsSync(f))return res.status(404).json({error:"Файл не найден"});res.setHeader("Cache-Control","private, no-store");res.sendFile(f);
+ if(!fs.existsSync(f))return res.status(404).json({error:"Файл не найден"});res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.type(path.extname(f).toLowerCase()===".png"?"png":"jpeg");res.sendFile(f);
 });
 app.post("/api/admin/bookings/:id/penalties",auth,financeAccess,(req,res)=>{
  const p=z.object({reason:z.string().trim().min(3).max(300),amount:z.number().int().positive().max(1000000)}).safeParse(req.body);
@@ -1558,7 +1563,7 @@ app.get("/api/admin/vehicle-documents/alerts",auth,fleetAccess,(req,res)=>{
  const rows=db.prepare(`SELECT d.id,d.car_id carId,c.name carName,d.document_type documentType,d.document_number documentNumber,d.expires_on expiresOn
  FROM vehicle_documents d JOIN cars c ON c.id=d.car_id WHERE d.status='active' AND d.expires_on IS NOT NULL AND d.expires_on<=? ORDER BY d.expires_on,d.id`).all(until);
  const alerts=rows.map(row=>({...row,daysUntil:diff(today,row.expiresOn),alertType:row.expiresOn<today?"overdue":diff(today,row.expiresOn)<=7?"due_7":"due_30"}));
- const recipients=db.prepare("SELECT id FROM users WHERE role='customer' AND staff_role IN ('manager','mechanic') AND is_active=1").all();
+ const recipients=db.prepare("SELECT id FROM users WHERE is_active=1 AND (role='admin' OR (role='customer' AND COALESCE(staff_position,staff_role) IN ('owner','manager')))").all();
  const insertAlert=db.prepare("INSERT OR IGNORE INTO vehicle_document_alerts(vehicle_document_id,user_id,alert_type) VALUES(?,?,?)");
  const insertNotification=db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)");
  for(const alert of alerts)for(const recipient of recipients){const inserted=insertAlert.run(alert.id,recipient.id,alert.alertType);if(inserted.changes){const title=alert.alertType==="overdue"?"Истёк документ автомобиля":alert.alertType==="due_7"?"Документ автомобиля истекает через 7 дней":"Скоро истекает документ автомобиля";const timing=alert.daysUntil<0?"Истёк "+Math.abs(alert.daysUntil)+" дн. назад":"Осталось "+alert.daysUntil+" дн.";insertNotification.run(recipient.id,title,alert.carName+": "+alert.documentType+". "+timing+". Дата окончания: "+alert.expiresOn+".");}}

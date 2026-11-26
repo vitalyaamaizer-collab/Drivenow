@@ -747,6 +747,14 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(earnBooking.response.status, 201);
 
+  const replacementPassport = new FormData();
+  replacementPassport.append("documentType", "passport");
+  replacementPassport.append("document", new Blob(["%PDF-1.4\nReplacement passport test\n%%EOF"], { type: "application/pdf" }), "replacement-passport.pdf");
+  const bookingDocumentUpload = await fetch(base + `/api/bookings/${earnBooking.body.booking.id}/documents`, {
+    method: "POST", headers: authHeaders, body: replacementPassport
+  });
+  assert.equal(bookingDocumentUpload.status, 201, "customer can attach a validated document to their own booking");
+
   const blockedCheckout = await call(`/api/bookings/${earnBooking.body.booking.id}/checkout`, {
     method: "POST", headers: authHeaders, body: JSON.stringify({})
   });
@@ -770,6 +778,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(docsForBooking.length, 2);
   assert.ok(docsForBooking.every(doc => doc.status === "pending"));
   for (const doc of docsForBooking) {
+    const privateDocument = await fetch(base + `/api/admin/documents/${doc.id}/file`, { headers: adminHeaders });
+    assert.equal(privateDocument.status, 200);
+    assert.match(privateDocument.headers.get("content-disposition") || "", /^attachment;/);
+    assert.equal(privateDocument.headers.get("cache-control"), "private, no-store");
+    assert.equal(privateDocument.headers.get("x-content-type-options"), "nosniff");
+    const customerDocumentAccess = await fetch(base + `/api/admin/documents/${doc.id}/file`, { headers: authHeaders });
+    assert.equal(customerDocumentAccess.status, 403, "customers cannot download private identity documents");
     const approved = await call(`/api/admin/documents/${doc.id}/review`, {
       method: "PATCH", headers: adminHeaders, body: JSON.stringify({ status: "approved", note: "" })
     });
@@ -1164,6 +1179,9 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(auditActions.includes("loyalty.settings.update"));
   assert.ok(auditActions.includes("documents.requirement.update"));
   assert.ok(auditActions.includes("document.review"));
+  assert.ok(auditActions.includes("document.profile.upload"));
+  assert.ok(auditActions.includes("document.booking.upload"));
+  assert.ok(auditActions.includes("document.booking.attach"));
   assert.ok(auditActions.includes("backup.download"));
   assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
   assert.equal(JSON.stringify(auditLog.body.events).includes("owner@example.test"), false);
