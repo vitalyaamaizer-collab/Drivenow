@@ -8,6 +8,7 @@ import net from "node:net";
 import { createServer } from "node:http";
 import crypto from "node:crypto";
 import Database from "better-sqlite3";
+import { decryptBackupFile } from "../src/backup-crypto.js";
 
 async function freePort() {
   const server = net.createServer();
@@ -44,6 +45,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   await new Promise((resolve,reject)=>tbankServer.listen(tbankPort,"127.0.0.1",resolve).once("error",reject));
   const base = `http://127.0.0.1:${port}`;
+  const backupEncryptionKey = crypto.randomBytes(32).toString("base64");
+  const backupJobToken = crypto.randomBytes(32).toString("hex");
   const server = spawn(process.execPath, ["src/server.js"], {
     cwd: process.cwd(),
     env: {
@@ -55,6 +58,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       DATABASE_FILE: path.join(directory, "test.sqlite"),
       PRIVATE_UPLOADS_DIR: path.join(directory, "uploads"),
       JWT_SECRET: "test-only-secret-that-is-longer-than-thirty-two-characters",
+      BACKUP_ENCRYPTION_KEY: backupEncryptionKey,
+      BACKUP_JOB_TOKEN: backupJobToken,
       ADMIN_EMAIL: "admin@example.test",
       ADMIN_PASSWORD: "test-admin-password-123",
       TBANK_TERMINAL_KEY: "test-terminal",
@@ -1126,15 +1131,17 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
 
   const backupResponse = await fetch(base + "/api/admin/backup", { headers: adminHeaders });
   assert.equal(backupResponse.status, 200);
-  assert.ok((backupResponse.headers.get("content-type") || "").includes("gzip"));
+  assert.ok((backupResponse.headers.get("content-type") || "").includes("application/octet-stream"));
   assert.equal(backupResponse.headers.get("cache-control"), "private, no-store", "sensitive backup archives must never be cached");
   assert.equal(backupResponse.headers.get("pragma"), "no-cache");
   assert.equal(backupResponse.headers.get("x-content-type-options"), "nosniff");
   const backupBytes = await backupResponse.arrayBuffer();
   assert.ok(backupBytes.byteLength > 500);
-  const backupArchivePath = path.join(directory, "topavto-test-backup.tar.gz");
+  const backupArchivePath = path.join(directory, "topavto-test-backup.tavbak");
+  const backupPlainArchivePath = path.join(directory, "topavto-test-backup.tar.gz");
   await writeFile(backupArchivePath, Buffer.from(backupBytes));
-  const backupManifestResult = spawnSync("tar", ["-xOf", backupArchivePath, "manifest.json"], { encoding: "utf8" });
+  await decryptBackupFile(backupArchivePath, backupPlainArchivePath, backupEncryptionKey);
+  const backupManifestResult = spawnSync("tar", ["-xOf", backupPlainArchivePath, "manifest.json"], { encoding: "utf8" });
   assert.equal(backupManifestResult.status, 0, backupManifestResult.stderr);
   const backupManifest = JSON.parse(backupManifestResult.stdout);
   assert.equal(backupManifest.format, "topavto-backup");
@@ -1142,7 +1149,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(/^[a-f0-9]{64}$/.test(backupManifest.database.sha256));
   const restoreDryRun = spawnSync(process.execPath, [path.join(process.cwd(), "scripts/restore-backup.js"), backupArchivePath], {
     cwd: process.cwd(),
-    env: { ...process.env, DATABASE_FILE: path.join(directory, "test.sqlite"), PRIVATE_UPLOADS_DIR: path.join(directory, "uploads") },
+    env: { ...process.env, BACKUP_ENCRYPTION_KEY: backupEncryptionKey, DATABASE_FILE: path.join(directory, "test.sqlite"), PRIVATE_UPLOADS_DIR: path.join(directory, "uploads") },
     encoding: "utf8"
   });
   assert.equal(restoreDryRun.status, 0, restoreDryRun.stdout + restoreDryRun.stderr);
@@ -1185,7 +1192,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(auditActions.includes("document.profile.upload"));
   assert.ok(auditActions.includes("document.booking.upload"));
   assert.ok(auditActions.includes("document.booking.attach"));
-  assert.ok(auditActions.includes("backup.download"));
+  assert.ok(auditActions.includes("backup.encrypted.create"));
   assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
   assert.equal(JSON.stringify(auditLog.body.events).includes("owner@example.test"), false);
   assert.equal((await call("/api/admin/audit", { headers: authHeaders })).response.status, 403);
