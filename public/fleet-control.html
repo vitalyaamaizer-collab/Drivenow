@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#b51f3b"><title>TopAvto — Доступность автопарка</title>
+<link rel="stylesheet" href="/css/fleet-control.css">
+</head>
+<body>
+<header class="topbar"><a href="/admin.html" class="back">← Панель управления</a><div><img src="/logo-topavto.webp" alt="TopAvto"><span>Доступность автопарка</span></div><button id="refresh" class="button">Обновить</button></header>
+<main>
+<section class="intro"><div><p class="eyebrow">УПРАВЛЕНИЕ АВТОПАРКОМ</p><h1>Обслуживание и блокировки</h1><p class="muted">Планируйте ремонт, мойку и техническое обслуживание. Блокировка исключает автомобиль из доступных для аренды на выбранный период.</p></div></section>
+<section class="stats" id="stats"><article><span>Запланировано</span><strong>—</strong></article><article><span>Блокируют аренду</span><strong>—</strong></article><article><span>Завершено</span><strong>—</strong></article></section>
+<section class="panel">
+<div class="panel-head"><div><h2>Новая запись</h2><p class="muted">Укажите период и причину. Если автомобиль занят подтверждённой бронью, сервер не позволит создать пересекающуюся блокировку.</p></div></div>
+<form id="maintenanceForm">
+<div class="grid">
+<label>Автомобиль<select id="carId" required><option value="">Загрузка автопарка…</option></select></label>
+<label>Тип работ<select id="type" required><option>Техническое обслуживание</option><option>Ремонт</option><option>Мойка и химчистка</option><option>Подготовка к выдаче</option><option>Диагностика</option><option>Другое</option></select></label>
+<label>Начало<input id="dueDate" type="date" required></label>
+<label>Окончание<input id="endDate" type="date" required></label>
+<label>Пробег, км<input id="odometerKm" type="number" min="0" max="10000000" placeholder="Необязательно"></label>
+<label>Стоимость, ₽<input id="cost" type="number" min="0" max="10000000" value="0"></label>
+<label class="wide">Описание работ<input id="description" maxlength="500" minlength="3" required placeholder="Например: замена масла и фильтров"></label>
+</div>
+<label class="toggle"><input id="blocksBooking" type="checkbox" checked><span><b>Закрыть автомобиль для бронирования на этот период</b><small>Включено по умолчанию. Система проверит пересечение с подтверждёнными арендами.</small></span></label>
+<p id="formMessage" class="message" aria-live="polite"></p>
+<div class="form-actions"><button class="button primary" type="submit">Сохранить запись</button><button class="button secondary" type="reset">Очистить</button></div>
+</form>
+</section>
+<section class="panel">
+<div class="list-head"><div><h2>План обслуживания</h2><p class="muted">Все автомобили и записи ТО</p></div><div class="filters"><select id="statusFilter"><option value="">Все статусы</option><option value="planned">Запланировано</option><option value="completed">Завершено</option><option value="cancelled">Отменено</option></select><select id="blockFilter"><option value="">Все записи</option><option value="yes">Блокируют аренду</option><option value="no">Не блокируют</option></select></div></div>
+<div id="maintenanceList" class="records"><div class="empty">Загрузка…</div></div>
+</section>
+<section class="note"><b>Важно:</b> блокировка влияет на доступность автомобиля для новых бронирований. Уже подтверждённая бронь не отменяется автоматически — сначала согласуйте перенос или отмену с клиентом.</section>
+</main>
+<script src="/js/fleet-control.js" defer></script>
+</body></html>
