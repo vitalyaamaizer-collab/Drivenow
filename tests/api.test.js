@@ -1272,7 +1272,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(repairedIncident.repairCompletedAt);
   assert.equal(repairedIncident.repairActualCost, 13800);
   const incidentExpenses = await call("/api/admin/expenses?from="+dateOffset(0)+"&to="+dateOffset(0), { headers: adminHeaders });
-  assert.ok(incidentExpenses.body.expenses.some(item => item.amount === 13800 && item.description.includes("инцидент #"+incident.incidentId)));
+  assert.ok(incidentExpenses.body.expenses.some(item => item.amount === 13800 && item.description.includes("инциденту #"+incident.incidentId)));
 
 
   const invalidFineForm = new FormData();
