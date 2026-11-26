@@ -128,12 +128,12 @@ async function sendBooking(){const body={carId:selectedCar.id,startDate:$("#star
 function bookingCategory(b){
  if(b.status==="cancelled")return "cancelled";
  if(b.status==="completed")return "completed";
- if(b.reviewStatus==="pending"||b.status==="pending")return "pending";
+ if(b.reviewStatus==="pending"||b.reviewStatus==="rejected"||b.status==="pending")return "pending";
  return "active";
 }
 function bookingStatusLabel(b){
  const category=bookingCategory(b);
- return ({pending:"На проверке",active:"Подтверждено",completed:"Завершено",cancelled:"Отменено"})[category];
+ return b.reviewStatus==="rejected"?"Нужно исправить документы":({pending:"На проверке",active:"Подтверждено",completed:"Завершено",cancelled:"Отменено"})[category];
 }
 function bookingProgress(b){
  const category=bookingCategory(b);
