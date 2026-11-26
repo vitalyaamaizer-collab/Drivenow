@@ -650,9 +650,11 @@ app.patch("/api/admin/extension-requests/:id",auth,admin,(req,res)=>{
 app.get("/api/bookings",auth,(req,res)=>{
  expirePendingBookingHolds();
  const rows=db.prepare(`SELECT b.*,c.name car_name,
-  (SELECT cr.status FROM booking_cancellation_requests cr WHERE cr.booking_id=b.id ORDER BY cr.id DESC LIMIT 1) cancellationRequestStatus
+  (SELECT cr.status FROM booking_cancellation_requests cr WHERE cr.booking_id=b.id ORDER BY cr.id DESC LIMIT 1) cancellationRequestStatus,
+  (SELECT s.signed_at FROM contract_signatures s WHERE s.booking_id=b.id) contractSignedAt,
+  (SELECT s.signer_name FROM contract_signatures s WHERE s.booking_id=b.id) contractSignerName
  FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.user_id=? ORDER BY b.created_at DESC`).all(req.user.id);
- res.json({bookings:rows.map(b=>({...bookingOut(b),cancellationRequestStatus:b.cancellationRequestStatus||null,extras:getBookingExtras(b.id)}))});
+ res.json({bookings:rows.map(b=>({...bookingOut(b),cancellationRequestStatus:b.cancellationRequestStatus||null,contractSignedAt:b.contractSignedAt||null,contractSignerName:b.contractSignerName||null,extras:getBookingExtras(b.id)}))});
 });
 app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  const b=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
@@ -762,8 +764,11 @@ app.get("/api/admin/fleet-calendar",auth,admin,(req,res)=>{
 });
 app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  expirePendingBookingHolds();
- const rows=db.prepare("SELECT b.*,c.name car_name,u.email user_email FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC").all();
- res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email,extras:getBookingExtras(b.id)}))});
+ const rows=db.prepare(`SELECT b.*,c.name car_name,u.email user_email,
+  (SELECT s.signed_at FROM contract_signatures s WHERE s.booking_id=b.id) contractSignedAt,
+  (SELECT s.signer_name FROM contract_signatures s WHERE s.booking_id=b.id) contractSignerName
+  FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC`).all();
+ res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email,contractSignedAt:b.contractSignedAt||null,contractSignerName:b.contractSignerName||null,extras:getBookingExtras(b.id)}))});
 });
 app.get("/api/admin/bookings/:id/history",auth,admin,(req,res)=>{
  const id=Number(req.params.id);
@@ -1857,7 +1862,8 @@ app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
 });
 app.post("/api/bookings/:id/signature",auth,(req,res)=>{
  const p=z.object({signerName:z.string().trim().min(2).max(100),accepted:z.literal(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Подтвердите согласие и укажите ФИО"});
- const id=Number(req.params.id),b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(id,req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ const id=Number(req.params.id),b=db.prepare("SELECT id,status,review_status reviewStatus FROM bookings WHERE id=? AND user_id=?").get(id,req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ if(b.status!=="confirmed"||b.reviewStatus!=="approved")return res.status(409).json({error:"Подтверждение договора доступно после проверки документов и подтверждения бронирования менеджером"});
  db.prepare(`INSERT INTO contract_signatures(booking_id,user_id,signer_name,accepted,ip_hash) VALUES(?,?,?,?,?) ON CONFLICT(booking_id) DO UPDATE SET signer_name=excluded.signer_name,accepted=1,signed_at=CURRENT_TIMESTAMP,ip_hash=excluded.ip_hash`).run(id,req.user.id,p.data.signerName,1,crypto.createHash("sha256").update(String(req.ip)).digest("hex"));
  res.json({ok:true,signedAt:db.prepare("SELECT signed_at signedAt FROM contract_signatures WHERE booking_id=?").get(id).signedAt,notice:"Зафиксировано подтверждение в приложении; это не квалифицированная электронная подпись."});
 });
