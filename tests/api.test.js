@@ -295,6 +295,11 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(customerProfile.body.customer.id, registration.body.user.id);
   assert.equal(customerProfile.body.stats.totalBookings, 1);
   assert.equal(customerProfile.body.stats.pendingBookings, 1);
+  assert.equal(customerProfile.body.stats.completedBookings, 0);
+  assert.equal(customerProfile.body.stats.documentedReturns, 0);
+  assert.equal(customerProfile.body.stats.onTimeReturns, 0);
+  assert.equal(customerProfile.body.stats.lateReturns, 0);
+  assert.equal(customerProfile.body.stats.returnsWithoutInspection, 0);
   assert.equal(customerProfile.body.bookings[0].id, booking.body.booking.id);
   assert.equal(customerProfile.body.documents.profile.length, 0);
   assert.deepEqual(customerProfile.body.notes, []);
