@@ -295,3 +295,6 @@ img,video,canvas,svg{max-width:100%;height:auto}
 
 
 .document-preview-dialog{width:min(96vw,1000px);height:min(90dvh,900px);max-width:none;max-height:none;padding:0;border:0;border-radius:16px;box-shadow:0 20px 70px #0005}.document-preview-dialog::backdrop{background:#101828aa}.document-preview-head{height:56px;padding:8px 14px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #e5e7eb}.document-preview-dialog iframe{display:block;width:100%;height:calc(100% - 56px);border:0;background:#f3f4f6}@media(max-width:600px){.document-preview-dialog{width:100vw;height:100dvh;border-radius:0}}
+
+/* Private CRM notes */
+.customer-notes-panel textarea{display:block;width:100%;min-width:0;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:10px;color:var(--ink);font:inherit;background:#fff;margin-top:8px}.customer-notes-list{display:grid;gap:10px;margin-top:14px}.customer-note{border:1px solid var(--line);border-radius:10px;padding:12px;background:#fbfcfe}.customer-note>div{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.customer-note small{color:var(--muted)}.customer-note p{white-space:normal;margin:8px 0 0;overflow-wrap:anywhere}
