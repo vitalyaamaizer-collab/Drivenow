@@ -160,7 +160,7 @@ function renderVehicleTimeline(){
  const labels={booking:'Аренда / бронь',maintenance:'ТО',expense:'Расход',inspection:'Выдача / осмотр',incident:'Инцидент / ремонт'};
  const rows=(window.vehicleProfileTimeline||[]).filter(x=>(filter==='all'||x.kind===filter)&&(!query||[x.title,x.description,x.status,x.date].some(v=>String(v||'').toLowerCase().includes(query))));
  $('vehicleTimelineTable').innerHTML=table(['Дата','Событие','Описание','Сумма / пробег'],rows.map(x=>'<tr><td>'+esc(x.date||'—')+'</td><td>'+esc(labels[x.kind]||x.kind)+' · '+esc(x.title||'')+'</td><td>'+esc(x.description||'—')+(x.status?' · '+esc(x.status):'')+(x.repairActualCost?' · Факт. ремонт: '+money(x.repairActualCost):'')+'</td><td>'+(x.amount?money(x.amount):'')+(x.odometerKm?' · '+Number(x.odometerKm).toLocaleString('ru-RU')+' км':'')+'</td></tr>'));
- if(!rows.length)$('vehicleTimelineTable').innerHTML='<div class="empty-state">По выбранному фильтру событий нет</div>';
+ if(!rows.length)$('vehicleTimelineTable').innerHTML='<p class="sub">По выбранному фильтру событий нет</p>';
 }
 $('vehicleTimelineFilter').onchange=renderVehicleTimeline;
 $('vehicleTimelineSearch').oninput=renderVehicleTimeline;
