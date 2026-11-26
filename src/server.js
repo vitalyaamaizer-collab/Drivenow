@@ -916,7 +916,16 @@ app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
   COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0) rentalVolume,
   COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.user_id=? AND p.status='paid'),0) paidAmount
   FROM bookings b WHERE b.user_id=?`).get(id,id);
- const bookings=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.days,b.price_per_day pricePerDay,b.total_price totalPrice,b.status,b.review_status reviewStatus,b.rejection_reason rejectionReason,b.created_at createdAt,
+ const returnReliability=db.prepare(`SELECT
+  COUNT(*) completedBookings,
+  SUM(CASE WHEN e.id IS NOT NULL THEN 1 ELSE 0 END) documentedReturns,
+  SUM(CASE WHEN e.id IS NOT NULL AND date(e.created_at)<=b.end_date THEN 1 ELSE 0 END) onTimeReturns,
+  SUM(CASE WHEN e.id IS NOT NULL AND date(e.created_at)>b.end_date THEN 1 ELSE 0 END) lateReturns,
+  SUM(CASE WHEN e.id IS NULL THEN 1 ELSE 0 END) returnsWithoutInspection
+  FROM bookings b LEFT JOIN vehicle_events e ON e.booking_id=b.id AND e.event_type='return'
+  WHERE b.user_id=? AND b.status='completed'`).get(id);
+ const reliability=Object.fromEntries(Object.entries(returnReliability).map(([key,value])=>[key,Number(value||0)]));
+const bookings=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.days,b.price_per_day pricePerDay,b.total_price totalPrice,b.status,b.review_status reviewStatus,b.rejection_reason rejectionReason,b.created_at createdAt,
   COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id=b.id AND p.status='paid'),0) paidAmount,
   (SELECT p.status FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) paymentStatus
   FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.user_id=? ORDER BY b.created_at DESC,b.id DESC LIMIT 100`).all(id);
@@ -926,7 +935,7 @@ app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
  const loyalty=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,created_at createdAt FROM loyalty_ledger WHERE user_id=? ORDER BY id DESC LIMIT 20").all(id);
  const unreadNotifications=db.prepare("SELECT COUNT(*) count FROM notifications WHERE user_id=? AND read_at IS NULL").get(id).count;
  const notes=db.prepare("SELECT id,author_name authorName,note,created_at createdAt FROM customer_notes WHERE customer_id=? ORDER BY id DESC LIMIT 100").all(id);
- res.json({customer:{...customer,loyaltyPoints:Number(customer.loyaltyPoints||0)},stats:Object.fromEntries(Object.entries(stats).map(([key,value])=>[key,Number(value||0)])),bookings,documents:{profile:profileDocuments,history:bookingDocuments},loyalty,unreadNotifications,notes});
+ res.json({customer:{...customer,loyaltyPoints:Number(customer.loyaltyPoints||0)},stats:{...Object.fromEntries(Object.entries(stats).map(([key,value])=>[key,Number(value||0)])),...reliability},bookings,documents:{profile:profileDocuments,history:bookingDocuments},loyalty,unreadNotifications,notes});
 });
 app.post("/api/admin/customers/:id/notes",auth,admin,(req,res)=>{
  const id=Number(req.params.id),p=z.object({note:z.string().trim().min(3).max(1000)}).safeParse(req.body);
