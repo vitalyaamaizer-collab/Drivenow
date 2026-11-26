@@ -1109,6 +1109,21 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(returnAct.status,200);
 
   assert.ok((await returnAct.text()).includes("Акт возврата автомобиля"));
+  const comparisonReportResponse=await fetch(base+`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-comparison`,{headers:adminHeaders});
+  assert.equal(comparisonReportResponse.status,200);
+  assert.match(comparisonReportResponse.headers.get("content-type")||"",/text\/html/);
+  assert.equal(comparisonReportResponse.headers.get("cache-control"),"private, no-store");
+  assert.equal(comparisonReportResponse.headers.get("x-content-type-options"),"nosniff");
+  const comparisonReportHtml=await comparisonReportResponse.text();
+  assert.ok(comparisonReportHtml.includes("Фотоотчёт выдачи и возврата"));
+  assert.ok(comparisonReportHtml.includes("Осмотр при выдаче"));
+  assert.ok(comparisonReportHtml.includes("Осмотр при возврате"));
+  assert.ok(comparisonReportHtml.includes(`/api/admin/vehicle-events/${handoverEvent.id}/photos/`));
+  assert.ok(comparisonReportHtml.includes("Комплектность автомобиля"));
+  const customerComparisonReport=await call(`/api/admin/bookings/${earnBooking.body.booking.id}/inspection-comparison`,{headers:authHeaders});
+  assert.equal(customerComparisonReport.response.status,403);
+  const missingComparisonReport=await call("/api/admin/bookings/999999/inspection-comparison",{headers:adminHeaders});
+  assert.equal(missingComparisonReport.response.status,404);
   const mileageMaintenance = await call("/api/admin/maintenance", {
     method: "POST", headers: adminHeaders,
     body: JSON.stringify({ carId: earnBooking.body.booking.carId, type: "Плановая замена масла", description: "Контроль по пробегу", dueDate: dateOffset(20), odometerKm: 45200, cost: 0 })
