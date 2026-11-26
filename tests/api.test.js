@@ -732,6 +732,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(carProfit.otherExpenses, 3000);
   assert.equal(carProfit.totalExpenses, 9500);
   assert.equal(carProfit.netProfit, -9500);
+  assert.ok(Number.isInteger(carProfit.bookedDays) && carProfit.bookedDays >= 0);
+  assert.ok(carProfit.utilizationPct >= 0 && carProfit.utilizationPct <= 100);
+  assert.ok(profitability.body.periodDays >= 1);
+  const profitabilityCsvResponse = await fetch(base + "/api/admin/finance-export/profitability?from=" + dateOffset(-1) + "&to=" + dateOffset(30), { headers: adminHeaders });
+  assert.equal(profitabilityCsvResponse.status, 200);
+  const profitabilityCsv = Buffer.from(await profitabilityCsvResponse.arrayBuffer()).toString("utf8");
+  assert.ok(profitabilityCsv.includes("Дней занятости") && profitabilityCsv.includes("Загрузка, %"));
   const loyaltyConfig = await call("/api/admin/loyalty/settings", {
     method: "PUT",
     headers: adminHeaders,
