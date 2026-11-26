@@ -675,3 +675,17 @@ db.exec(`
  );
  CREATE INDEX IF NOT EXISTS idx_vehicle_document_alerts_user ON vehicle_document_alerts(user_id,created_at DESC);
  `);
+
+
+// Internal CRM notes are visible only to authorized staff and are append-only.
+db.exec(`
+ CREATE TABLE IF NOT EXISTS customer_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  author_user_id INTEGER REFERENCES users(id),
+  author_name TEXT NOT NULL,
+  note TEXT NOT NULL CHECK(length(note) BETWEEN 3 AND 1000),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_customer_notes_customer ON customer_notes(customer_id,created_at DESC,id DESC);
+`);
