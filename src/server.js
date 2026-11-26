@@ -507,6 +507,7 @@ app.post("/api/bookings",auth,(req,res)=>{
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const copiedFiles=[];
  const tx=db.transaction(()=>{
+  for(const item of p.data.extras){if(!db.prepare("SELECT id FROM extra_services WHERE id=? AND active=1").get(item.serviceId))throw new Error("EXTRA_INVALID");}
   const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(carId,endDate,startDate);
   if(overlap)throw new Error("CAR_DATE_CONFLICT");
   const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.car_id=? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(carId,startDate);
