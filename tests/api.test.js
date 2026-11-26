@@ -634,6 +634,11 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(maintenanceList.body.maintenance.length, 1);
   assert.equal(maintenanceList.body.maintenance[0].status, "planned");
 
+  const invalidCompletionMileage = await call(`/api/admin/maintenance/${maintenance.body.id}/status`, {
+    method: "PATCH", headers: adminHeaders,
+    body: JSON.stringify({ status: "completed", completedOdometerKm: 44000 })
+  });
+  assert.equal(invalidCompletionMileage.response.status, 409, "maintenance completion mileage cannot go backwards");
   const completed = await call(`/api/admin/maintenance/${maintenance.body.id}/status`, {
     method: "PATCH",
     headers: { Authorization: `Bearer ${adminLogin.body.token}` },
