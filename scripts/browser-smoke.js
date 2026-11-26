@@ -25,6 +25,23 @@ const server=spawn(process.execPath,["src/server.js"],{cwd:process.cwd(),env:{
 let output="";
 server.stdout.on("data",x=>output+=x.toString());server.stderr.on("data",x=>output+=x.toString());
 let browser;
+async function assertResponsiveWidths(page,label){
+  const widths=[320,360,390,430,768,1024,1365,1920];
+  const results=[];
+  for(const width of widths){
+    await page.setViewportSize({width,height:900});
+    await page.waitForTimeout(60);
+    const dimensions=await page.evaluate(()=>({
+      viewport:innerWidth,
+      document:document.documentElement.scrollWidth,
+      body:document.body.scrollWidth
+    }));
+    assert.ok(dimensions.document<=dimensions.viewport+1,
+      label+" horizontal overflow at "+width+"px: "+JSON.stringify(dimensions));
+    results.push(width);
+  }
+  return results;
+}
 async function drawCustomerSignature(page){
   const canvas=page.locator("#inspectionSignatureCanvas");
   await canvas.scrollIntoViewIfNeeded();
@@ -52,6 +69,8 @@ try {
   await mobile.goto(base+"/",{waitUntil:"networkidle"});
   await mobile.locator("#cars .car").first().waitFor();
   assert.ok(await mobile.locator("#cars .car").count()>=6);
+  const customerResponsiveWidths=await assertResponsiveWidths(mobile,"customer app");
+  await mobile.setViewportSize({width:390,height:844});
   const dimensions=await mobile.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth}));
   assert.ok(dimensions.scrollWidth<=dimensions.width+1,"mobile horizontal overflow: "+JSON.stringify(dimensions));
 
@@ -93,6 +112,17 @@ try {
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
   await admin.locator("#metrics .metric").first().waitFor();
   assert.match(await admin.locator("#adminEmail").innerText(),/browser-admin@example.test/);
+  const adminResponsiveWidths=await assertResponsiveWidths(admin,"admin panel");
+  await admin.setViewportSize({width:1365,height:900});
+  for(const tab of ["overview","finance","calendar","bookings","cars","customers","documents","staff","promos","extras","audit","loyalty"]){
+    const button=admin.locator(`[data-tab="${tab}"]`).first();
+    if(await button.count()){
+      await button.click();
+      await admin.waitForTimeout(100);
+      const dimensions=await admin.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth}));
+      assert.ok(dimensions.document<=dimensions.viewport+1,"admin "+tab+" tab horizontal overflow: "+JSON.stringify(dimensions));
+    }
+  }
 
   const staffCreated=await admin.evaluate(async()=>{
     const r=await fetch("/api/admin/staff",{method:"POST",headers:{"Content-Type":"application/json","X-TopAvto-Portal":"staff"},body:JSON.stringify({name:"Browser Test Manager",email:"browser-manager@example.test",password:"TopAvto-Manager-Temp-123",staffRole:"manager"})});
@@ -113,6 +143,8 @@ try {
   await staff.locator("#staffConfirmPassword").fill("TopAvto-Manager-Long-456");
   await Promise.all([staff.waitForNavigation({waitUntil:"networkidle"}),staff.locator("#staffPasswordForm button[type=submit]").click()]);
   await staff.locator('[data-tab="operations"]:not(.hidden)').waitFor({timeout:10000});
+  const operationsResponsiveWidths=await assertResponsiveWidths(staff,"operations panel");
+  await staff.setViewportSize({width:390,height:844});
   const staffDimensions=await staff.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth}));
   assert.ok(staffDimensions.scrollWidth<=staffDimensions.width+1,"staff mobile horizontal overflow: "+JSON.stringify(staffDimensions));
   await staff.locator('[data-tab="operations"]').click();
@@ -176,7 +208,7 @@ try {
   assert.ok(adminCookie?.httpOnly,"admin cookie must be HttpOnly");
   assert.ok(customerCookie?.httpOnly,"customer cookie must be HttpOnly");
   assert.deepEqual(errors,[],"browser JavaScript errors");
-  console.log(JSON.stringify({result:"passed",mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,pageErrors:errors},null,2));
+  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,pageErrors:errors},null,2));
 } catch(e) {
   console.error("TopAvto browser smoke failed:",e);
   console.error(output);
