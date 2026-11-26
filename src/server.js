@@ -1506,13 +1506,13 @@ app.get("/api/admin/fleet-profitability",auth,financeAccess,(req,res)=>{
  const to=String(req.query.to||new Date().toISOString().slice(0,10));
  if(!isDateOnly(from)||!isDateOnly(to)||from>to)return res.status(400).json({error:"Укажите корректный период"});
  const utilization=fleetUtilizationForPeriod(from,to);
- const rows=db.prepare(\`
+ const rows=db.prepare(`
   SELECT c.id carId,c.name carName,
    COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.car_id=c.id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
    COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
    COALESCE((SELECT SUM(e.amount) FROM vehicle_expenses e WHERE e.car_id=c.id AND e.expense_date BETWEEN ? AND ?),0) otherExpenses
   FROM cars c WHERE c.active=1 ORDER BY c.name
- \`).all(from,to,from,to,from,to).map(x=>{
+ `).all(from,to,from,to,from,to).map(x=>{
   const totalExpenses=Number(x.maintenanceExpenses||0)+Number(x.otherExpenses||0);
   const bookedDays=utilization.bookedByCar.get(x.carId)||0;
   const utilizationPct=utilization.periodDays?Math.round(bookedDays/utilization.periodDays*1000)/10:0;
@@ -1618,11 +1618,11 @@ app.get("/api/admin/finance-export/:type",auth,financeAccess,(req,res)=>{
  }
  if(type==="profitability"){
   const utilization=fleetUtilizationForPeriod(from,to);
-  const rows=db.prepare(\`SELECT c.id carId,c.name carName,
+  const rows=db.prepare(`SELECT c.id carId,c.name carName,
    COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.car_id=c.id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
    COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
    COALESCE((SELECT SUM(e.amount) FROM vehicle_expenses e WHERE e.car_id=c.id AND e.expense_date BETWEEN ? AND ?),0) otherExpenses
-  FROM cars c WHERE c.active=1 ORDER BY c.name\`).all(from,to,from,to,from,to).map(x=>{
+  FROM cars c WHERE c.active=1 ORDER BY c.name`).all(from,to,from,to,from,to).map(x=>{
    const bookedDays=utilization.bookedByCar.get(x.carId)||0;
    const utilizationPct=utilization.periodDays?Math.round(bookedDays/utilization.periodDays*1000)/10:0;
    return {...x,bookedDays,utilizationPct,totalExpenses:Number(x.maintenanceExpenses)+Number(x.otherExpenses),netProfit:Number(x.paidRevenue)-Number(x.maintenanceExpenses)-Number(x.otherExpenses)};
