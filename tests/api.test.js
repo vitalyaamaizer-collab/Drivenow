@@ -1084,6 +1084,24 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const anonymousPhoto = await fetch(base + `/api/admin/vehicle-events/${handoverEvent.id}/photos/${handoverEvent.photos[0].id}`);
   assert.equal(anonymousPhoto.status, 401);
 
+  const regressiveReturn = new FormData();
+  regressiveReturn.append("eventType", "return");
+  regressiveReturn.append("odometerKm", "44999");
+  regressiveReturn.append("fuelLevel", "65");
+  regressiveReturn.append("conditionNotes", "Проверка защиты пробега");
+  regressiveReturn.append("signedBy", "Тестовый клиент");
+  regressiveReturn.append("signatureText", "Тестовый клиент");
+  regressiveReturn.append("signatureData", "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lS8AAAAASUVORK5CYII=");
+  regressiveReturn.append("damageMarks", "[]");
+  regressiveReturn.append("inventory", "[]");
+  const regressiveResponse = await fetch(base + `/api/admin/bookings/${earnBooking.body.booking.id}/inspection`, {
+    method: "POST", headers: adminHeaders, body: regressiveReturn
+  });
+  assert.equal(regressiveResponse.status, 409);
+  const regressiveBody = await regressiveResponse.json();
+  assert.equal(regressiveBody.currentOdometerKm, 45000);
+  assert.match(regressiveBody.error, /последнего зафиксированного показания/);
+
   const returnPhotos = new FormData();
   returnPhotos.append("eventType", "return");
   returnPhotos.append("odometerKm", "45020");
