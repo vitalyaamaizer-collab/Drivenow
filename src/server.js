@@ -1412,7 +1412,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  }catch(error){cleanup();if(error.code==="ODOMETER_REGRESSION")return res.status(409).json({error:error.message,currentOdometerKm:error.currentOdometerKm});console.error("Vehicle inspection save failed:",error.message);return res.status(500).json({error:"Не удалось сохранить осмотр"});}
 }));
 app.get("/api/admin/incidents",auth,operationsAccess,(req,res)=>{
- const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.car_id carId,c.name carName,b.customer_name customerName,b.start_date startDate,b.end_date endDate,i.incident_type incidentType,i.description,i.amount,i.incident_date incidentDate,i.fine_reference fineReference,i.repair_cost repairCost,i.repair_description repairDescription,i.repair_status repairStatus,i.repair_completed_at repairCompletedAt,i.charge_customer chargeCustomer,i.status,i.penalty_id penaltyId,i.photo_stored_name photoStoredName,u.name reportedBy,i.created_at createdAt FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id JOIN cars c ON c.id=i.car_id LEFT JOIN users u ON u.id=i.reported_by ORDER BY i.id DESC LIMIT 300`).all().map(x=>({...x,chargeCustomer:!!x.chargeCustomer,photoAvailable:!!x.photoStoredName,photoStoredName:undefined}));
+ const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.car_id carId,c.name carName,b.customer_name customerName,b.start_date startDate,b.end_date endDate,i.incident_type incidentType,i.description,i.amount,i.incident_date incidentDate,i.fine_reference fineReference,i.repair_cost repairCost,i.repair_actual_cost repairActualCost,i.repair_description repairDescription,i.repair_status repairStatus,i.repair_completed_at repairCompletedAt,i.charge_customer chargeCustomer,i.status,i.penalty_id penaltyId,i.photo_stored_name photoStoredName,u.name reportedBy,i.created_at createdAt FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id JOIN cars c ON c.id=i.car_id LEFT JOIN users u ON u.id=i.reported_by ORDER BY i.id DESC LIMIT 300`).all().map(x=>({...x,chargeCustomer:!!x.chargeCustomer,photoAvailable:!!x.photoStoredName,photoStoredName:undefined}));
  res.json({incidents});
 });
 app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>upload.single("photo")(req,res,err=>{
@@ -1439,20 +1439,15 @@ app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>up
   const result=db.transaction(()=>{
    const incident=db.prepare("INSERT INTO vehicle_incidents(booking_id,car_id,incident_type,description,amount,incident_date,fine_reference,repair_cost,repair_description,charge_customer,status,photo_stored_name,photo_original_name,reported_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
     .run(bookingId,booking.carId,p.data.incidentType,p.data.description,p.data.amount,p.data.incidentDate,p.data.fineReference,p.data.repairCost,p.data.repairDescription,chargeCustomer?1:0,chargeCustomer?"charged":"reported",req.file?.filename||null,req.file?.originalname||null,req.user.id);
-   const incidentId=Number(incident.lastInsertRowid);let penaltyId=null,repairExpenseId=null;
+   const incidentId=Number(incident.lastInsertRowid);let penaltyId=null;
    if(chargeCustomer){
     const reason=("Инцидент ("+p.data.incidentType+"): "+p.data.description).slice(0,300);
     const penalty=db.prepare("INSERT INTO penalties(booking_id,reason,amount) VALUES(?,?,?)").run(bookingId,reason,p.data.amount);
     penaltyId=Number(penalty.lastInsertRowid);
     db.prepare("UPDATE vehicle_incidents SET penalty_id=? WHERE id=?").run(penaltyId,incidentId);
    }
-   if(p.data.repairCost>0){
-    const expense=db.prepare("INSERT INTO vehicle_expenses(car_id,category,expense_date,amount,description,created_by) VALUES(?,'other',?,?,?,?)")
-     .run(booking.carId,p.data.incidentDate,p.data.repairCost,("Ремонт по инциденту #"+incidentId+": "+p.data.repairDescription).slice(0,500),req.user.id);
-    repairExpenseId=Number(expense.lastInsertRowid);
-    db.prepare("UPDATE vehicle_incidents SET repair_expense_id=? WHERE id=?").run(repairExpenseId,incidentId);
-   }
-   return {incidentId,penaltyId,repairExpenseId};
+   // repair_cost is an estimate; actual expense is posted only when the repair is completed.
+   return {incidentId,penaltyId,repairExpenseId:null};
   })();
   if(result.penaltyId)notify(booking.userId,"Дополнительный платёж",`По бронированию №${bookingId} добавлено начисление за инцидент. Сумма: ${p.data.amount} ₽.`);
   notifyAdmin("TopAvto: зафиксирован инцидент по бронированию №"+bookingId+". Тип: "+p.data.incidentType+".");
@@ -1475,6 +1470,7 @@ app.patch("/api/admin/incidents/:id/repair-status",auth,operationsAccess,(req,re
  const p=z.object({
   status:z.enum(["not_assessed","planned","in_progress","completed","not_required"]),
   repairDescription:z.string().trim().max(500).optional(),
+  actualRepairCost:z.number().int().min(0).max(10000000).optional(),
   blocksBooking:z.boolean().optional().default(false),
   blockStartDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   blockEndDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
@@ -1482,10 +1478,11 @@ app.patch("/api/admin/incidents/:id/repair-status",auth,operationsAccess,(req,re
  if(!p.success)return res.status(400).json({error:"Недопустимый статус или период ремонта"});
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер инцидента"});
- const incident=db.prepare("SELECT id,car_id carId,description,repair_description repairDescription,repair_maintenance_id maintenanceId FROM vehicle_incidents WHERE id=?").get(id);
+ const incident=db.prepare("SELECT id,car_id carId,description,repair_description repairDescription,repair_maintenance_id maintenanceId,repair_expense_id repairExpenseId FROM vehicle_incidents WHERE id=?").get(id);
  if(!incident)return res.status(404).json({error:"Инцидент не найден"});
  const description=p.data.repairDescription??incident.repairDescription;
  if(p.data.status==="completed"&&!description.trim())return res.status(400).json({error:"Перед завершением ремонта укажите выполненные работы"});
+ if(p.data.status==="completed"&&!Object.prototype.hasOwnProperty.call(req.body||{},"actualRepairCost"))return res.status(400).json({error:"Укажите фактическую стоимость завершённого ремонта"});
  const shouldBlock=p.data.blocksBooking;
  if(shouldBlock&&(!["planned","in_progress"].includes(p.data.status)||!p.data.blockStartDate||!p.data.blockEndDate||!isDateOnly(p.data.blockStartDate)||!isDateOnly(p.data.blockEndDate)||p.data.blockEndDate<=p.data.blockStartDate))
   return res.status(400).json({error:"Для блокировки автомобиля укажите корректный период ремонта"});
@@ -1493,8 +1490,9 @@ app.patch("/api/admin/incidents/:id/repair-status",auth,operationsAccess,(req,re
   const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(incident.carId,p.data.blockEndDate,p.data.blockStartDate);
   if(overlap)return res.status(409).json({error:"Нельзя запланировать ремонт: период пересекается с подтверждённой бронью"});
  }
+ const completed=p.data.status==="completed",completedAt=completed?new Date().toISOString():null,actualRepairCost=completed?p.data.actualRepairCost:undefined;
  const result=db.transaction(()=>{
-  let maintenanceId=incident.maintenanceId;
+  let maintenanceId=incident.maintenanceId,repairExpenseId=incident.repairExpenseId;
   if(shouldBlock){
    const maintenanceDescription=("Ремонт по инциденту #"+id+": "+(description||incident.description)).slice(0,500);
    if(maintenanceId){
@@ -1506,21 +1504,28 @@ app.patch("/api/admin/incidents/:id/repair-status",auth,operationsAccess,(req,re
     maintenanceId=Number(inserted.lastInsertRowid);
     db.prepare("UPDATE vehicle_incidents SET repair_maintenance_id=? WHERE id=?").run(maintenanceId,id);
    }
-  }else if(maintenanceId&&p.data.status==="completed"){
+  }else if(maintenanceId&&completed){
    db.prepare("UPDATE vehicle_maintenance SET status='completed',completed_at=CURRENT_TIMESTAMP WHERE id=?").run(maintenanceId);
   }else if(maintenanceId&&p.data.status==="not_required"){
    db.prepare("UPDATE vehicle_maintenance SET status='cancelled',completed_at=NULL WHERE id=?").run(maintenanceId);
   }else if(maintenanceId&&["planned","in_progress","not_assessed"].includes(p.data.status)){
    db.prepare("UPDATE vehicle_maintenance SET status='cancelled',completed_at=NULL WHERE id=?").run(maintenanceId);
   }
-  const completed=p.data.status==="completed";
-  db.prepare("UPDATE vehicle_incidents SET repair_status=?,repair_description=?,repair_completed_at=?,repair_completed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-   .run(p.data.status,description,completed?new Date().toISOString():null,completed?req.user.id:null,id);
-  return {maintenanceId};
+  if(completed&&actualRepairCost>0){
+   const expenseDescription=("Фактический ремонт по инциденту #"+id+": "+description).slice(0,500);
+   if(repairExpenseId){
+    db.prepare("UPDATE vehicle_expenses SET expense_date=?,amount=?,description=? WHERE id=? AND car_id=?").run(completedAt.slice(0,10),actualRepairCost,expenseDescription,repairExpenseId,incident.carId);
+   }else{
+    const expense=db.prepare("INSERT INTO vehicle_expenses(car_id,category,expense_date,amount,description,created_by) VALUES(?,'other',?,?,?,?)").run(incident.carId,completedAt.slice(0,10),actualRepairCost,expenseDescription,req.user.id);
+    repairExpenseId=Number(expense.lastInsertRowid);
+   }
+  }
+  db.prepare("UPDATE vehicle_incidents SET repair_status=?,repair_description=?,repair_actual_cost=CASE WHEN ? THEN ? ELSE repair_actual_cost END,repair_expense_id=?,repair_completed_at=?,repair_completed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+   .run(p.data.status,description,completed?1:0,completed?actualRepairCost:0,repairExpenseId,completedAt,completed?req.user.id:null,id);
+  return {maintenanceId,repairExpenseId};
  })();
- writeAudit(req,"incident.repair_status.update","vehicle_incident",id,{repairStatus:p.data.status,descriptionUpdated:typeof p.data.repairDescription==="string",blocksBooking:shouldBlock,maintenanceId:result.maintenanceId,blockStartDate:p.data.blockStartDate||null,blockEndDate:p.data.blockEndDate||null});
- const repairCompletedAt=p.data.status==="completed"?db.prepare("SELECT repair_completed_at value FROM vehicle_incidents WHERE id=?").get(id).value:null;
- res.json({ok:true,repairStatus:p.data.status,repairCompletedAt,maintenanceId:result.maintenanceId,blocksBooking:shouldBlock});
+ writeAudit(req,"incident.repair_status.update","vehicle_incident",id,{repairStatus:p.data.status,descriptionUpdated:typeof p.data.repairDescription==="string",blocksBooking:shouldBlock,maintenanceId:result.maintenanceId,blockStartDate:p.data.blockStartDate||null,blockEndDate:p.data.blockEndDate||null,actualRepairCost:completed?actualRepairCost:undefined,repairExpenseId:result.repairExpenseId});
+ res.json({ok:true,repairStatus:p.data.status,repairCompletedAt:completedAt,maintenanceId:result.maintenanceId,blocksBooking:shouldBlock,actualRepairCost:completed?actualRepairCost:undefined,repairExpenseId:result.repairExpenseId});
 });
 app.patch("/api/admin/incidents/:id/status",auth,financeAccess,(req,res)=>{
  const p=z.object({status:z.enum(["resolved","waived"])}).safeParse(req.body);
@@ -1853,7 +1858,7 @@ app.get("/api/admin/cars/:id/profile",auth,fleetReadAccess,(req,res)=>{
  const services=db.prepare("SELECT id,maintenance_type type,description,due_date dueDate,COALESCE(end_date,due_date) endDate,odometer_km odometerKm,cost,status,completed_at completedAt,created_at createdAt FROM vehicle_maintenance WHERE car_id=? ORDER BY COALESCE(completed_at,due_date) DESC,id DESC LIMIT 100").all(id);
  const expenses=db.prepare("SELECT id,category,expense_date expenseDate,amount,description,created_at createdAt FROM vehicle_expenses WHERE car_id=? ORDER BY expense_date DESC,id DESC LIMIT 100").all(id);
  const inspections=db.prepare("SELECT e.id,e.booking_id bookingId,e.event_type type,COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) odometerKm,e.odometer_km originalOdometerKm,e.fuel_level fuelLevel,e.condition_notes notes,e.signed_by signedBy,e.created_at createdAt,(SELECT COUNT(*) FROM vehicle_event_photos p WHERE p.vehicle_event_id=e.id) photoCount FROM vehicle_events e WHERE e.car_id=? ORDER BY e.created_at DESC LIMIT 100").all(id);
- const incidents=db.prepare("SELECT i.id,i.booking_id bookingId,i.incident_type type,i.description,i.amount,i.incident_date incidentDate,i.fine_reference fineReference,i.repair_cost repairCost,i.repair_description repairDescription,i.charge_customer chargeCustomer,i.status,i.created_at createdAt FROM vehicle_incidents i WHERE i.car_id=? ORDER BY COALESCE(i.incident_date,i.created_at) DESC LIMIT 100").all(id).map(x=>({...x,chargeCustomer:!!x.chargeCustomer}));
+ const incidents=db.prepare("SELECT i.id,i.booking_id bookingId,i.incident_type type,i.description,i.amount,i.incident_date incidentDate,i.fine_reference fineReference,i.repair_cost repairCost,i.repair_actual_cost repairActualCost,i.repair_description repairDescription,i.charge_customer chargeCustomer,i.status,i.created_at createdAt FROM vehicle_incidents i WHERE i.car_id=? ORDER BY COALESCE(i.incident_date,i.created_at) DESC LIMIT 100").all(id).map(x=>({...x,chargeCustomer:!!x.chargeCustomer}));
  const documents=db.prepare("SELECT id,document_type documentType,document_number documentNumber,issuer,issued_on issuedOn,expires_on expiresOn,notes,status,created_at createdAt FROM vehicle_documents WHERE car_id=? ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END,expires_on").all(id).map(vehicleDocumentOut);
  const timeline=[
   ...bookings.map(x=>({kind:"booking",id:x.id,date:x.createdAt,title:"Бронирование #"+x.id,description:x.customerName+" · "+x.startDate+" — "+x.endDate,amount:x.totalPrice,status:x.reviewStatus})),
