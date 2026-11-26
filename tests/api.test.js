@@ -297,6 +297,15 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(customerProfile.body.stats.pendingBookings, 1);
   assert.equal(customerProfile.body.bookings[0].id, booking.body.booking.id);
   assert.equal(customerProfile.body.documents.profile.length, 0);
+  assert.deepEqual(customerProfile.body.notes, []);
+  const invalidCustomerNote = await call("/api/admin/customers/" + registration.body.user.id + "/notes", { method: "POST", headers: adminHeaders, body: JSON.stringify({ note: "x" }) });
+  assert.equal(invalidCustomerNote.response.status, 400);
+  const customerNote = await call("/api/admin/customers/" + registration.body.user.id + "/notes", { method: "POST", headers: adminHeaders, body: JSON.stringify({ note: "Предпочитает получать автомобиль утром" }) });
+  assert.equal(customerNote.response.status, 201);
+  const customerProfileWithNote = await call("/api/admin/customers/" + registration.body.user.id, { headers: adminHeaders });
+  assert.equal(customerProfileWithNote.body.notes.length, 1);
+  assert.equal(customerProfileWithNote.body.notes[0].note, "Предпочитает получать автомобиль утром");
+  assert.equal((await call("/api/admin/customers/" + registration.body.user.id + "/notes", { method: "POST", headers: authHeaders, body: JSON.stringify({ note: "Запрещённая запись" }) })).response.status, 403);
   assert.equal((await call("/api/admin/customers/999999", { headers: adminHeaders })).response.status, 404);
   assert.equal((await call("/api/admin/customers/" + registration.body.user.id, { headers: authHeaders })).response.status, 403);
   const invalidCustomerOffer = await call("/api/admin/customers/" + registration.body.user.id + "/offer", {
