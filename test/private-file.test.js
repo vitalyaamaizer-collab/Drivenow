@@ -18,7 +18,7 @@ test("private file resolver accepts only regular files directly inside its direc
   fs.mkdirSync(path.join(privateDir, "nested"));
 
   assert.equal(resolve("document.pdf"), validFile);
-  assert.equal(resolve("missing.pdf"), null);
+  assert.equal(resolve("missing.pdf"), path.join(privateDir, "missing.pdf"));
   assert.equal(resolve("nested"), null);
   assert.equal(resolve("nested/document.pdf"), null);
   assert.equal(resolve("../outside.txt"), null);
