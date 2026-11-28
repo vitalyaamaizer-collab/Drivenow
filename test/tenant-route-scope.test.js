@@ -37,6 +37,7 @@ test("booking creation binds the tenant to parent and child records", () => {
 test("customer booking lists and document access are tenant-scoped", () => {
   const list = section('app.get("/api/bookings"', 'app.patch("/api/bookings/:id/cancel"');
   assert.match(list, /b\.tenant_id=\?/);
+  assert.match(list, /cr\.tenant_id=b\.tenant_id AND cr\.booking_id=b\.id/);
   const documents = section('app.post("/api/bookings/:id/documents"', 'app.get("/api/admin/settings/document-verification"');
   assert.match(documents, /bookings WHERE id=\? AND tenant_id=\?/);
   assert.match(documents, /documents WHERE tenant_id=\?/);
