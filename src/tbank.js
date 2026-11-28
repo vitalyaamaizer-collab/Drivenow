@@ -22,7 +22,7 @@ export function tbankConfigured() {
 }
 
 export function verifyTbankNotification(payload) {
-  if (!tbankConfigured() || typeof payload?.Token !== "string" || !/^[a-f0-9]{64}$/i.test(payload.Token)) return false;
+  if (!tbankConfigured() || payload?.TerminalKey !== terminalKey() || typeof payload?.Token !== "string" || !/^[a-f0-9]{64}$/i.test(payload.Token)) return false;
   const expected = tokenFor(payload);
   const actualBuffer = Buffer.from(payload.Token, "hex");
   const expectedBuffer = Buffer.from(expected, "hex");
