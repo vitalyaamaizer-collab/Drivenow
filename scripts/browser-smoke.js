@@ -301,7 +301,7 @@ try {
   const secondTenantPage=await secondTenantContext.newPage();
   await secondTenantPage.goto(base+"/",{waitUntil:"domcontentloaded"});
   const secondTenantAuth=await secondTenantPage.evaluate(async({email,password,bookingId,carId})=>{
-    const selector={"X-TopAvto-Tenant":"browser-rent"};
+    const selector={"X-TopAvto-Tenant":"browser-rent","X-TopAvto-Portal":"staff"};
     const loginResponse=await fetch("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json",...selector},body:JSON.stringify({email,password,remember:true})});
     const loginBody=await loginResponse.json();
     if(!loginResponse.ok)return {stage:"login",status:loginResponse.status,body:loginBody};
