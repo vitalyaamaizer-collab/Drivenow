@@ -79,8 +79,12 @@ if (!rentalPriceColumns.has("price_14_plus")) db.exec("ALTER TABLE cars ADD COLU
 // Phone/password authentication migration; user IDs and booking relations remain unchanged.
 const phoneUserColumns=new Set(db.prepare("PRAGMA table_info(users)").all().map(c=>c.name));
 if(!phoneUserColumns.has("phone_e164"))db.exec("ALTER TABLE users ADD COLUMN phone_e164 TEXT");
-const normalizeRuPhone=value=>{let d=String(value||"").replace(/\D/g,"");if(d.length===11&&d[0]==="8")d="7"+d.slice(1);if(d.length===10)d="7"+d;return /^7\d{10}$/.test(d)?"+"+d:null;};
-const existingPhones=db.prepare("SELECT id,phone FROM users WHERE phone IS NOT NULL AND TRIM(phone)<>''").all();const counts=new Map();for(const u of existingPhones){const p=normalizeRuPhone(u.phone);if(p)counts.set(p,(counts.get(p)||0)+1);}const setPhone=db.prepare("UPDATE users SET phone_e164=? WHERE id=?");for(const u of existingPhones){const p=normalizeRuPhone(u.phone);if(p&&counts.get(p)===1)setPhone.run(p,u.id);}
+const normalizePhone=value=>{const raw=String(value||"").trim();let d=raw.replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length===11&&d[0]==="8"&&!raw.startsWith("+"))d="7"+d.slice(1);if(d.length===10&&!raw.startsWith("+"))d="7"+d;const explicit=raw.startsWith("+")||raw.startsWith("00")||(d.length===11&&d[0]==="7"&&raw.replace(/\D/g,"").length===11);return explicit&&/^\d{8,15}$/.test(d)?"+"+d:null;};
+const existingPhones=db.prepare("SELECT id,phone_e164,phone FROM users WHERE (phone_e164 IS NOT NULL AND TRIM(phone_e164)<>'') OR (phone IS NOT NULL AND TRIM(phone)<>'')").all();
+const counts=new Map(),normalized=new Map();
+for(const u of existingPhones){const p=normalizePhone(u.phone_e164||u.phone);if(p){normalized.set(u.id,p);counts.set(p,(counts.get(p)||0)+1);}}
+const migratePhones=db.transaction(()=>{db.prepare("UPDATE users SET phone_e164=NULL").run();const setPhone=db.prepare("UPDATE users SET phone_e164=? WHERE id=?");for(const [id,p] of normalized){if(counts.get(p)===1)setPhone.run(p,id);}});
+migratePhones();
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_e164 ON users(phone_e164) WHERE phone_e164 IS NOT NULL");
 
 // Safe additive migration for existing demo databases.
