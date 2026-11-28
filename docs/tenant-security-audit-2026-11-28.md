@@ -103,27 +103,35 @@ Outstanding blockers:
 
 The current preview can be used for controlled demonstration and continued testing, not as evidence that multi-tenant production operation is approved.
 
-## Additional runtime verification — exact preview commit d8b7d19a58cb3d4075c1f449288ca718852bb7ac
+## Additional runtime verification — exact preview commit `6f3c26f29a7df7b72a6aafa9d1c2eb5f4c9a3551`
 
-The browser smoke was extended to create a second tenant in the isolated test database, authenticate a second-tenant owner, and attempt cross-tenant access against existing TopAvto records. The test verifies:
+The browser smoke now creates a second tenant in an isolated test database, authenticates its owner, and performs adversarial requests against existing TopAvto records. It verifies:
 
-- second tenant workspace resolves as `browser-rent`;
-- the second tenant's booking list contains no TopAvto bookings;
+- the second tenant workspace resolves as `browser-rent`;
+- the second tenant booking list contains no TopAvto bookings;
 - direct requests for a TopAvto booking history and vehicle condition history return 404;
 - the second tenant cannot select the TopAvto tenant context (403);
 - tenant credentials cannot call platform APIs (401), nor authenticate as a platform operator (403);
 - cross-origin cookie-authenticated mutation is rejected (403);
 - the staff session cookie is HttpOnly.
 
-The same browser run exercised customer, manager, operations and platform interfaces at 320, 360, 390, 430, 768, 1024, 1365 and 1920 px. It reported zero JavaScript page errors and zero CSP report-only events. The application CSP is configured in enforcing mode (`reportOnly:false`) with same-origin scripts/styles and inline script/style attributes disallowed. This is browser smoke evidence for the tested flows, not a complete CSP audit of every possible page and state.
+The same browser run exercised customer, manager, operations and platform interfaces at 320, 360, 390, 430, 768, 1024, 1365 and 1920 px. It reported zero JavaScript page errors and zero CSP violations.
 
-For exact commit `d8b7d19a58cb3d4075c1f449288ca718852bb7ac`, the following GitHub Actions checks completed successfully:
+### Content Security Policy
+
+The report-only browser audit identified inline CSS, inline style attributes and an inline script in the platform operator page. Those assets were moved to same-origin `/css/platform.css` and `/js/platform.js`; the remaining dynamic inline style attributes were replaced with CSS classes. The policy was then switched to enforcing mode (`reportOnly:false`) with same-origin scripts/styles and inline script/style attributes disallowed.
+
+The API test now checks the enforced `Content-Security-Policy` response header. The browser smoke listens for `securitypolicyviolation` events and fails if any violation is observed. On the exact commit above, the browser result was `cspReportOnly: []`, with no page errors.
+
+### CI and Preview deployment
+
+On exact commit `6f3c26f29a7df7b72a6aafa9d1c2eb5f4c9a3551`, all four GitHub Actions workflows completed successfully:
 
 - Validate DriveNow;
 - TopAvto tests / API integration;
-- Dependency security audit (`npm audit --audit-level=high` and full test suite);
+- Dependency security audit (`npm audit --audit-level=high`);
 - TopAvto browser smoke.
 
-The full Node test suite completed with 121 tests passing and no failures. The Render Preview deployment for this commit completed successfully and logs reported `TopAvto running`.
+The full Node test suite completed with **122 passed / 0 failed**. Dependency audit reported zero vulnerabilities. The Render Preview deployment `dep-dc5fmlhaekrs73dao18g` completed with status `Live`; startup logs reported `TopAvto running`.
 
 A successful CI run verifies the submitted checks only. It does not remove the outstanding release blockers above.
