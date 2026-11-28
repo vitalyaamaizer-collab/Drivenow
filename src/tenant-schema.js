@@ -55,6 +55,56 @@ export function ensureTenantColumns(db, tenantId, tables = TENANT_OWNED_TABLES) 
       const invalid = db.prepare(`SELECT COUNT(*) AS count FROM "${table}" t LEFT JOIN tenants n ON n.id=t.tenant_id WHERE t.tenant_id IS NULL OR n.id IS NULL`).get().count;
       if (invalid) throw new Error(`Tenant ownership validation failed for ${table}: ${invalid} rows`);
     }
+
+    // Enforce tenant consistency for every declared foreign key that points to
+    // another tenant-owned table. References to users are checked against the
+    // user's membership in this tenant (users remain a global identity table).
+    const tenantOwned = new Set(tables);
+    for (const childTable of tables) {
+      const foreignKeys = db.pragma(`foreign_key_list(${childTable})`);
+      const groups = new Map();
+      for (const fk of foreignKeys) {
+        if (!/^[a-z][a-z0-9_]*$/i.test(fk.table) ||
+            !/^[a-z][a-z0-9_]*$/i.test(fk.from) ||
+            !/^[a-z][a-z0-9_]*$/i.test(fk.to)) {
+          throw new Error(`Invalid foreign key metadata in ${childTable}`);
+        }
+        if (!tenantOwned.has(fk.table) && fk.table !== "users") continue;
+        const group = groups.get(fk.id) || [];
+        group.push(fk);
+        groups.set(fk.id, group);
+      }
+
+      for (const [foreignKeyId, parts] of groups) {
+        const parentTable = parts[0].table;
+        if (parts.some(part => part.table !== parentTable)) {
+          throw new Error(`Inconsistent foreign key metadata in ${childTable}`);
+        }
+        const allPresent = parts.map(part => `NEW."${part.from}" IS NOT NULL`).join(" AND ");
+        const keyMatch = parts.map(part => `parent."${part.to}"=NEW."${part.from}"`).join(" AND ");
+        const parentCheck = parentTable === "users"
+          ? `EXISTS (SELECT 1 FROM users parent JOIN tenant_memberships tm ON tm.user_id=parent.id WHERE parent.id=NEW."${parts[0].from}" AND tm.tenant_id=NEW.tenant_id)`
+          : `EXISTS (SELECT 1 FROM "${parentTable}" parent WHERE ${keyMatch} AND parent.tenant_id=NEW.tenant_id)`;
+        const triggerBase = `trg_${childTable}_tenant_fk_${foreignKeyId}`;
+        const updateColumns = [...new Set([...parts.map(part => part.from), "tenant_id"])]
+          .map(column => `"${column}"`).join(",");
+        db.exec(`
+          CREATE TRIGGER IF NOT EXISTS "${triggerBase}_insert"
+          BEFORE INSERT ON "${childTable}"
+          WHEN ${allPresent} AND NOT ${parentCheck}
+          BEGIN
+            SELECT RAISE(ABORT, 'Cross-tenant relation is not allowed');
+          END;
+          CREATE TRIGGER IF NOT EXISTS "${triggerBase}_update"
+          BEFORE UPDATE OF ${updateColumns} ON "${childTable}"
+          WHEN ${allPresent} AND NOT ${parentCheck}
+          BEGIN
+            SELECT RAISE(ABORT, 'Cross-tenant relation is not allowed');
+          END;
+        `);
+      }
+    }
+
     const tenantReferences = tables
       .map(table => `EXISTS (SELECT 1 FROM "${table}" WHERE tenant_id=OLD.id)`)
       .join(" OR ");
