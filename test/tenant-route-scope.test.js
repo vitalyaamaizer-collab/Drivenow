@@ -524,3 +524,15 @@ test("every admin API route enforces authentication and tenant staff permissions
   }
   assert.ok(platformRoutes.length >= 10, "the route audit should cover the platform API");
 });
+
+
+test("business workspace API is scoped to the authenticated tenant and exposes no cross-tenant records", () => {
+  const route = section('app.get("/api/business/workspace"', 'app.get("/api/admin/session"');
+  assert.match(route, /auth,admin/);
+  assert.match(route, /WHERE id=\?["']\)\.get\(req\.tenant\.tenantId\)/);
+  assert.match(route, /tenant_memberships WHERE tenant_id=\?/);
+  assert.match(route, /cars WHERE tenant_id=\?/);
+  assert.match(route, /bookings WHERE tenant_id=\?/);
+  assert.match(route, /tenant_domains WHERE tenant_id=\?/);
+  assert.match(route, /account:\{id:req\.user\.id/);
+});
