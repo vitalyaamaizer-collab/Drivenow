@@ -1,20 +1,11 @@
 import Database from "better-sqlite3";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { TENANT_OWNED_TABLES } from "../src/tenant-schema.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dbFile = path.resolve(process.env.DATABASE_FILE || path.join(here, "../data/drivenow.sqlite"));
-const tenantTables = [
-  "cars", "bookings", "documents", "payments", "notifications",
-  "profile_documents", "vehicle_events", "vehicle_event_photos", "penalties",
-  "contract_signatures", "vehicle_event_odometer_corrections", "vehicle_maintenance",
-  "vehicle_expenses", "booking_status_history", "promo_codes", "promo_redemptions",
-  "extra_services", "booking_extras", "audit_logs", "loyalty_settings",
-  "loyalty_ledger", "vehicle_incidents", "booking_deposits", "payment_refunds",
-  "booking_cancellation_requests", "maintenance_alerts", "booking_reminders",
-  "booking_extension_requests", "vehicle_preparation_checks", "vehicle_documents",
-  "vehicle_document_alerts", "customer_notes"
-];
+const tenantTables = TENANT_OWNED_TABLES;
 
 let db;
 try {
@@ -65,6 +56,25 @@ try {
   const usersWithoutMembership = tableNames.has("users") && tableNames.has("tenant_memberships")
     ? db.prepare(`SELECT COUNT(*) AS count FROM users u WHERE NOT EXISTS (SELECT 1 FROM tenant_memberships tm WHERE tm.user_id=u.id)`).get().count
     : null;
+
+  const uniqueKeys = table => tableNames.has(table)
+    ? db.prepare(`PRAGMA index_list("${table}")`).all().filter(index => index.unique).map(index =>
+        db.prepare(`PRAGMA index_info("${index.name}")`).all().map(row => row.name).join(",")
+      )
+    : [];
+  const tenantUniqueConstraints = {
+    profileDocuments: uniqueKeys("profile_documents").includes("tenant_id,user_id,document_type"),
+    promoCodes: uniqueKeys("promo_codes").includes("tenant_id,code"),
+    extraServices: uniqueKeys("extra_services").includes("tenant_id,code")
+  };
+  const forbiddenGlobalUniqueConstraints = {
+    profileDocuments: uniqueKeys("profile_documents").includes("user_id,document_type"),
+    promoCodes: uniqueKeys("promo_codes").includes("code"),
+    extraServices: uniqueKeys("extra_services").includes("code")
+  };
+  const membershipsHaveLoyaltyPoints = tableNames.has("tenant_memberships")
+    && db.pragma("table_info(tenant_memberships)").some(column => column.name === "loyalty_points");
+
   const foreignKeyViolations = db.pragma("foreign_key_check").length;
   const appSettings = tableNames.has("app_settings")
     ? { exists: true, rowCount: db.prepare("SELECT COUNT(*) AS count FROM app_settings").get().count, hasTenantId: db.pragma("table_info(app_settings)").some(column => column.name === "tenant_id"), note: "Requires key-by-key classification before tenant migration; platform secrets must remain global." }
@@ -87,6 +97,9 @@ try {
     foreignKeyViolations,
     tenantTables: results,
     appSettings,
+    tenantUniqueConstraints,
+    forbiddenGlobalUniqueConstraints,
+    membershipsHaveLoyaltyPoints,
     blockers: {
       missingTables,
       missingTenantColumns,
@@ -96,7 +109,10 @@ try {
       missingTenantRelationGuards,
       missingTopAvtoTenant: !tenant,
       usersWithoutMembership: usersWithoutMembership !== null && usersWithoutMembership > 0,
-      foreignKeyViolations: foreignKeyViolations > 0
+      foreignKeyViolations: foreignKeyViolations > 0,
+      missingTenantUniqueConstraints: Object.entries(tenantUniqueConstraints).filter(([,ok])=>!ok).map(([name])=>name),
+      forbiddenGlobalUniqueConstraints: Object.entries(forbiddenGlobalUniqueConstraints).filter(([,present])=>present).map(([name])=>name),
+      missingMembershipLoyaltyPoints: !membershipsHaveLoyaltyPoints
     }
   };
   console.log(JSON.stringify(report, null, 2));
