@@ -1825,7 +1825,7 @@ app.get("/api/admin/finance-reconciliation",auth,financeAccess,(req,res)=>{
   COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0) processedRefunds,
   COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status IN ('requested','approved')),0) pendingRefunds,
   COALESCE((SELECT GROUP_CONCAT(r.id,',') FROM payment_refunds r WHERE r.payment_id=p.id AND r.status IN ('requested','approved')), '') pendingRefundIds
- FROM payments p WHERE p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ? ORDER BY p.id DESC`).all(from,to);
+ FROM payments p WHERE p.tenant_id=? AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ? ORDER BY p.id DESC`).all(req.tenant.tenantId,from,to);
  const paymentIssues=paymentRows.flatMap(p=>{
   const issues=[];
   if(p.processedRefunds>p.amount)issues.push("Сумма проведённых возвратов превышает платёж");
@@ -1834,15 +1834,15 @@ app.get("/api/admin/finance-reconciliation",auth,financeAccess,(req,res)=>{
   return issues.length?[{type:"payment",id:p.id,bookingId:p.bookingId,amount:p.amount,processedRefunds:p.processedRefunds,pendingRefunds:p.pendingRefunds,issues:issues.join("; ")}]:[];
  });
  const refundRows=db.prepare(`SELECT r.id,r.payment_id paymentId,r.amount,r.status,r.reason,r.provider_refund_id providerRefundId,r.created_at createdAt,r.processed_at processedAt,p.booking_id bookingId,p.amount paymentAmount,p.status paymentStatus
- FROM payment_refunds r JOIN payments p ON p.id=r.payment_id
- WHERE date(COALESCE(r.processed_at,r.updated_at,r.created_at)) BETWEEN ? AND ? ORDER BY r.id DESC`).all(from,to);
+ FROM payment_refunds r JOIN payments p ON p.id=r.payment_id AND p.tenant_id=r.tenant_id
+ WHERE r.tenant_id=? AND date(COALESCE(r.processed_at,r.updated_at,r.created_at)) BETWEEN ? AND ? ORDER BY r.id DESC`).all(req.tenant.tenantId,from,to);
  const refundPending=refundRows.filter(r=>["requested","approved"].includes(r.status));
  const depositRows=db.prepare(`SELECT d.id,d.booking_id bookingId,d.amount,d.status,d.note,b.end_date endDate,b.customer_name customerName,c.name carName
- FROM booking_deposits d JOIN bookings b ON b.id=d.booking_id JOIN cars c ON c.id=b.car_id
- WHERE d.status IN ('awaiting','held') AND b.end_date<? ORDER BY b.end_date,d.id`).all(today);
+ FROM booking_deposits d JOIN bookings b ON b.id=d.booking_id AND b.tenant_id=d.tenant_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id
+ WHERE d.tenant_id=? AND d.status IN ('awaiting','held') AND b.end_date<? ORDER BY b.end_date,d.id`).all(req.tenant.tenantId,today);
  const penaltyRows=db.prepare(`SELECT p.id,p.booking_id bookingId,p.amount,p.reason,p.created_at createdAt,b.customer_name customerName,c.name carName
- FROM penalties p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id
- WHERE p.status='unpaid' ORDER BY p.created_at DESC`).all();
+ FROM penalties p JOIN bookings b ON b.id=p.booking_id AND b.tenant_id=p.tenant_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id
+ WHERE p.tenant_id=? AND p.status='unpaid' ORDER BY p.created_at DESC`).all(req.tenant.tenantId);
  const unpaidPenaltyTotal=penaltyRows.reduce((n,p)=>n+Number(p.amount),0);
  const refundPendingTotal=refundPending.reduce((n,r)=>n+Number(r.amount),0);
  const overdueDepositTotal=depositRows.reduce((n,d)=>n+Number(d.amount),0);
@@ -1858,47 +1858,47 @@ app.get("/api/admin/finance-export/:type",auth,financeAccess,(req,res)=>{
  let period;try{period=financePeriod(req)}catch(e){return res.status(e.status||400).json({error:e.message})}
  const {from,to}=period,type=String(req.params.type||"");
  if(type==="summary"){
-  const payments=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payments WHERE status IN ('paid','refunded') AND date(COALESCE(paid_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
-  const refunds=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE status='processed' AND date(COALESCE(processed_at,updated_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
-  const paidPenalties=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE status='paid' AND date(COALESCE(updated_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
-  const maintenance=Number(db.prepare("SELECT COALESCE(SUM(cost),0) total FROM vehicle_maintenance WHERE status='completed' AND date(COALESCE(completed_at,due_date)) BETWEEN ? AND ?").get(from,to).total||0);
-  const expenses=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM vehicle_expenses WHERE expense_date BETWEEN ? AND ?").get(from,to).total||0);
-  const deposits=db.prepare("SELECT status,COALESCE(SUM(amount),0) amount,COUNT(*) count FROM booking_deposits GROUP BY status").all();
+  const payments=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payments WHERE tenant_id=? AND status IN ('paid','refunded') AND date(COALESCE(paid_at,created_at)) BETWEEN ? AND ?").get(req.tenant.tenantId,from,to).total||0);
+  const refunds=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE tenant_id=? AND status='processed' AND date(COALESCE(processed_at,updated_at,created_at)) BETWEEN ? AND ?").get(req.tenant.tenantId,from,to).total||0);
+  const paidPenalties=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE tenant_id=? AND status='paid' AND date(COALESCE(updated_at,created_at)) BETWEEN ? AND ?").get(req.tenant.tenantId,from,to).total||0);
+  const maintenance=Number(db.prepare("SELECT COALESCE(SUM(cost),0) total FROM vehicle_maintenance WHERE tenant_id=? AND status='completed' AND date(COALESCE(completed_at,due_date)) BETWEEN ? AND ?").get(req.tenant.tenantId,from,to).total||0);
+  const expenses=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM vehicle_expenses WHERE tenant_id=? AND expense_date BETWEEN ? AND ?").get(req.tenant.tenantId,from,to).total||0);
+  const deposits=db.prepare("SELECT status,COALESCE(SUM(amount),0) amount,COUNT(*) count FROM booking_deposits WHERE tenant_id=? GROUP BY status").all(req.tenant.tenantId);
   const net=payments-refunds+paidPenalties,totalExpenses=maintenance+expenses;
   const rows=[["Платежи",payments,"Оплаченные платежи за период"],["Возвраты",refunds,"Фактически проведённые возвраты"],["Оплаченные начисления",paidPenalties,"Штрафы и компенсации"],["Чистые поступления",net,"Платежи минус возвраты плюс начисления"],["Расходы на ТО",maintenance,"Завершённое обслуживание"],["Прочие расходы",expenses,"Зарегистрированные расходы автопарка"],["Всего расходов",totalExpenses,"ТО плюс прочие расходы"],["Операционный результат",net-totalExpenses,"Без учёта налогов и амортизации"],...deposits.map(d=>["Залоги: "+d.status,d.amount,"Количество: "+d.count+"; залог не включён в выручку"])];
   return sendFinanceCsv(res,type,period,["Показатель","Сумма, RUB","Комментарий"],rows);
  }
  if(type==="payments"){
-  const rows=db.prepare(`SELECT p.id,p.booking_id,p.provider,p.provider_order_id,date(COALESCE(p.paid_at,p.created_at)) operation_date,p.amount,p.currency,p.status,COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0) refunded_amount,MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0)) net_amount,b.customer_name,c.name car_name FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id WHERE date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ? ORDER BY p.id DESC`).all(from,to);
+  const rows=db.prepare(`SELECT p.id,p.booking_id,p.provider,p.provider_order_id,date(COALESCE(p.paid_at,p.created_at)) operation_date,p.amount,p.currency,p.status,COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.tenant_id=p.tenant_id AND r.payment_id=p.id AND r.status='processed'),0) refunded_amount,MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.tenant_id=p.tenant_id AND r.payment_id=p.id AND r.status='processed'),0)) net_amount,b.customer_name,c.name car_name FROM payments p JOIN bookings b ON b.id=p.booking_id AND b.tenant_id=p.tenant_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE p.tenant_id=? AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ? ORDER BY p.id DESC`).all(req.tenant.tenantId,from,to);
   return sendFinanceCsv(res,type,period,["ID платежа","ID брони","Провайдер","ID заказа провайдера","Дата","Сумма","Валюта","Статус","Проведено возвратов","Чистая сумма","Клиент","Автомобиль"],rows.map(x=>[x.id,x.booking_id,x.provider,x.provider_order_id,x.operation_date,x.amount,x.currency,x.status,x.refunded_amount,x.net_amount,x.customer_name,x.car_name]));
  }
  if(type==="refunds"){
-  const rows=db.prepare(`SELECT r.id,r.payment_id,p.booking_id,r.created_at,r.processed_at,r.amount,r.reason,r.status,r.provider_refund_id,p.provider,b.customer_name,c.name car_name FROM payment_refunds r JOIN payments p ON p.id=r.payment_id JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id WHERE date(COALESCE(r.processed_at,r.updated_at,r.created_at)) BETWEEN ? AND ? ORDER BY r.id DESC`).all(from,to);
+  const rows=db.prepare(`SELECT r.id,r.payment_id,p.booking_id,r.created_at,r.processed_at,r.amount,r.reason,r.status,r.provider_refund_id,p.provider,b.customer_name,c.name car_name FROM payment_refunds r JOIN payments p ON p.id=r.payment_id AND p.tenant_id=r.tenant_id JOIN bookings b ON b.id=p.booking_id AND b.tenant_id=p.tenant_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE r.tenant_id=? AND date(COALESCE(r.processed_at,r.updated_at,r.created_at)) BETWEEN ? AND ? ORDER BY r.id DESC`).all(req.tenant.tenantId,from,to);
   return sendFinanceCsv(res,type,period,["ID возврата","ID платежа","ID брони","Создан","Проведён","Сумма","Причина","Статус","ID возврата у провайдера","Провайдер","Клиент","Автомобиль"],rows.map(x=>[x.id,x.payment_id,x.booking_id,x.created_at,x.processed_at,x.amount,x.reason,x.status,x.provider_refund_id,x.provider,x.customer_name,x.car_name]));
  }
  if(type==="deposits"){
-  const rows=db.prepare(`SELECT d.id,d.booking_id,d.amount,d.status,d.note,d.created_at,d.received_at,d.resolved_at,b.end_date,b.customer_name,c.name car_name FROM booking_deposits d JOIN bookings b ON b.id=d.booking_id JOIN cars c ON c.id=b.car_id WHERE date(d.created_at) BETWEEN ? AND ? ORDER BY d.id DESC`).all(from,to);
+  const rows=db.prepare(`SELECT d.id,d.booking_id,d.amount,d.status,d.note,d.created_at,d.received_at,d.resolved_at,b.end_date,b.customer_name,c.name car_name FROM booking_deposits d JOIN bookings b ON b.id=d.booking_id AND b.tenant_id=d.tenant_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE d.tenant_id=? AND date(d.created_at) BETWEEN ? AND ? ORDER BY d.id DESC`).all(req.tenant.tenantId,from,to);
   return sendFinanceCsv(res,type,period,["ID залога","ID брони","Сумма","Статус","Комментарий","Создан","Получен","Закрыт","Окончание аренды","Клиент","Автомобиль"],rows.map(x=>[x.id,x.booking_id,x.amount,x.status,x.note,x.created_at,x.received_at,x.resolved_at,x.end_date,x.customer_name,x.car_name]));
  }
  if(type==="penalties"){
-  const rows=db.prepare(`SELECT p.id,p.booking_id,p.reason,p.amount,p.status,p.created_at,p.updated_at,b.customer_name,c.name car_name FROM penalties p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id WHERE date(p.created_at) BETWEEN ? AND ? ORDER BY p.id DESC`).all(from,to);
+  const rows=db.prepare(`SELECT p.id,p.booking_id,p.reason,p.amount,p.status,p.created_at,p.updated_at,b.customer_name,c.name car_name FROM penalties p JOIN bookings b ON b.id=p.booking_id AND b.tenant_id=p.tenant_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE p.tenant_id=? AND date(p.created_at) BETWEEN ? AND ? ORDER BY p.id DESC`).all(req.tenant.tenantId,from,to);
   return sendFinanceCsv(res,type,period,["ID начисления","ID брони","Причина","Сумма","Статус","Создан","Обновлён","Клиент","Автомобиль"],rows.map(x=>[x.id,x.booking_id,x.reason,x.amount,x.status,x.created_at,x.updated_at,x.customer_name,x.car_name]));
  }
  if(type==="expenses"){
-  const rows=db.prepare(`SELECT e.id,e.car_id,e.category,e.expense_date,e.amount,e.description,e.created_at,c.name car_name FROM vehicle_expenses e JOIN cars c ON c.id=e.car_id WHERE e.expense_date BETWEEN ? AND ? ORDER BY e.expense_date,e.id`).all(from,to);
+  const rows=db.prepare(`SELECT e.id,e.car_id,e.category,e.expense_date,e.amount,e.description,e.created_at,c.name car_name FROM vehicle_expenses e JOIN cars c ON c.id=e.car_id AND c.tenant_id=e.tenant_id WHERE e.tenant_id=? AND e.expense_date BETWEEN ? AND ? ORDER BY e.expense_date,e.id`).all(req.tenant.tenantId,from,to);
   return sendFinanceCsv(res,type,period,["ID расхода","ID автомобиля","Категория","Дата","Сумма","Описание","Создан","Автомобиль"],rows.map(x=>[x.id,x.car_id,x.category,x.expense_date,x.amount,x.description,x.created_at,x.car_name]));
  }
  if(type==="maintenance"){
-  const rows=db.prepare(`SELECT m.id,m.car_id,m.maintenance_type,m.description,m.due_date,m.completed_at,m.cost,m.status,c.name car_name FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id WHERE m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ? ORDER BY m.id`).all(from,to);
+  const rows=db.prepare(`SELECT m.id,m.car_id,m.maintenance_type,m.description,m.due_date,m.completed_at,m.cost,m.status,c.name car_name FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id AND c.tenant_id=m.tenant_id WHERE m.tenant_id=? AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ? ORDER BY m.id`).all(req.tenant.tenantId,from,to);
   return sendFinanceCsv(res,type,period,["ID ТО","ID автомобиля","Тип","Описание","Плановая дата","Завершено","Стоимость","Статус","Автомобиль"],rows.map(x=>[x.id,x.car_id,x.maintenance_type,x.description,x.due_date,x.completed_at,x.cost,x.status,x.car_name]));
  }
  if(type==="profitability"){
   const utilization=fleetUtilizationForPeriod(from,to);
   const rows=db.prepare(`SELECT c.id carId,c.name carName,
-   COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.car_id=c.id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
-   COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
-   COALESCE((SELECT SUM(e.amount) FROM vehicle_expenses e WHERE e.car_id=c.id AND e.expense_date BETWEEN ? AND ?),0) otherExpenses
-  FROM cars c WHERE c.active=1 ORDER BY c.name`).all(from,to,from,to,from,to).map(x=>{
+   COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.tenant_id=c.tenant_id AND b.car_id=c.id AND p.tenant_id=c.tenant_id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
+   COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.tenant_id=c.tenant_id AND m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
+   COALESCE((SELECT SUM(e.amount) FROM vehicle_expenses e WHERE e.tenant_id=c.tenant_id AND e.car_id=c.id AND e.expense_date BETWEEN ? AND ?),0) otherExpenses
+  FROM cars c WHERE c.tenant_id=? AND c.active=1 ORDER BY c.name`).all(from,to,from,to,from,to,req.tenant.tenantId).map(x=>{
    const bookedDays=utilization.bookedByCar.get(x.carId)||0;
    const utilizationPct=utilization.periodDays?Math.round(bookedDays/utilization.periodDays*1000)/10:0;
    return {...x,bookedDays,utilizationPct,totalExpenses:Number(x.maintenanceExpenses)+Number(x.otherExpenses),netProfit:Number(x.paidRevenue)-Number(x.maintenanceExpenses)-Number(x.otherExpenses)};
@@ -1907,9 +1907,9 @@ app.get("/api/admin/finance-export/:type",auth,financeAccess,(req,res)=>{
  }
  if(type==="reconciliation"){
   const data=db.prepare(`SELECT p.id,p.booking_id,p.amount,p.status,p.provider,date(COALESCE(p.paid_at,p.created_at)) operation_date,
-   COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0) processed_refunds,
-   COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status IN ('requested','approved')),0) pending_refunds
-   FROM payments p WHERE p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?`).all(from,to);
+   COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.tenant_id=p.tenant_id AND r.payment_id=p.id AND r.status='processed'),0) processed_refunds,
+   COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.tenant_id=p.tenant_id AND r.payment_id=p.id AND r.status IN ('requested','approved')),0) pending_refunds
+   FROM payments p WHERE p.tenant_id=? AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?`).all(req.tenant.tenantId,from,to);
   const rows=data.flatMap(p=>{
    const out=[];
    if(p.processed_refunds>p.amount)out.push([ "payment_refund_overflow",p.id,p.booking_id,p.amount,p.processed_refunds,p.pending_refunds,"Проведённые возвраты превышают сумму платежа"]);
