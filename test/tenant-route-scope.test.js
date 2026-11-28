@@ -87,11 +87,11 @@ test("finance endpoints and exports are scoped to the current tenant", () => {
 
   const financeExport = section('app.get("/api/admin/finance-export/:type"', 'const vehicleDocumentOut=');
   assert.match(financeExport, /auth,financeAccess/);
-  assert.match(financeExport, /payments p[\\s\\S]*p\.tenant_id=\?/);
-  assert.match(financeExport, /payment_refunds r[\\s\\S]*r\.tenant_id=p\.tenant_id/);
-  assert.match(financeExport, /booking_deposits d[\\s\\S]*d\.tenant_id=\?/);
-  assert.match(financeExport, /vehicle_expenses e[\\s\\S]*e\.tenant_id=\?/);
-  assert.match(financeExport, /vehicle_maintenance m[\\s\\S]*m\.tenant_id=\?/);
+  assert.match(financeExport, /payments p[\s\S]*p\.tenant_id=\?/);
+  assert.match(financeExport, /payment_refunds r[\s\S]*r\.tenant_id=p\.tenant_id/);
+  assert.match(financeExport, /booking_deposits d[\s\S]*d\.tenant_id=\?/);
+  assert.match(financeExport, /vehicle_expenses e[\s\S]*e\.tenant_id=\?/);
+  assert.match(financeExport, /vehicle_maintenance m[\s\S]*m\.tenant_id=\?/);
   assert.match(financeExport, /fleetUtilizationForPeriod\(from,to,req\.tenant\.tenantId\)/);
 });
 
