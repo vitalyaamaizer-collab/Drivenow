@@ -128,7 +128,7 @@ const writeAudit=(req,action,entityType,entityId,details={})=>{
  try{
   const actor=req?.user||null,actorRole=actor?(req?.tenant?.tenantRole||actor.role):"system";
   db.prepare("INSERT INTO audit_logs(tenant_id,actor_user_id,actor_role,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?,?)")
-   .run(req?.tenant?.tenantId??1,actor?.id??null,actorRole,action,entityType,String(entityId??""),JSON.stringify(details||{}));
+   .run(req?.tenant?.tenantId??db.prepare("SELECT id FROM tenants WHERE slug='topavto'").get()?.id??1,actor?.id??null,actorRole,action,entityType,String(entityId??""),JSON.stringify(details||{}));
   if(req)req.auditLogged=true;
  }catch(error){console.error("Audit log write failed:",error.message)}
 };
@@ -1481,7 +1481,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  const handover=db.prepare("SELECT id FROM vehicle_events WHERE tenant_id=? AND booking_id=? AND event_type='handover'").get(req.tenant.tenantId,id);
  if(p.data.eventType==="return"&&!handover){cleanup();return res.status(409).json({error:"Сначала зарегистрируйте выдачу автомобиля"});}
  if(p.data.eventType==="handover"&&b.status!=="confirmed"){cleanup();return res.status(409).json({error:"Выдавать можно только подтверждённое бронирование"});}
- if(p.data.eventType==="handover"&&requireApprovedDocuments()){const missing=missingApprovedDocuments(id);if(missing.length){cleanup();return res.status(409).json({error:"Выдача запрещена: паспорт и водительское удостоверение ещё не одобрены",missingDocuments:missing});}}
+ if(p.data.eventType==="handover"&&requireApprovedDocuments()){const missing=missingApprovedDocuments(id,req.tenant.tenantId);if(missing.length){cleanup();return res.status(409).json({error:"Выдача запрещена: паспорт и водительское удостоверение ещё не одобрены",missingDocuments:missing});}}
  try{
   const save=db.transaction(()=>{
    const previous=db.prepare("SELECT COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.tenant_id=e.tenant_id AND oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) odometer_km FROM vehicle_events e WHERE e.tenant_id=? AND e.car_id=? ORDER BY e.id DESC LIMIT 1").get(req.tenant.tenantId,b.car_id);
