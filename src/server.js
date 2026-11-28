@@ -717,7 +717,7 @@ app.get("/api/bookings/:id/history",auth,(req,res)=>{
 app.get("/api/bookings",auth,(req,res)=>{
  expirePendingBookingHolds();
  const rows=db.prepare(`SELECT b.*,c.name car_name,
-  (SELECT cr.status FROM booking_cancellation_requests cr WHERE cr.booking_id=b.id ORDER BY cr.id DESC LIMIT 1) cancellationRequestStatus,
+  (SELECT cr.status FROM booking_cancellation_requests cr WHERE cr.tenant_id=b.tenant_id AND cr.booking_id=b.id ORDER BY cr.id DESC LIMIT 1) cancellationRequestStatus,
   (SELECT s.signed_at FROM contract_signatures s WHERE s.tenant_id=b.tenant_id AND s.booking_id=b.id) contractSignedAt,
   (SELECT s.signer_name FROM contract_signatures s WHERE s.tenant_id=b.tenant_id AND s.booking_id=b.id) contractSignerName
  FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.user_id=? ORDER BY b.created_at DESC`).all(req.tenant.tenantId,req.user.id);
