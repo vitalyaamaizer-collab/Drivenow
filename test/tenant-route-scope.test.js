@@ -343,3 +343,15 @@ test("platform audit log is available only through the platform operator API", (
   assert.match(page, /refreshAudit/);
   assert.match(page, /JSON\.stringify\(event\.details\|\|\{\},null,2\)/);
 });
+
+
+test("platform audit history is separate from tenant audit data", () => {
+  assert.match(server, /CREATE TABLE IF NOT EXISTS platform_audit_logs/);
+  assert.match(server, /const writePlatformAudit=/);
+  const audit = section('app.get("/api/platform/audit"', 'app.get("/api/platform/tenants"');
+  assert.match(audit, /platformAuth,platformAdmin/);
+  assert.match(audit, /FROM platform_audit_logs/);
+  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  assert.match(page, /Журнал платформы/);
+  assert.match(page, /api\("\/audit\?limit=100"\)/);
+});
