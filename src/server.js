@@ -352,10 +352,23 @@ app.post("/api/admin/staff",auth,admin,(req,res)=>{
  const staffId=createStaff();writeAudit(req,"staff.create","staff",staffId,{staffRole:p.data.staffRole,tenantId:req.tenant.tenantId});
  res.status(201).json({staff:{id:staffId,name:p.data.name,email:p.data.email,phone:p.data.phone,staffRole:p.data.staffRole}});
 });
+app.post("/api/admin/staff/link",auth,admin,(req,res)=>{
+ const p=z.object({
+  email:z.string().trim().email().max(160),
+  staffRole:z.enum(["owner","manager"])
+ }).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Укажите корректный email и роль сотрудника"});
+ const target=db.prepare("SELECT id,name,email,phone,role,is_active FROM users WHERE email=? COLLATE NOCASE").get(p.data.email);
+ if(!target||target.role!=="customer"||!target.is_active)return res.status(404).json({error:"Активный пользователь не найден"});
+ if(db.prepare("SELECT 1 FROM tenant_memberships WHERE tenant_id=? AND user_id=?").get(req.tenant.tenantId,target.id))return res.status(409).json({error:"Пользователь уже подключён к этой организации"});
+ db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,?,'active')").run(req.tenant.tenantId,target.id,p.data.staffRole);
+ writeAudit(req,"staff.link","staff",target.id,{staffRole:p.data.staffRole,tenantId:req.tenant.tenantId});
+ res.status(201).json({staff:{id:target.id,name:target.name,email:target.email,phone:target.phone,staffRole:p.data.staffRole}});
+});
 app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
  const p=z.object({staffRole:z.enum(["owner","manager"])}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Допустимые типы аккаунта: владелец или управляющий"});
- const r=db.prepare("UPDATE tenant_memberships SET tenant_role=? WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager') AND EXISTS (SELECT 1 FROM users u WHERE u.id=tenant_memberships.user_id AND u.role='customer' AND u.staff_role IS NOT NULL)").run(p.data.staffRole,req.tenant.tenantId,Number(req.params.id));
+ const r=db.prepare("UPDATE tenant_memberships SET tenant_role=? WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager') AND EXISTS (SELECT 1 FROM users u WHERE u.id=tenant_memberships.user_id AND u.role='customer')").run(p.data.staffRole,req.tenant.tenantId,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Рабочий аккаунт не найден"});
  writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:true,tenantId:req.tenant.tenantId});
  res.json({ok:true,staffRole:p.data.staffRole,sessionsRevoked:true});
@@ -363,11 +376,11 @@ app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
 app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
  const p=z.object({active:z.boolean()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите корректный статус учётной записи"});
- const id=Number(req.params.id),staff=db.prepare("SELECT tm.status FROM tenant_memberships tm JOIN users u ON u.id=tm.user_id WHERE tm.tenant_id=? AND tm.user_id=? AND tm.tenant_role IN ('owner','manager') AND u.role='customer' AND u.staff_role IS NOT NULL").get(req.tenant.tenantId,id);
+ const id=Number(req.params.id),staff=db.prepare("SELECT tm.status FROM tenant_memberships tm JOIN users u ON u.id=tm.user_id WHERE tm.tenant_id=? AND tm.user_id=? AND tm.tenant_role IN ('owner','manager') AND u.role='customer'").get(req.tenant.tenantId,id);
  if(!staff)return res.status(404).json({error:"Рабочий аккаунт не найден"});
  const currentActive=staff.status==="active";
  if(currentActive===p.data.active)return res.json({ok:true,active:p.data.active,unchanged:true});
- db.prepare("UPDATE tenant_memberships SET status=? WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager') AND EXISTS (SELECT 1 FROM users u WHERE u.id=tenant_memberships.user_id AND u.role='customer' AND u.staff_role IS NOT NULL)").run(p.data.active?"active":"suspended",req.tenant.tenantId,id);
+ db.prepare("UPDATE tenant_memberships SET status=? WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager') AND EXISTS (SELECT 1 FROM users u WHERE u.id=tenant_memberships.user_id AND u.role='customer')").run(p.data.active?"active":"suspended",req.tenant.tenantId,id);
  writeAudit(req,"staff.status.update","staff",id,{active:p.data.active,tenantId:req.tenant.tenantId});
  res.json({ok:true,active:p.data.active});
 });
