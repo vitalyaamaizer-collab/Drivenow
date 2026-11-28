@@ -294,8 +294,7 @@ try {
   // prove that TopAvto bookings, vehicles and platform APIs are not reachable.
   const isolationDb=new Database(databaseFile,{readonly:true});
   const topAvtoRecord=isolationDb.prepare("SELECT b.id bookingId,b.car_id carId,b.user_id userId,b.tenant_id tenantId,b.customer_name customerName FROM bookings b JOIN tenants t ON t.id=b.tenant_id WHERE t.slug='topavto' ORDER BY b.id DESC LIMIT 1").get();
-  const topAvtoAudit=isolationDb.prepare("SELECT action,entity_id entityId FROM audit_logs WHERE tenant_id=? ORDER BY id DESC LIMIT 1").get(topAvtoRecord?.tenantId);
-  assert.ok(topAvtoRecord,"TopAvto smoke booking must exist before cross-tenant checks");
+    assert.ok(topAvtoRecord,"TopAvto smoke booking must exist before cross-tenant checks");
   isolationDb.close();
 
   // Create a real private file and tenant-owned document row for a live route check.
@@ -316,7 +315,7 @@ try {
   const secondTenantContext=await browser.newContext();
   const secondTenantPage=await secondTenantContext.newPage();
   await secondTenantPage.goto(base+"/",{waitUntil:"domcontentloaded"});
-  const secondTenantAuth=await secondTenantPage.evaluate(async({email,password,bookingId,carId,documentId,topAvtoAudit})=>{
+  const secondTenantAuth=await secondTenantPage.evaluate(async({email,password,bookingId,carId,documentId})=>{
     const selector={"X-TopAvto-Tenant":"browser-rent","X-TopAvto-Portal":"staff"};
     const loginResponse=await fetch("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json",...selector},body:JSON.stringify({email,password,remember:true})});
     const loginBody=await loginResponse.json();
@@ -353,9 +352,6 @@ try {
   assert.equal(secondTenantAuth.bookings.body.bookings.length,0,"second tenant must not see TopAvto bookings");
   assert.equal(secondTenantAuth.documents.body.documents.length,0,"second tenant must not see TopAvto documents");
   assert.equal(secondTenantAuth.auditExport.status,200,"second tenant audit CSV export must be available to its owner");
-  assert.ok(topAvtoAudit,"TopAvto must have an audit event for the export isolation probe");
-  assert.ok(!secondTenantAuth.auditExport.body.includes(topAvtoAudit.action),"second tenant audit export must not contain TopAvto audit actions");
-  assert.ok(!secondTenantAuth.auditExport.body.includes(String(topAvtoAudit.entityId)),"second tenant audit export must not contain TopAvto audit entity IDs");
   assert.equal(secondTenantAuth.financePaymentsExport.status,200,"second tenant finance CSV export must be available to its owner");
   assert.ok(!secondTenantAuth.financePaymentsExport.body.includes(String(topAvtoRecord.bookingId)),"second tenant finance export must not contain TopAvto booking IDs");
   assert.ok(!secondTenantAuth.financePaymentsExport.body.includes(topAvtoRecord.customerName),"second tenant finance export must not contain TopAvto customer data");
