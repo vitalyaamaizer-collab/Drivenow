@@ -1015,7 +1015,7 @@ app.post("/api/admin/customers/:id/offer",auth,admin,(req,res)=>{
  if(!p.success)return res.status(400).json({error:"Заголовок должен быть 3–80 символов, сообщение — 5–500"});
  const customer=db.prepare("SELECT id FROM users WHERE id=? AND role='customer' AND is_active=1").get(id);
  if(!customer)return res.status(404).json({error:"Активный клиент не найден"});
- const result=db.prepare("INSERT INTO notifications(tenant_id,user_id,title,body) VALUES(?,?,?,?)").run(id,p.data.title,p.data.message);
+ const result=db.prepare("INSERT INTO notifications(tenant_id,user_id,title,body) VALUES(?,?,?,?)").run(req.tenant.tenantId,id,p.data.title,p.data.message);
  writeAudit(req,"customer.offer.send","customer",id,{notificationId:Number(result.lastInsertRowid),title:p.data.title});
  res.status(201).json({ok:true,notificationId:Number(result.lastInsertRowid)});
 });
@@ -1043,7 +1043,14 @@ const rejectInvalidUpload=(req,res,{imagesOnly=false}={})=>{
  res.status(400).json({error:imagesOnly?"Фотография должна быть настоящим файлом JPG или PNG":"Содержимое файла не соответствует формату PDF, JPG или PNG"});
  return true;
 };
-const notify=(userId,title,body)=>db.prepare("INSERT INTO notifications(tenant_id,user_id,title,body) VALUES(?,?,?,?)").run(userId,title,body);
+const notify=(userId,title,body,tenantId=null)=>{
+ if(!tenantId){
+  const memberships=db.prepare("SELECT tenant_id tenantId FROM tenant_memberships WHERE user_id=? AND status='active' ORDER BY tenant_id").all(userId);
+  if(memberships.length!==1)return;
+  tenantId=memberships[0].tenantId;
+ }
+ return db.prepare("INSERT INTO notifications(tenant_id,user_id,title,body) VALUES(?,?,?,?)").run(tenantId,userId,title,body);
+};
 const businessToday=()=>{
  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:process.env.BUSINESS_TIME_ZONE||"Europe/Moscow",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
  const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
