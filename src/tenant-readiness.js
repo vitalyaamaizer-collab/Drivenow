@@ -44,6 +44,29 @@ export function getTenantIsolationBlockers(db) {
       if (!triggerNames.has(base + "_insert")) blockers.push("missing relation insert guard: " + table + " #" + foreignKeyId);
       if (!triggerNames.has(base + "_update")) blockers.push("missing relation update guard: " + table + " #" + foreignKeyId);
       if (group[0]?.table !== "users" && !triggerNames.has(base + "_parent_update")) blockers.push("missing parent update guard: " + table + " #" + foreignKeyId);
+
+      const parentTable = group[0]?.table;
+      const validIdentifiers = group.every(part => /^[a-z][a-z0-9_]*$/i.test(part.from) && /^[a-z][a-z0-9_]*$/i.test(part.to));
+      if (!validIdentifiers || !tableNames.has(parentTable)) {
+        blockers.push("invalid or missing relation parent: " + table + " #" + foreignKeyId);
+        continue;
+      }
+      if (parentTable !== "users" && !db.pragma('table_info("' + parentTable + '")').some(column => column.name === "tenant_id")) {
+        blockers.push("relation parent missing tenant_id: " + parentTable);
+        continue;
+      }
+      if (parentTable === "users" && !tableNames.has("tenant_memberships")) {
+        blockers.push("missing membership registry for relation: " + table + " #" + foreignKeyId);
+        continue;
+      }
+      const allPresent = group.map(part => 'child."' + part.from + '" IS NOT NULL').join(" AND ");
+      const keyMatch = group.map(part => 'parent."' + part.to + '"=child."' + part.from + '"').join(" AND ");
+      const parentExists = parentTable === "users"
+        ? 'EXISTS (SELECT 1 FROM users parent JOIN tenant_memberships tm ON tm.user_id=parent.id WHERE parent.id=child."' + group[0].from + '" AND tm.tenant_id=child.tenant_id)'
+        : 'EXISTS (SELECT 1 FROM "' + parentTable + '" parent WHERE ' + keyMatch + ' AND parent.tenant_id=child.tenant_id)';
+      const mismatchedRows = db.prepare('SELECT COUNT(*) AS count FROM "' + table + '" child WHERE ' + allPresent + ' AND NOT ' + parentExists).get().count;
+      if (mismatchedRows > 0) blockers.push("cross-tenant relation rows: " + table + " #" + foreignKeyId + " (" + mismatchedRows + ")");
+
       const parentTable = group[0]?.table;
       const validIdentifiers = group.every(part => /^[a-z][a-z0-9_]*$/i.test(part.from) && /^[a-z][a-z0-9_]*$/i.test(part.to));
       if (!validIdentifiers || !tableNames.has(parentTable)) {
