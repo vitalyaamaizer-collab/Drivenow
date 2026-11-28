@@ -263,7 +263,13 @@ try {
   assert.match(await domainRow.innerText(),/[a-f0-9]{48}/);
   platform.once("dialog",dialog=>dialog.accept());
   await domainRow.locator('[data-domain-delete]').click();
-  await domainRow.waitFor({state:"detached",timeout:10000});
+  await domainRow.getByText("Отключён").waitFor({timeout:10000});
+  const oldDomainToken=(await domainRow.innerText()).match(/[a-f0-9]{48}/)?.[0];
+  await platform.locator("#domainHostname").fill("browser-rent.example.test");
+  await platform.locator("#domainForm button").click();
+  await domainRow.getByText("Ожидает DNS").waitFor({timeout:10000});
+  const newDomainToken=(await domainRow.innerText()).match(/[a-f0-9]{48}/)?.[0];
+  assert.ok(newDomainToken&&newDomainToken!==oldDomainToken,"re-adding a disabled domain must rotate its TXT challenge");
   const platformCookies=await platform.context().cookies(base+"/api/platform");
   const platformCookie=platformCookies.find(cookie=>cookie.name==="drivenow_platform_session");
   assert.ok(platformCookie?.httpOnly,"platform session cookie must be HttpOnly");
