@@ -16,7 +16,7 @@ import multer from "multer";
 import Database from "better-sqlite3";
 import { encryptBackupFile } from "./backup-crypto.js";
 import { db } from "./db.js";
-import { resolveTenantContext, TenantContextError } from "./tenancy.js";
+import { resolveTenantContext, resolvePublicTenant, TenantContextError } from "./tenancy.js";
 import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } from "./tbank.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
@@ -426,9 +426,15 @@ app.post("/api/auth/register",(req,res)=>{
  const phone=normalizeRuPhone(p.data.phone);if(!phone)return res.status(400).json({error:"Введите российский номер в формате +7 900 000-00-00"});
  if(db.prepare("SELECT id FROM users WHERE phone_e164=?").get(phone))return res.status(409).json({error:"Этот номер уже зарегистрирован. Войдите в аккаунт"});
  const email="phone."+phone.slice(1)+"@phone.topavto.local";
- const tenantSlug=String(req.get("x-topavto-tenant")||"topavto").trim();
- const publicTenant=db.prepare("SELECT id FROM tenants WHERE slug=? AND status IN ('active','trial')").get(tenantSlug);
- if(!publicTenant)return res.status(404).json({error:"Автопрокат не найден или временно недоступен"});
+ let publicTenant;
+ try {
+  // Public signup is routed by the verified request host / configured domain
+  // map. A client-supplied tenant header must never choose the signup tenant.
+  publicTenant=resolvePublicTenant(db,req.hostname);
+ } catch(error) {
+  if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});
+  throw error;
+ }
  try{const createCustomer=db.transaction(()=>{
   const id=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash) VALUES(?,?,?,?,?)").run(p.data.name,email,phone,phone,bcrypt.hashSync(p.data.password,12)).lastInsertRowid);
   db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'customer','active')").run(publicTenant.id,id);
