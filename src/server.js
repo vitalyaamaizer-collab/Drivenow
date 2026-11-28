@@ -837,8 +837,8 @@ app.get("/api/admin/bookings/:id/alternatives",auth,admin,(req,res)=>{
   AND NOT EXISTS(SELECT 1 FROM bookings outstanding WHERE outstanding.tenant_id=? AND outstanding.car_id=c.id AND outstanding.id<>? AND outstanding.status='confirmed' AND (outstanding.review_status='approved' OR (outstanding.review_status='pending' AND outstanding.created_at>datetime('now','-4 hours'))) AND outstanding.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=outstanding.id AND e.event_type='return'))
   AND NOT EXISTS(SELECT 1 FROM vehicle_maintenance m WHERE m.tenant_id=? AND m.car_id=c.id AND m.status='planned' AND m.blocks_booking=1
    AND m.due_date<=? AND (m.block_until_completed=1 OR COALESCE(m.end_date,m.due_date)>=?))
-  ORDER BY ABS(c.price_per_day-(SELECT price_per_day FROM cars WHERE id=?)),c.name LIMIT 5`).all(
-   req.tenant.tenantId,req.tenant.tenantId,booking.car_id,id,booking.end_date,booking.start_date,req.tenant.tenantId,id,booking.start_date,req.tenant.tenantId,booking.end_date,booking.start_date,booking.car_id);
+  ORDER BY ABS(c.price_per_day-(SELECT price_per_day FROM cars WHERE id=? AND tenant_id=?)),c.name LIMIT 5`).all(
+   req.tenant.tenantId,req.tenant.tenantId,booking.car_id,id,booking.end_date,booking.start_date,req.tenant.tenantId,id,booking.start_date,req.tenant.tenantId,booking.end_date,booking.start_date,booking.car_id,req.tenant.tenantId);
  res.json({bookingId:id,startDate:booking.start_date,endDate:booking.end_date,alternatives});
 });
 app.post("/api/admin/bookings/:id/reject",auth,admin,(req,res)=>{
@@ -1280,7 +1280,7 @@ app.get("/api/admin/calendar",auth,operationsAccess,(req,res)=>{
 app.get("/api/admin/vehicles/:id/condition-history",auth,operationsAccess,(req,res)=>{
  const carId=Number(req.params.id);
  if(!Number.isSafeInteger(carId)||carId<1)return res.status(400).json({error:"Некорректный автомобиль"});
- const car=db.prepare("SELECT id,name,year,class,active FROM cars WHERE id=?").get(carId);
+ const car=db.prepare("SELECT id,name,year,class,active FROM cars WHERE id=? AND tenant_id=?").get(carId,req.tenant.tenantId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const events=db.prepare(`SELECT e.id,e.booking_id bookingId,e.event_type eventType,e.odometer_km originalOdometerKm,COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.vehicle_event_id=e.id ORDER BY c.id DESC LIMIT 1),e.odometer_km) odometerKm,e.fuel_level fuelLevel,e.condition_notes conditionNotes,e.damage_marks_json damageMarksJson,e.inventory_json inventoryJson,e.signed_by signedBy,e.created_at createdAt,b.customer_name customerName
   FROM vehicle_events e JOIN bookings b ON b.id=e.booking_id WHERE e.car_id=? ORDER BY e.created_at DESC,e.id DESC`).all(carId).map(e=>({
