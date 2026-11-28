@@ -574,7 +574,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-discountAmount-loyaltyDiscount+extrasTotal;
   const id=Number(db.prepare(`INSERT INTO bookings(tenant_id,user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,loyalty_points_used,loyalty_discount,promo_code,extras_total,customer_name,customer_phone,review_status)
   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending')`).run(req.tenant.tenantId,req.user.id,carId,startDate,endDate,days,pricePerDay,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
-  db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,NULL,?,?,?,?)").run(req.tenant.tenantId,id,"pending_review","Заявка создана клиентом",req.user.id,req.user.role);
+  db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,NULL,?,?,?,?)").run(req.tenant.tenantId,id,"pending_review","Заявка создана клиентом",req.user.id,req.tenant.tenantRole);
   if(promo){
    const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND tenant_id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id,req.tenant.tenantId);
    if(!used.changes)throw new Error("PROMO_INVALID");
