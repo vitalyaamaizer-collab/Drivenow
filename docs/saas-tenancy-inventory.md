@@ -255,3 +255,4 @@ Remaining blockers include vehicle handover/return events and photos, incidents,
 
 - Authenticated sessions now expose `tenantId`, `tenantSlug`, `tenantName`, and `tenantRole` from the selected membership. Staff login authorizes by the current tenant membership, not the legacy global `users.staff_role`; admin and operations portals use `tenantRole` for UI access. When `TENANT_DOMAIN_MAP` is configured, the request hostname selects the tenant by its mapped slug; an explicit tenant selector remains membership-checked.
 - Customer and staff login both use the same trusted hostname/tenant-selector resolver before membership validation; finance refund aggregates explicitly correlate refunds with the parent payment tenant in monthly overview and profitability exports.
+- Booking calendar, overdue-return and alternative-car checks now correlate `vehicle_events` with the parent booking's `tenant_id`; regression tests prohibit event existence checks by booking ID alone.
