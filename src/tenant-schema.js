@@ -55,6 +55,23 @@ export function ensureTenantColumns(db, tenantId, tables = TENANT_OWNED_TABLES) 
       const invalid = db.prepare(`SELECT COUNT(*) AS count FROM "${table}" t LEFT JOIN tenants n ON n.id=t.tenant_id WHERE t.tenant_id IS NULL OR n.id IS NULL`).get().count;
       if (invalid) throw new Error(`Tenant ownership validation failed for ${table}: ${invalid} rows`);
     }
+    const tenantReferences = tables
+      .map(table => `EXISTS (SELECT 1 FROM "${table}" WHERE tenant_id=OLD.id)`)
+      .join(" OR ");
+    db.exec(`
+      CREATE TRIGGER IF NOT EXISTS trg_tenants_prevent_delete
+      BEFORE DELETE ON tenants
+      WHEN ${tenantReferences}
+      BEGIN
+        SELECT RAISE(ABORT, 'Tenant still owns business data');
+      END;
+      CREATE TRIGGER IF NOT EXISTS trg_tenants_prevent_id_change
+      BEFORE UPDATE OF id ON tenants
+      WHEN OLD.id <> NEW.id AND (${tenantReferences})
+      BEGIN
+        SELECT RAISE(ABORT, 'Tenant ID cannot change while business data exists');
+      END;
+    `);
   });
 
   migrate();
