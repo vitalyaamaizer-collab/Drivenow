@@ -1319,17 +1319,17 @@ app.get("/api/admin/vehicles/:id/condition-history",auth,operationsAccess,(req,r
 app.post("/api/admin/vehicle-events/:eventId/odometer-corrections",auth,operationsAccess,(req,res)=>{
  const eventId=Number(req.params.eventId),p=z.object({odometerKm:z.number().int().min(0).max(10000000),reason:z.string().trim().min(5).max(500)}).safeParse(req.body);
  if(!Number.isSafeInteger(eventId)||eventId<1||!p.success)return res.status(400).json({error:"Укажите корректный пробег и причину исправления (от 5 до 500 символов)"});
- const event=db.prepare("SELECT id,car_id carId,odometer_km odometerKm FROM vehicle_events WHERE id=?").get(eventId);
+ const event=db.prepare("SELECT id,tenant_id tenantId,car_id carId,odometer_km odometerKm FROM vehicle_events WHERE id=? AND tenant_id=?").get(eventId,req.tenant.tenantId);
  if(!event)return res.status(404).json({error:"Запись осмотра не найдена"});
  try{
   const result=db.transaction(()=>{
-   const latest=db.prepare("SELECT id FROM vehicle_events WHERE car_id=? ORDER BY id DESC LIMIT 1").get(event.carId);
+   const latest=db.prepare("SELECT id FROM vehicle_events WHERE tenant_id=? AND car_id=? ORDER BY id DESC LIMIT 1").get(req.tenant.tenantId,event.carId);
    if(!latest||latest.id!==event.id){const error=new Error("Исправлять можно только последнее показание пробега автомобиля");error.code="ODOMETER_NOT_LATEST";throw error;}
-   const current=db.prepare("SELECT COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.vehicle_event_id=e.id ORDER BY c.id DESC LIMIT 1),e.odometer_km) odometerKm FROM vehicle_events e WHERE e.id=?").get(eventId).odometerKm;
-   const previous=db.prepare("SELECT COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.vehicle_event_id=e.id ORDER BY c.id DESC LIMIT 1),e.odometer_km) odometerKm FROM vehicle_events e WHERE e.car_id=? AND e.id<? ORDER BY e.id DESC LIMIT 1").get(event.carId,eventId);
+   const current=db.prepare("SELECT COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.tenant_id=e.tenant_id AND c.vehicle_event_id=e.id ORDER BY c.id DESC LIMIT 1),e.odometer_km) odometerKm FROM vehicle_events e WHERE e.id=? AND e.tenant_id=?").get(eventId,req.tenant.tenantId).odometerKm;
+   const previous=db.prepare("SELECT COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.tenant_id=e.tenant_id AND c.vehicle_event_id=e.id ORDER BY c.id DESC LIMIT 1),e.odometer_km) odometerKm FROM vehicle_events e WHERE e.tenant_id=? AND e.car_id=? AND e.id<? ORDER BY e.id DESC LIMIT 1").get(req.tenant.tenantId,event.carId,eventId);
    if(previous&&p.data.odometerKm<previous.odometerKm){const error=new Error("Исправленный пробег не может быть меньше предыдущего показания автомобиля");error.code="ODOMETER_BELOW_PREVIOUS";error.currentOdometerKm=previous.odometerKm;throw error;}
    if(p.data.odometerKm===current){const error=new Error("Новое значение совпадает с текущим");error.code="ODOMETER_UNCHANGED";throw error;}
-   db.prepare("INSERT INTO vehicle_event_odometer_corrections(vehicle_event_id,odometer_km,reason,corrected_by) VALUES(?,?,?,?)").run(eventId,p.data.odometerKm,p.data.reason,req.user.id);
+   db.prepare("INSERT INTO vehicle_event_odometer_corrections(tenant_id,vehicle_event_id,odometer_km,reason,corrected_by) VALUES(?,?,?,?,?)").run(req.tenant.tenantId,eventId,p.data.odometerKm,p.data.reason,req.user.id);
    return {previousOdometerKm:current,odometerKm:p.data.odometerKm};
   })();
   writeAudit(req,"vehicle.odometer.corrected","vehicle_event",eventId,{previousOdometerKm:result.previousOdometerKm,odometerKm:result.odometerKm,reason:p.data.reason});
@@ -1343,23 +1343,23 @@ app.post("/api/admin/vehicle-events/:eventId/odometer-corrections",auth,operatio
 app.get("/api/admin/alerts",auth,admin,(req,res)=>{
  const today=businessToday(),tomorrow=shiftDate(today,1);
  const pendingBookings=db.prepare(`SELECT b.id,b.customer_name customerName,b.start_date startDate,b.end_date endDate,c.name carName,b.created_at createdAt
-  FROM bookings b JOIN cars c ON c.id=b.car_id
-  WHERE b.status='confirmed' AND b.review_status='pending'
-  ORDER BY b.created_at DESC LIMIT 30`).all();
+  FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id
+  WHERE b.tenant_id=? AND b.status='confirmed' AND b.review_status='pending'
+  ORDER BY b.created_at DESC LIMIT 30`).all(req.tenant.tenantId);
  const pendingDocuments=db.prepare(`SELECT d.id documentId,d.booking_id bookingId,d.document_type documentType,d.created_at createdAt,b.customer_name customerName,b.start_date startDate,c.name carName
-  FROM documents d JOIN bookings b ON b.id=d.booking_id JOIN cars c ON c.id=b.car_id
-  WHERE d.status='pending' AND b.status='confirmed'
-  ORDER BY d.created_at DESC LIMIT 30`).all();
+  FROM documents d JOIN bookings b ON b.id=d.booking_id AND b.tenant_id=d.tenant_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id
+  WHERE d.tenant_id=? AND b.tenant_id=? AND d.status='pending' AND b.status='confirmed'
+  ORDER BY d.created_at DESC LIMIT 30`).all(req.tenant.tenantId,req.tenant.tenantId);
  const upcomingPickups=db.prepare(`SELECT b.id,b.customer_name customerName,b.start_date startDate,c.name carName
-  FROM bookings b JOIN cars c ON c.id=b.car_id
-  WHERE b.status='confirmed' AND b.review_status='approved' AND b.start_date BETWEEN ? AND ?
-   AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='handover')
-  ORDER BY b.start_date,b.id LIMIT 30`).all(today,tomorrow);
+  FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id
+  WHERE b.tenant_id=? AND b.status='confirmed' AND b.review_status='approved' AND b.start_date BETWEEN ? AND ?
+   AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.tenant_id=b.tenant_id AND e.booking_id=b.id AND e.event_type='handover')
+  ORDER BY b.start_date,b.id LIMIT 30`).all(req.tenant.tenantId,today,tomorrow);
  const overdueReturns=db.prepare(`SELECT b.id,b.customer_name customerName,b.end_date endDate,c.name carName
-  FROM bookings b JOIN cars c ON c.id=b.car_id
-  WHERE b.status='confirmed' AND b.review_status='approved' AND b.end_date<?
-   AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return')
-  ORDER BY b.end_date,b.id LIMIT 30`).all(today);
+  FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id
+  WHERE b.tenant_id=? AND b.status='confirmed' AND b.review_status='approved' AND b.end_date<?
+   AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.tenant_id=b.tenant_id AND e.booking_id=b.id AND e.event_type='return')
+  ORDER BY b.end_date,b.id LIMIT 30`).all(req.tenant.tenantId,today);
  const alerts=[
   ...overdueReturns.map(row=>({id:"overdue-"+row.id,type:"overdue_return",priority:"critical",title:"Просрочен возврат · бронь №"+row.id,body:row.carName+" · "+row.customerName+" · плановый возврат "+row.endDate,href:"/operations.html",bookingId:row.id})),
   ...pendingBookings.map(row=>({id:"booking-"+row.id,type:"new_booking",priority:"high",title:"Новая заявка №"+row.id,body:row.carName+" · "+row.customerName+" · "+row.startDate+" — "+row.endDate,href:"/admin.html?tab=bookings",bookingId:row.id,createdAt:row.createdAt})),
@@ -1372,17 +1372,17 @@ app.get("/api/admin/alerts",auth,admin,(req,res)=>{
 });
 app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{
  const rows=db.prepare(`SELECT b.id bookingId,b.start_date startDate,b.end_date endDate,b.status bookingStatus,b.review_status reviewStatus,b.customer_name customerName,c.name carName,c.id carId,
- (SELECT json_group_array(json_object('id',e.id,'type',e.event_type,'km',COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.tenant_id=e.tenant_id AND oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km),'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at,'legacyPhoto',CASE WHEN e.photo_name IS NOT NULL THEN 1 ELSE 0 END,'hasSignature',CASE WHEN LENGTH(e.signature_data)>0 THEN 1 ELSE 0 END,'damageMarks',e.damage_marks_json,'inventory',e.inventory_json)) FROM vehicle_events e WHERE e.booking_id=b.id) events,
- (SELECT COUNT(*) FROM penalties p WHERE p.booking_id=b.id AND p.status='unpaid') unpaidPenalties
+ (SELECT json_group_array(json_object('id',e.id,'type',e.event_type,'km',COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.tenant_id=e.tenant_id AND oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km),'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at,'legacyPhoto',CASE WHEN e.photo_name IS NOT NULL THEN 1 ELSE 0 END,'hasSignature',CASE WHEN LENGTH(e.signature_data)>0 THEN 1 ELSE 0 END,'damageMarks',e.damage_marks_json,'inventory',e.inventory_json)) FROM vehicle_events e WHERE e.tenant_id=b.tenant_id AND e.booking_id=b.id) events,
+ (SELECT COUNT(*) FROM penalties p WHERE p.tenant_id=b.tenant_id AND p.booking_id=b.id AND p.status='unpaid') unpaidPenalties
  FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? ORDER BY b.created_at DESC LIMIT 200`).all(req.tenant.tenantId);
- res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]').map(e=>({...e,photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(e.id),legacyPhoto:!!e.legacyPhoto}))}))});
+ res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]').map(e=>({...e,photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE tenant_id=? AND vehicle_event_id=? ORDER BY id").all(req.tenant.tenantId,e.id),legacyPhoto:!!e.legacyPhoto}))}))});
 });
 app.get("/api/admin/vehicle-events/:eventId/photos/:photoId",auth,operationsAccess,(req,res)=>{
  const event=db.prepare("SELECT id,photo_name FROM vehicle_events WHERE id=? AND tenant_id=?").get(Number(req.params.eventId),req.tenant.tenantId);
  if(!event)return res.status(404).json({error:"Фото осмотра не найдено"});
  let storedName,mimeType;
  if(req.params.photoId==="legacy"&&event.photo_name){storedName=event.photo_name;mimeType=path.extname(storedName).toLowerCase()===".png"?"image/png":"image/jpeg";}
- else{const photo=db.prepare("SELECT stored_name storedName,mime_type mimeType FROM vehicle_event_photos WHERE id=? AND vehicle_event_id=?").get(Number(req.params.photoId),event.id);if(!photo)return res.status(404).json({error:"Фото осмотра не найдено"});storedName=photo.storedName;mimeType=photo.mimeType;}
+ else{const photo=db.prepare("SELECT stored_name storedName,mime_type mimeType FROM vehicle_event_photos WHERE id=? AND tenant_id=? AND vehicle_event_id=?").get(Number(req.params.photoId),req.tenant.tenantId,event.id);if(!photo)return res.status(404).json({error:"Фото осмотра не найдено"});storedName=photo.storedName;mimeType=photo.mimeType;}
  const file=path.join(privateDir,storedName);if(!fs.existsSync(file))return res.status(404).json({error:"Файл фотографии не найден"});
  res.type(mimeType);res.setHeader("Content-Disposition",'inline; filename="topavto-inspection-photo"');res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.sendFile(file);
 });
@@ -1390,13 +1390,13 @@ app.get("/api/admin/bookings/:id/inspection-act/:eventType",auth,operationsAcces
  const id=Number(req.params.id),type=req.params.eventType;
  if(!Number.isSafeInteger(id)||id<1||!["handover","return"].includes(type))return res.status(400).json({error:"Некорректный акт осмотра"});
  const row=db.prepare(`SELECT e.*,COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.tenant_id=e.tenant_id AND oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) effective_odometer_km,b.customer_name customerName,b.customer_phone customerPhone,b.start_date startDate,b.end_date endDate,b.days,b.total_price totalPrice,c.name carName,c.year carYear
-  FROM vehicle_events e JOIN bookings b ON b.id=e.booking_id JOIN cars c ON c.id=e.car_id WHERE e.booking_id=? AND e.event_type=?`).get(id,type);
+  FROM vehicle_events e JOIN bookings b ON b.id=e.booking_id AND b.tenant_id=e.tenant_id JOIN cars c ON c.id=e.car_id AND c.tenant_id=e.tenant_id WHERE e.tenant_id=? AND e.booking_id=? AND e.event_type=?`).get(req.tenant.tenantId,id,type);
  if(!row)return res.status(404).json({error:"Акт осмотра не найден"});
  const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const marks=JSON.parse(row.damage_marks_json||"[]");
  const kinds={scratch:"Царапина",dent:"Вмятина",chip:"Скол",crack:"Трещина"};
  const svgMarks=marks.map((m,i)=>`<g><circle cx="${m.x*0.3}" cy="${m.y*0.5}" r="11" fill="#b51f3b" stroke="#fff" stroke-width="2"/><text x="${m.x*0.3}" y="${m.y*0.5+4}" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">${i+1}</text></g>`).join("");
- const photos=db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(row.id);
+ const photos=db.prepare("SELECT id FROM vehicle_event_photos WHERE tenant_id=? AND vehicle_event_id=? ORDER BY id").all(req.tenant.tenantId,row.id);
  const photoHtml=photos.map(p=>`<img src="/api/admin/vehicle-events/${row.id}/photos/${p.id}" alt="Фото осмотра">`).join("");
  const signature=row.signature_data?`<img class="inspection-act-signature" src="${esc(row.signature_data)}" alt="Подпись клиента">`:"<span>Подпись не сохранена в старой записи</span>";
  const typeLabel=type==="handover"?"Акт приёма-передачи автомобиля (выдача)":"Акт возврата автомобиля";
@@ -1416,9 +1416,9 @@ app.get("/api/admin/bookings/:id/inspection-comparison",auth,operationsAccess,(r
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер бронирования"});
  const booking=db.prepare(`SELECT b.id,b.customer_name customerName,b.customer_phone customerPhone,b.start_date startDate,b.end_date endDate,b.days,b.total_price totalPrice,b.status bookingStatus,c.id carId,c.name carName,c.year carYear,c.class carClass
-  FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=?`).get(id);
+  FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.id=? AND b.tenant_id=?`).get(id,req.tenant.tenantId);
  if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
- const events=db.prepare("SELECT e.*,COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.tenant_id=e.tenant_id AND oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) effective_odometer_km FROM vehicle_events e WHERE e.booking_id=? ORDER BY CASE event_type WHEN 'handover' THEN 0 ELSE 1 END,id").all(id);
+ const events=db.prepare("SELECT e.*,COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.tenant_id=e.tenant_id AND oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) effective_odometer_km FROM vehicle_events e WHERE e.tenant_id=? AND e.booking_id=? ORDER BY CASE event_type WHEN 'handover' THEN 0 ELSE 1 END,id").all(req.tenant.tenantId,id);
  const handover=events.find(event=>event.event_type==="handover"),returned=events.find(event=>event.event_type==="return");
  if(!handover||!returned)return res.status(409).json({error:"Для подробного сравнения нужны оба осмотра: выдача и возврат"});
  const esc=value=>String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
@@ -1440,7 +1440,7 @@ app.get("/api/admin/bookings/:id/inspection-comparison",auth,operationsAccess,(r
   return '<svg class="inspection-act-damage-map" viewBox="0 0 300 500" role="img" aria-label="Схема автомобиля с отметками повреждений"><path d="M92 18 Q150 0 208 18 L230 65 L250 135 L258 365 L230 435 L208 482 Q150 500 92 482 L70 435 L42 365 L50 135 L70 65 Z" fill="#f3f5f8" stroke="#344054" stroke-width="4"/><path d="M82 112 Q150 90 218 112 L220 190 Q150 205 80 190 Z M80 310 Q150 295 220 310 L218 390 Q150 410 82 390 Z" fill="#dbe4ef" stroke="#667085" stroke-width="2"/><path d="M62 205 L238 205 M62 295 L238 295" stroke="#98a2b3" stroke-width="2"/>'+svgMarks+'</svg><ul>'+list+'</ul>';
  };
  const renderPhotos=event=>{
-  const photos=db.prepare("SELECT id,original_name originalName FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(event.id);
+  const photos=db.prepare("SELECT id,original_name originalName FROM vehicle_event_photos WHERE tenant_id=? AND vehicle_event_id=? ORDER BY id").all(req.tenant.tenantId,event.id);
   const items=photos.length?photos.map(photo=>({url:"/api/admin/vehicle-events/"+event.id+"/photos/"+photo.id,name:photo.originalName})):event.photo_name?[{url:"/api/admin/vehicle-events/"+event.id+"/photos/legacy",name:"Фото осмотра"}]:[];
   return items.length?'<div class="inspection-act-photos">'+items.map(photo=>'<figure><a href="'+photo.url+'" target="_blank" rel="noopener"><img src="'+photo.url+'" alt="Фото осмотра автомобиля"></a><figcaption>'+esc(photo.name)+'</figcaption></figure>').join("")+'</div>':"<p>Фотографии не приложены</p>";
  };
@@ -1472,11 +1472,11 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  }).safeParse({...req.body,odometerKm:Number(req.body.odometerKm),fuelLevel:Number(req.body.fuelLevel),damageMarks:damageMarksInput,inventory:inventoryInput});
  if(!p.success){cleanup();return res.status(400).json({error:"Проверьте данные осмотра"});}
  if(p.data.signatureText!==p.data.signedBy){cleanup();return res.status(400).json({error:"Повторное ФИО должно полностью совпадать"});}
- const id=Number(req.params.id),b=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
+ const id=Number(req.params.id),b=db.prepare("SELECT * FROM bookings WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
  if(!b){cleanup();return res.status(404).json({error:"Бронирование не найдено"});}
- const existing=db.prepare("SELECT id FROM vehicle_events WHERE booking_id=? AND event_type=?").get(id,p.data.eventType);
+ const existing=db.prepare("SELECT id FROM vehicle_events WHERE tenant_id=? AND booking_id=? AND event_type=?").get(req.tenant.tenantId,id,p.data.eventType);
  if(existing){cleanup();return res.status(409).json({error:"Этот этап осмотра уже зарегистрирован"});}
- const handover=db.prepare("SELECT id FROM vehicle_events WHERE booking_id=? AND event_type='handover'").get(id);
+ const handover=db.prepare("SELECT id FROM vehicle_events WHERE tenant_id=? AND booking_id=? AND event_type='handover'").get(req.tenant.tenantId,id);
  if(p.data.eventType==="return"&&!handover){cleanup();return res.status(409).json({error:"Сначала зарегистрируйте выдачу автомобиля"});}
  if(p.data.eventType==="handover"&&b.status!=="confirmed"){cleanup();return res.status(409).json({error:"Выдавать можно только подтверждённое бронирование"});}
  if(p.data.eventType==="handover"&&requireApprovedDocuments()){const missing=missingApprovedDocuments(id);if(missing.length){cleanup();return res.status(409).json({error:"Выдача запрещена: паспорт и водительское удостоверение ещё не одобрены",missingDocuments:missing});}}
@@ -1485,14 +1485,14 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
    const previous=db.prepare("SELECT COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.tenant_id=e.tenant_id AND oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) odometer_km FROM vehicle_events e WHERE e.car_id=? ORDER BY e.id DESC LIMIT 1").get(b.car_id);
    if(previous&&p.data.odometerKm<previous.odometer_km){const error=new Error("Пробег не может быть меньше последнего зафиксированного показания по этому автомобилю");error.code="ODOMETER_REGRESSION";error.currentOdometerKm=previous.odometer_km;throw error;}
    const normalizedInventory=p.data.inventory.map(item=>({key:item.key,status:item.status??(item.present?"present":"missing")}));
-   const inserted=db.prepare(`INSERT INTO vehicle_events(booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text,signature_data,damage_marks_json,inventory_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,files[0]?.filename||null,p.data.signedBy,p.data.signatureText,p.data.signatureData,JSON.stringify(p.data.damageMarks),JSON.stringify(normalizedInventory));
-   const eventId=Number(inserted.lastInsertRowid),addPhoto=db.prepare("INSERT INTO vehicle_event_photos(vehicle_event_id,original_name,stored_name,mime_type) VALUES(?,?,?,?)");
-   for(const file of files)addPhoto.run(eventId,path.basename(file.originalname).slice(0,180)||"photo",file.filename,file.mimetype);
+   const inserted=db.prepare(`INSERT INTO vehicle_events(tenant_id,booking_id,car_id,event_type,odometer_km,fuel_level,condition_notes,photo_name,signed_by,signature_text,signature_data,damage_marks_json,inventory_json) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(req.tenant.tenantId,id,b.car_id,p.data.eventType,p.data.odometerKm,p.data.fuelLevel,p.data.conditionNotes,files[0]?.filename||null,p.data.signedBy,p.data.signatureText,p.data.signatureData,JSON.stringify(p.data.damageMarks),JSON.stringify(normalizedInventory));
+   const eventId=Number(inserted.lastInsertRowid),addPhoto=db.prepare("INSERT INTO vehicle_event_photos(tenant_id,vehicle_event_id,original_name,stored_name,mime_type) VALUES(?,?,?,?,?)");
+   for(const file of files)addPhoto.run(req.tenant.tenantId,eventId,path.basename(file.originalname).slice(0,180)||"photo",file.filename,file.mimetype);
    return eventId;
   });
   const eventId=save();
   writeAudit(req,"vehicle.inspection","booking",id,{eventType:p.data.eventType,odometerKm:p.data.odometerKm,fuelLevel:p.data.fuelLevel,photoCount:files.length});
-  if(p.data.eventType==="return")db.prepare("UPDATE bookings SET status='completed' WHERE id=? AND status='confirmed'").run(id);
+  if(p.data.eventType==="return")db.prepare("UPDATE bookings SET status='completed' WHERE id=? AND tenant_id=? AND status='confirmed'").run(id,req.tenant.tenantId);
   notify(b.user_id,p.data.eventType==="handover"?"Автомобиль выдан":"Автомобиль возвращён",`Менеджер зарегистрировал ${p.data.eventType==="handover"?"выдачу":"возврат"} автомобиля по бронированию №${id}.`);
   notifyAdmin("TopAvto: "+(p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".");
   res.status(201).json({ok:true,eventId,photoCount:files.length});
