@@ -242,3 +242,22 @@ test("existing global accounts can be linked as tenant-local staff without chang
   assert.match(role, /UPDATE tenant_memberships SET tenant_role=\? WHERE tenant_id=\?/);
   assert.match(status, /UPDATE tenant_memberships SET status=\? WHERE tenant_id=\?/);
 });
+
+
+test("platform tenant management requires explicit platform-admin membership", () => {
+  const guard = section("const platformAdmin=", 'app.get("/api/platform/tenants"');
+  assert.match(guard, /FROM platform_admins WHERE user_id=\? AND status='active'/);
+  const list = section('app.get("/api/platform/tenants"', 'app.post("/api/platform/tenants"');
+  assert.match(list, /auth,platformAdmin/);
+  assert.match(list, /FROM tenants t/);
+  const create = section('app.post("/api/platform/tenants"', 'app.patch("/api/platform/tenants/:id/status"');
+  assert.match(create, /auth,platformAdmin/);
+  assert.match(create, /owner.role!=="customer"\|\|!owner.is_active/);
+  assert.match(create, /INSERT INTO tenants\(name,slug,status,plan_code\)/);
+  assert.match(create, /INSERT INTO tenant_memberships\(tenant_id,user_id,tenant_role,status\)/);
+  assert.match(create, /db.transaction/);
+  assert.match(create, /domainSetupRequired:true/);
+  const status = section('app.patch("/api/platform/tenants/:id/status"', 'app.get("/api/admin/session"');
+  assert.match(status, /auth,platformAdmin/);
+  assert.match(status, /UPDATE tenants SET status=/);
+});
