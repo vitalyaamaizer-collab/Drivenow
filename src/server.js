@@ -1517,6 +1517,7 @@ app.get("/api/bookings/:id/payment",auth,async(req,res)=>{
     if(settled.changes){
      awardLoyaltyForBooking(b.id,req.tenant.tenantId);
      notify(req.user.id,"Оплата получена","Бронирование №"+b.id+" оплачено через Т-Банк.",req.tenant.tenantId);
+     notifyAdmin("Получена оплата по бронированию №"+b.id+" — "+latest.amount+" ₽.",req.tenant.tenantId);
     }
     latest=db.prepare("SELECT id,provider,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE id=? AND tenant_id=?").get(latest.id,req.tenant.tenantId);
    }else if(state.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(state.Status)){
