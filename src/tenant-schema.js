@@ -88,6 +88,7 @@ export function ensureTenantColumns(db, tenantId, tables = TENANT_OWNED_TABLES) 
         const triggerBase = `trg_${childTable}_tenant_fk_${foreignKeyId}`;
         const updateColumns = [...new Set([...parts.map(part => part.from), "tenant_id"])]
           .map(column => `"${column}"`).join(",");
+        const parentKeyMatch = parts.map(part => `child."${part.from}"=OLD."${part.to}"`).join(" AND ");
         db.exec(`
           CREATE TRIGGER IF NOT EXISTS "${triggerBase}_insert"
           BEFORE INSERT ON "${childTable}"
@@ -100,6 +101,15 @@ export function ensureTenantColumns(db, tenantId, tables = TENANT_OWNED_TABLES) 
           WHEN ${allPresent} AND NOT ${parentCheck}
           BEGIN
             SELECT RAISE(ABORT, 'Cross-tenant relation is not allowed');
+          END;
+          CREATE TRIGGER IF NOT EXISTS "${triggerBase}_parent_update"
+          BEFORE UPDATE OF tenant_id ON "${parentTable}"
+          WHEN EXISTS (
+            SELECT 1 FROM "${childTable}" child
+            WHERE ${parentKeyMatch} AND child.tenant_id<>NEW.tenant_id
+          )
+          BEGIN
+            SELECT RAISE(ABORT, 'Tenant ownership cannot change while related rows exist');
           END;
         `);
       }
