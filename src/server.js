@@ -1998,9 +1998,9 @@ app.get("/api/admin/vehicle-documents/alerts",auth,fleetAccess,(req,res)=>{
  res.json({today,withinDays,alerts,counts:{overdue:alerts.filter(x=>x.alertType==="overdue").length,dueSoon:alerts.filter(x=>x.alertType!=="overdue").length}});
 });
 app.patch("/api/admin/cars/:id/restore",auth,admin,(req,res)=>{
- const id=Number(req.params.id),car=db.prepare("SELECT id FROM cars WHERE id=?").get(id);
+ const id=Number(req.params.id),car=db.prepare("SELECT id FROM cars WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
- db.prepare("UPDATE cars SET active=1,archived_at=NULL WHERE id=?").run(id);
+ db.prepare("UPDATE cars SET active=1,archived_at=NULL WHERE id=? AND tenant_id=?").run(id,req.tenant.tenantId);
  writeAudit(req,"car.restore","car",id,{});
  res.json({ok:true});
 });
