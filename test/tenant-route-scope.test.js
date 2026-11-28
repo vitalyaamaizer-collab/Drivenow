@@ -331,3 +331,15 @@ test("platform operator can update a tenant plan without implying billing", () =
   assert.match(page, /data-plan-id/);
   assert.ok(page.includes('api("/tenants/"+id+"/plan"'));
 });
+
+
+test("platform audit log is available only through the platform operator API", () => {
+  const audit = section('app.get("/api/platform/audit"', 'app.get("/api/platform/tenants"');
+  assert.match(audit, /platformAuth,platformAdmin/);
+  assert.match(audit, /platform_audit_logs/);
+  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  assert.match(page, /Журнал действий платформы/);
+  assert.ok(page.includes('api("/audit?limit=100")'));
+  assert.match(page, /refreshAudit/);
+  assert.match(page, /JSON\.stringify\(event\.details\|\|\{\},null,2\)/);
+});
