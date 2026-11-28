@@ -723,7 +723,6 @@ app.post("/api/auth/login",(req,res)=>{
  if(!row||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});
  let tenant;try{tenant=resolveTenantContext(db,row.id,tenantSelectorForRequest(req));}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}
  const isStaff=["owner","manager"].includes(tenant.tenantRole);
- if(isStaff&&row.role!=="customer")return res.status(403).json({error:"У этой организации нет рабочего доступа"});
  const user={id:row.id,name:row.name,email:row.email,phone:row.phone||row.phone_e164,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:tenant.tenantId,tenantSlug:tenant.tenantSlug,tenantName:tenant.tenantName,tenantRole:tenant.tenantRole,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};
  const token=sign(user,p.data.remember?"30d":"7d");setSessionCookie(res,token,p.data.remember,isStaff);return res.json({user});
 });
