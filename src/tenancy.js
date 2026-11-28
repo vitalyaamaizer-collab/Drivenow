@@ -67,3 +67,53 @@ export function resolveTenantContext(db, userId, selector = "") {
 
   return selectTenantMembership(memberships, selector);
 }
+
+
+/**
+ * Resolve the public signup tenant from the request host, never from a
+ * user-controlled tenant header/body field. When several public tenants exist,
+ * an explicit host-to-slug allowlist is mandatory.
+ */
+export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TENANT_DOMAIN_MAP || "") {
+  const host = String(hostname || "").trim().toLowerCase().replace(/\\.$/, "");
+  if (!host) {
+    throw new TenantContextError("TENANT_HOST_REQUIRED", 400, "Не удалось определить адрес автопроката");
+  }
+
+  let domainMap = {};
+  if (String(domainMapJson || "").trim()) {
+    try {
+      domainMap = JSON.parse(domainMapJson);
+    } catch {
+      throw new TenantContextError("TENANT_ROUTING_MISCONFIGURED", 503, "Настройки адресов автопрокатов временно недоступны");
+    }
+    if (!domainMap || Array.isArray(domainMap) || typeof domainMap !== "object") {
+      throw new TenantContextError("TENANT_ROUTING_MISCONFIGURED", 503, "Настройки адресов автопрокатов временно недоступны");
+    }
+    const normalized = Object.fromEntries(
+      Object.entries(domainMap).map(([domain, slug]) => [
+        String(domain).trim().toLowerCase().replace(/\\.$/, ""),
+        String(slug).trim().toLowerCase()
+      ])
+    );
+    const slug = normalized[host];
+    if (!slug) {
+      throw new TenantContextError("TENANT_NOT_FOUND", 404, "Автопрокат по этому адресу не найден");
+    }
+    const tenant = db.prepare("SELECT id,slug,name,status FROM tenants WHERE slug=? AND status IN ('active','trial')").get(slug);
+    if (!tenant) {
+      throw new TenantContextError("TENANT_NOT_FOUND", 404, "Автопрокат по этому адресу не найден");
+    }
+    return tenant;
+  }
+
+  // Safe legacy mode: only one public tenant exists, so host spoofing cannot
+  // select a different organization. Multi-tenant signup fails closed.
+  const tenants = db.prepare("SELECT id,slug,name,status FROM tenants WHERE status IN ('active','trial') ORDER BY id").all();
+  if (tenants.length === 1) return tenants[0];
+  throw new TenantContextError(
+    "TENANT_DOMAIN_MAPPING_REQUIRED",
+    503,
+    "Регистрация по этому адресу пока не настроена"
+  );
+}
