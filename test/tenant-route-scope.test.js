@@ -163,7 +163,7 @@ test("private file resolver rejects symlinks and non-regular files", () => {
   assert.match(resolver, /stat\.isSymbolicLink\(\)/);
   assert.match(resolver, /stat\.isFile\(\)/);
   assert.match(resolver, /fs\.realpathSync\(resolved\)/);
-  assert.match(resolver, /privateDirReal\+path\.sep/);
+  assert.match(resolver, /privateDirReal\s*\+\s*path\.sep/);
 });
 
 test("private document and inspection file lookups resolve through tenant-owned rows", () => {
@@ -430,7 +430,7 @@ test("private uploads reject stored filenames that escape the private directory"
   const guard = privateFile;
   assert.match(guard, /name\.includes\("\/"\)/);
   assert.match(guard, /name\.includes\("\\\\"\)/);
-  assert.match(guard, /path\.resolve\(privateDir,name\)/);
+  assert.match(guard, /path\.resolve\(privateDir,\s*name\)/);
   const documents = section('app.get("/api/admin/documents/:id/file"', 'app.patch("/api/admin/documents/:id/review"');
   assert.match(documents, /privateFilePath\(d\.stored_name\)/);
   const inspections = section('app.get("/api/admin/vehicle-events/:eventId/photos/:photoId"', 'app.get("/api/admin/bookings/:id/inspection-act/');
