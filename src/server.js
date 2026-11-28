@@ -305,6 +305,10 @@ app.delete("/api/platform/domains/:id",platformAuth,platformAdmin,(req,res)=>{
  writePlatformAudit(req,"platform.domain.remove","tenant_domain",id,{tenantId:domain.tenantId,hostname:domain.hostname,status:domain.status});
  res.json({ok:true,id});
 });
+app.get("/api/platform/readiness",platformAuth,platformAdmin,(req,res)=>{
+ const blockers=getTenantIsolationBlockers(db);
+ res.json({ready:blockers.length===0,blockers,tenantCount:tenantRegistryCount(),checkedAt:new Date().toISOString()});
+});
 app.get("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  const tenants=db.prepare("SELECT t.id,t.name,t.slug,t.status,t.plan_code planCode,t.created_at createdAt,(SELECT COUNT(*) FROM tenant_memberships m WHERE m.tenant_id=t.id AND m.status='active') activeMembers FROM tenants t ORDER BY t.id").all();
  res.json({tenants});
