@@ -624,8 +624,11 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({ staffRole: "owner" })
   });
   assert.equal(roleChange.response.status, 200);
-  assert.equal(roleChange.body.sessionsRevoked, true);
-  assert.equal((await call("/api/auth/me", { headers: managerReloginHeaders })).response.status, 401);
+  assert.equal(roleChange.body.sessionsRevoked, false);
+  assert.equal(roleChange.body.roleRefreshed, true);
+  const refreshedManagerSession = await call("/api/auth/me", { headers: managerReloginHeaders });
+  assert.equal(refreshedManagerSession.response.status, 200);
+  assert.equal(refreshedManagerSession.body.user.tenantRole, "owner");
   const changedRoleLogin = await call("/api/auth/login", {
     method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
   });
