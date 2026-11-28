@@ -221,3 +221,9 @@ test("phone login issues a staff session cookie for owner and manager membership
   const login = section('app.post("/api/auth/login"', 'app.post("/api/auth/logout"');
   assert.match(login, /setSessionCookie\(res,token,p\.data\.remember,\["owner","manager"\]\.includes\(tenant\.tenantRole\)\)/);
 });
+
+test("password change selects session cookie from tenant membership role", () => {
+  const route = section('app.post("/api/auth/change-password"', 'app.patch("/api/profile"');
+  assert.match(route, /setSessionCookie\(res,token,true,\["owner","manager"\]\.includes\(req\.user\.tenantRole\)\)/);
+  assert.doesNotMatch(route, /req\.user\.staffRole/);
+});
