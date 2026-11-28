@@ -365,7 +365,7 @@ test("platform-only operators can rotate a temporary password without tenant mem
 
 
 test("platform operator console uses only platform-scoped endpoints", () => {
-  const page = platformPage, client = platformClient, styles = platformStyles;
+  const page = platformPage + platformClient, client = platformClient, styles = platformStyles;
   assert.match(client, /fetch\("\/api\/platform"/);
   assert.match(client, /\/auth\/login/);
   assert.match(client, /\/auth\/change-password/);
@@ -393,7 +393,7 @@ test("platform operator can update a tenant plan without implying billing", () =
   assert.match(plan, /z\.enum\(\["starter","business","pro","founding"\]\)/);
   assert.match(plan, /UPDATE tenants SET plan_code=/);
   assert.match(plan, /billingRequired:true/);
-  const page = platformPage, client = platformClient;
+  const page = platformPage + platformClient, client = platformClient;
   assert.match(client, /data-plan-id/);
   assert.ok(client.includes('api("/tenants/"+id+"/plan"'));
 });
@@ -403,7 +403,7 @@ test("platform audit log is available only through the platform operator API", (
   const audit = section('app.get("/api/platform/audit"', 'app.get("/api/platform/tenants"');
   assert.match(audit, /platformAuth,platformAdmin/);
   assert.match(audit, /platform_audit_logs/);
-  const page = platformPage, client = platformClient;
+  const page = platformPage + platformClient, client = platformClient;
   assert.match(page, /Журнал действий платформы/);
   assert.ok(client.includes('api("/audit?limit=100")'));
   assert.match(client, /refreshAudit/);
@@ -418,7 +418,7 @@ test("platform audit history is separate from tenant audit data", () => {
   const audit = section('app.get("/api/platform/audit"', 'app.get("/api/platform/tenants"');
   assert.match(audit, /platformAuth,platformAdmin/);
   assert.match(audit, /FROM platform_audit_logs/);
-  const page = platformPage, client = platformClient;
+  const page = platformPage + platformClient, client = platformClient;
   assert.match(page, /Журнал действий платформы/);
   assert.match(client, /api\("\/audit\?limit=100"\)/);
 });
@@ -474,7 +474,7 @@ test("platform tenant onboarding can create a one-time owner credential atomical
   assert.match(create, /db\.transaction/);
   assert.match(create, /temporaryPassword:created\.temporaryPassword/);
   assert.doesNotMatch(create, /writePlatformAudit\([^;]*temporaryPassword/);
-  const page = platformPage, client = platformClient;
+  const page = platformPage + platformClient, client = platformClient;
   assert.match(page, /id="ownerName"/);
   assert.match(page, /id="credentialNotice"/);
   assert.match(client, /temporaryPassword/);
@@ -502,7 +502,7 @@ test("custom domain management is isolated behind platform operator authorizatio
 });
 
 test("platform domain onboarding is exposed once in the operator interface", () => {
-  const page = platformPage, client = platformClient;
+  const page = platformPage + platformClient, client = platformClient;
   assert.match(page, /Домены автопрокатов/);
   assert.match(page, /DNS TXT/);
   assert.ok(client.includes('api("/domains")'));
@@ -517,7 +517,7 @@ test("second-tenant onboarding and access require a clean isolation preflight", 
   const readinessRoute = section('app.get("/api/platform/readiness"', 'app.get("/api/platform/tenants"');
   assert.match(readinessRoute, /platformAuth,platformAdmin/);
   assert.match(readinessRoute, /getTenantIsolationBlockers\(db\)/);
-  const page = platformPage, client = platformClient;
+  const page = platformPage + platformClient, client = platformClient;
   assert.match(page, /Готовность к подключению второго автопроката/);
   assert.ok(client.includes('api("/readiness")'));
   assert.match(client, /refreshReadiness/);
