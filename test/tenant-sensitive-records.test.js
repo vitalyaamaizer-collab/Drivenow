@@ -115,6 +115,42 @@ test("documents, payments, notifications and inspection photos remain tenant-loc
       () => db.prepare("INSERT INTO vehicle_event_photos(id,vehicle_event_id,stored_name,tenant_id) VALUES(8006,6002,'cross-photo',1)").run(),
       /Cross-tenant relation is not allowed/
     );
+
+    // Updates must be guarded just as strictly as inserts: changing a foreign
+    // key after creation must not attach an existing tenant record elsewhere.
+    assert.throws(
+      () => db.prepare("UPDATE documents SET booking_id=2002 WHERE id=3001").run(),
+      /Cross-tenant relation is not allowed/
+    );
+    assert.throws(
+      () => db.prepare("UPDATE documents SET user_id=22 WHERE id=3001").run(),
+      /Cross-tenant relation is not allowed/
+    );
+    assert.throws(
+      () => db.prepare("UPDATE payments SET booking_id=2002 WHERE id=4001").run(),
+      /Cross-tenant relation is not allowed/
+    );
+    assert.throws(
+      () => db.prepare("UPDATE payments SET user_id=22 WHERE id=4001").run(),
+      /Cross-tenant relation is not allowed/
+    );
+    assert.throws(
+      () => db.prepare("UPDATE notifications SET user_id=22 WHERE id=5001").run(),
+      /Cross-tenant relation is not allowed/
+    );
+    assert.throws(
+      () => db.prepare("UPDATE vehicle_events SET car_id=202 WHERE id=6001").run(),
+      /Cross-tenant relation is not allowed/
+    );
+    assert.throws(
+      () => db.prepare("UPDATE vehicle_events SET booking_id=2002 WHERE id=6001").run(),
+      /Cross-tenant relation is not allowed/
+    );
+    assert.throws(
+      () => db.prepare("UPDATE vehicle_event_photos SET vehicle_event_id=6002 WHERE id=7001").run(),
+      /Cross-tenant relation is not allowed/
+    );
+
     assert.equal(db.prepare("SELECT stored_name FROM documents WHERE id=3002").get().stored_name,"doc-b");
     assert.equal(db.prepare("SELECT status FROM payments WHERE id=4002").get().status,"paid");
     assert.equal(db.prepare("SELECT title FROM notifications WHERE id=5002").get().title,"Notice B");
