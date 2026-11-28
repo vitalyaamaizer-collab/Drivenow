@@ -41,6 +41,33 @@ try {
       if (!triggerNames.has(`${base}_insert`)) missingTenantRelationGuards.push(`${base}_insert`);
       if (!triggerNames.has(`${base}_update`)) missingTenantRelationGuards.push(`${base}_update`);
       if (relationGroups.get(foreignKeyId)?.[0]?.table !== "users" && !triggerNames.has(`${base}_parent_update`)) {
+      const parentTable = relationGroups.get(foreignKeyId)?.[0]?.table;
+      const parts = relationGroups.get(foreignKeyId) || [];
+      const validIdentifiers = parts.every(part => /^[a-z][a-z0-9_]*$/i.test(part.from) && /^[a-z][a-z0-9_]*$/i.test(part.to));
+      if (!validIdentifiers || !tableNames.has(parentTable)) {
+        missingTenantRelationGuards.push("invalid or missing relation parent: " + base);
+        continue;
+      }
+      if (parentTable !== "users" && !tableNames.has("tenant_memberships") && !tenantOwned.has(parentTable)) {
+        missingTenantRelationGuards.push("missing membership registry: " + base);
+        continue;
+      }
+      const parentHasTenant = parentTable === "users" || db.pragma('table_info("' + parentTable + '")').some(column => column.name === "tenant_id");
+      if (!parentHasTenant) {
+        missingTenantRelationGuards.push("relation parent missing tenant_id: " + parentTable);
+        continue;
+      }
+      if (parentTable === "users" && !tableNames.has("tenant_memberships")) {
+        missingTenantRelationGuards.push("missing membership registry: " + base);
+        continue;
+      }
+      const allPresent = parts.map(part => 'child."'+part.from+'" IS NOT NULL').join(" AND ");
+      const keyMatch = parts.map(part => 'parent."'+part.to+'"=child."'+part.from+'"').join(" AND ");
+      const parentExists = parentTable === "users"
+        ? 'EXISTS (SELECT 1 FROM users parent JOIN tenant_memberships tm ON tm.user_id=parent.id WHERE parent.id=child."'+parts[0].from+'" AND tm.tenant_id=child.tenant_id)'
+        : 'EXISTS (SELECT 1 FROM "'+parentTable+'" parent WHERE '+keyMatch+' AND parent.tenant_id=child.tenant_id)';
+      const mismatchedRows = db.prepare('SELECT COUNT(*) AS count FROM "'+table+'" child WHERE '+allPresent+' AND NOT '+parentExists).get().count;
+      if (mismatchedRows > 0) missingTenantRelationGuards.push("cross-tenant relation rows: " + base + " (" + mismatchedRows + ")");
         missingTenantRelationGuards.push(`${base}_parent_update`);
       }
     }
