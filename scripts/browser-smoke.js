@@ -293,7 +293,8 @@ try {
   // Adversarial runtime isolation test: authenticate a second-tenant owner and
   // prove that TopAvto bookings, vehicles and platform APIs are not reachable.
   const isolationDb=new Database(databaseFile,{readonly:true});
-  const topAvtoRecord=isolationDb.prepare("SELECT b.id bookingId,b.car_id carId,b.user_id userId,b.tenant_id tenantId FROM bookings b JOIN tenants t ON t.id=b.tenant_id WHERE t.slug='topavto' ORDER BY b.id DESC LIMIT 1").get();
+  const topAvtoRecord=isolationDb.prepare("SELECT b.id bookingId,b.car_id carId,b.user_id userId,b.tenant_id tenantId,b.customer_name customerName FROM bookings b JOIN tenants t ON t.id=b.tenant_id WHERE t.slug='topavto' ORDER BY b.id DESC LIMIT 1").get();
+  const topAvtoAudit=isolationDb.prepare("SELECT action,entity_id entityId FROM audit_logs WHERE tenant_id=? ORDER BY id DESC LIMIT 1").get(topAvtoRecord?.tenantId);
   assert.ok(topAvtoRecord,"TopAvto smoke booking must exist before cross-tenant checks");
   isolationDb.close();
 
@@ -315,7 +316,7 @@ try {
   const secondTenantContext=await browser.newContext();
   const secondTenantPage=await secondTenantContext.newPage();
   await secondTenantPage.goto(base+"/",{waitUntil:"domcontentloaded"});
-  const secondTenantAuth=await secondTenantPage.evaluate(async({email,password,bookingId,carId})=>{
+  const secondTenantAuth=await secondTenantPage.evaluate(async({email,password,bookingId,carId,documentId,topAvtoAudit})=>{
     const selector={"X-TopAvto-Tenant":"browser-rent","X-TopAvto-Portal":"staff"};
     const loginResponse=await fetch("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json",...selector},body:JSON.stringify({email,password,remember:true})});
     const loginBody=await loginResponse.json();
@@ -327,11 +328,17 @@ try {
       const response=await fetch(url,{headers:{"X-TopAvto-Tenant":tenant,"X-TopAvto-Portal":"staff"}});
       return {status:response.status,body:await response.json().catch(()=>({}))};
     };
+    const getCsv=async(url)=>{
+      const response=await fetch(url,{headers:{"X-TopAvto-Tenant":"browser-rent","X-TopAvto-Portal":"staff"}});
+      return {status:response.status,body:await response.text()};
+    };
     return {
       stage:"complete",
       workspace:await get("/api/business/workspace"),
       bookings:await get("/api/admin/bookings"),
       documents:await get("/api/admin/documents"),
+      auditExport:await getCsv("/api/admin/audit/export"),
+      financePaymentsExport:await getCsv("/api/admin/finance-export/payments"),
       crossTenantDocumentFile:await get("/api/admin/documents/"+documentId+"/file"),
       crossTenantBookingHistory:await get("/api/admin/bookings/"+bookingId+"/history"),
       crossTenantVehicleHistory:await get("/api/admin/vehicles/"+carId+"/condition-history"),
@@ -345,6 +352,13 @@ try {
   assert.equal(secondTenantAuth.bookings.status,200);
   assert.equal(secondTenantAuth.bookings.body.bookings.length,0,"second tenant must not see TopAvto bookings");
   assert.equal(secondTenantAuth.documents.body.documents.length,0,"second tenant must not see TopAvto documents");
+  assert.equal(secondTenantAuth.auditExport.status,200,"second tenant audit CSV export must be available to its owner");
+  assert.ok(topAvtoAudit,"TopAvto must have an audit event for the export isolation probe");
+  assert.ok(!secondTenantAuth.auditExport.body.includes(topAvtoAudit.action),"second tenant audit export must not contain TopAvto audit actions");
+  assert.ok(!secondTenantAuth.auditExport.body.includes(String(topAvtoAudit.entityId)),"second tenant audit export must not contain TopAvto audit entity IDs");
+  assert.equal(secondTenantAuth.financePaymentsExport.status,200,"second tenant finance CSV export must be available to its owner");
+  assert.ok(!secondTenantAuth.financePaymentsExport.body.includes(String(topAvtoRecord.bookingId)),"second tenant finance export must not contain TopAvto booking IDs");
+  assert.ok(!secondTenantAuth.financePaymentsExport.body.includes(topAvtoRecord.customerName),"second tenant finance export must not contain TopAvto customer data");
   assert.equal(secondTenantAuth.crossTenantDocumentFile.status,404,"cross-tenant private document file must be hidden");
   assert.equal(secondTenantAuth.crossTenantBookingHistory.status,404,"cross-tenant booking history must be hidden");
   assert.equal(secondTenantAuth.crossTenantVehicleHistory.status,404,"cross-tenant vehicle history must be hidden");
@@ -395,7 +409,7 @@ try {
   assert.ok(adminCookie?.httpOnly,"admin cookie must be HttpOnly");
   assert.ok(customerCookie?.httpOnly,"customer cookie must be HttpOnly");
   assert.deepEqual(errors,[],"browser JavaScript errors");
-  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,platformConsole:true,platformSessionWithoutTenant:true,platformTenantCreate:true,platformStatusChange:true,platformPlanChange:true,platformAuditLog:true,platformResponsiveWidths,secondTenantRuntimeIsolation:{workspace:secondTenantAuth.workspace.status,tenantBookings:secondTenantAuth.bookings.body.bookings.length,tenantDocuments:secondTenantAuth.documents.body.documents.length,ownTenantDocumentFile:topAvtoDocumentProbe.status,crossTenantDocumentFile:secondTenantAuth.crossTenantDocumentFile.status,crossTenantBookingHistory:secondTenantAuth.crossTenantBookingHistory.status,crossTenantVehicleHistory:secondTenantAuth.crossTenantVehicleHistory.status,platformApi:secondTenantAuth.platformTenants.status,wrongTenantSelection:secondTenantAuth.wrongTenantSelection.status,csrf:csrfProbe.status,platformLogin:platformLoginProbe},cspReportOnly:[...new Map(cspViolations.map(item=>[JSON.stringify(item),item])).values()],pageErrors:errors},null,2));
+  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,platformConsole:true,platformSessionWithoutTenant:true,platformTenantCreate:true,platformStatusChange:true,platformPlanChange:true,platformAuditLog:true,platformResponsiveWidths,secondTenantRuntimeIsolation:{workspace:secondTenantAuth.workspace.status,tenantBookings:secondTenantAuth.bookings.body.bookings.length,tenantDocuments:secondTenantAuth.documents.body.documents.length,ownTenantDocumentFile:topAvtoDocumentProbe.status,crossTenantDocumentFile:secondTenantAuth.crossTenantDocumentFile.status,crossTenantBookingHistory:secondTenantAuth.crossTenantBookingHistory.status,crossTenantVehicleHistory:secondTenantAuth.crossTenantVehicleHistory.status,platformApi:secondTenantAuth.platformTenants.status,wrongTenantSelection:secondTenantAuth.wrongTenantSelection.status,csrf:csrfProbe.status,platformLogin:platformLoginProbe,auditExport:secondTenantAuth.auditExport.status,financePaymentsExport:secondTenantAuth.financePaymentsExport.status},cspReportOnly:[...new Map(cspViolations.map(item=>[JSON.stringify(item),item])).values()],pageErrors:errors},null,2));
 } catch(e) {
   console.error("TopAvto browser smoke failed:",e);
   console.error(output);
