@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import net from "node:net";
 import assert from "node:assert/strict";
+import Database from "better-sqlite3";
+import bcrypt from "bcryptjs";
 
 async function freePort() {
   const s=net.createServer();
@@ -14,11 +16,11 @@ async function freePort() {
   return port;
 }
 const dir=await mkdtemp(path.join(tmpdir(),"topavto-browser-"));
-const port=await freePort(), base=`http://127.0.0.1:${port}`;
+const port=await freePort(), base=`http://127.0.0.1:${port}`, databaseFile=path.join(dir,"browser.sqlite");
 const adminEmail="browser-admin@example.test", adminPassword="browser-admin-password-123";
 const server=spawn(process.execPath,["src/server.js"],{cwd:process.cwd(),env:{
   ...process.env,NODE_ENV:"development",PORT:String(port),AUTH_RATE_LIMIT:"100",
-  DATABASE_FILE:path.join(dir,"browser.sqlite"),PRIVATE_UPLOADS_DIR:path.join(dir,"uploads"),
+  DATABASE_FILE:databaseFile,PRIVATE_UPLOADS_DIR:path.join(dir,"uploads"),
   JWT_SECRET:"browser-test-secret-that-is-longer-than-thirty-two-characters",
   ADMIN_EMAIL:adminEmail,ADMIN_PASSWORD:adminPassword
 },stdio:["ignore","pipe","pipe"]});
@@ -203,6 +205,45 @@ try {
   assert.match(await staff.locator("#staffRows").innerText(),/Browser Test Manager/);
   await staffContext.close();
 
+  // Provision an isolated platform operator with no tenant membership.
+  const testDb=new Database(databaseFile);
+  const operatorEmail="platform-operator@example.test",operatorPassword="platform-operator-password-123";
+  const operatorHash=bcrypt.hashSync(operatorPassword,10);
+  const operatorId=Number(testDb.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'customer')").run("Platform Operator",operatorEmail,operatorHash).lastInsertRowid);
+  assert.equal(testDb.prepare("SELECT COUNT(*) count FROM tenant_memberships WHERE user_id=?").get(operatorId).count,0);
+  testDb.prepare("INSERT INTO platform_admins(user_id,status) VALUES(?,'active')").run(operatorId);
+  testDb.close();
+
+  const platform=await browser.newPage({viewport:{width:1365,height:900}});
+  platform.on("pageerror",e=>errors.push(e.message));
+  await platform.goto(base+"/platform.html",{waitUntil:"networkidle"});
+  await platform.locator("#email").fill(operatorEmail);
+  await platform.locator("#password").fill(operatorPassword);
+  await platform.locator("#loginButton").click();
+  await platform.locator("#app:not(.hidden)").waitFor({timeout:10000});
+  await platform.locator("#tenantRows").getByText("TopAvto").waitFor();
+  const platformResponsiveWidths=await assertResponsiveWidths(platform,"platform console");
+  await platform.setViewportSize({width:1365,height:900});
+  const tenantCreate=await platform.evaluate(async()=>{
+    const r=await fetch("/api/admin/session");
+    return r.status;
+  });
+  assert.equal(tenantCreate,401,"platform session must not authenticate tenant admin endpoints");
+  await platform.locator("#tenantName").fill("Browser Test Rental");
+  await platform.locator("#tenantSlug").fill("browser-rent");
+  await platform.locator("#ownerEmail").fill("browser-client@example.test");
+  await platform.locator("#planCode").selectOption("starter");
+  await platform.locator("#createButton").click();
+  await platform.locator("#tenantRows").getByText("Browser Test Rental").waitFor({timeout:10000});
+  const newTenantRow=platform.locator("#tenantRows tr").filter({hasText:"Browser Test Rental"});
+  await newTenantRow.locator("select").selectOption("active");
+  await newTenantRow.locator(".pill.active").waitFor({timeout:10000});
+  const platformCookies=await platform.context().cookies(base+"/api/platform");
+  const platformCookie=platformCookies.find(cookie=>cookie.name==="drivenow_platform_session");
+  assert.ok(platformCookie?.httpOnly,"platform session cookie must be HttpOnly");
+  assert.equal(platformCookie.path,"/api/platform","platform cookie must be path-isolated");
+  assert.deepEqual(errors,[],"browser JavaScript errors");
+  await platform.close();
 
   const cookies=await admin.context().cookies(base + "/api");
   const adminCookie=cookies.find(c=>c.name==="drivenow_staff_session");
@@ -210,7 +251,7 @@ try {
   assert.ok(adminCookie?.httpOnly,"admin cookie must be HttpOnly");
   assert.ok(customerCookie?.httpOnly,"customer cookie must be HttpOnly");
   assert.deepEqual(errors,[],"browser JavaScript errors");
-  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,pageErrors:errors},null,2));
+  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,platformConsole:true,platformSessionWithoutTenant:true,platformResponsiveWidths,pageErrors:errors},null,2));
 } catch(e) {
   console.error("TopAvto browser smoke failed:",e);
   console.error(output);
