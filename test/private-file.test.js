@@ -22,7 +22,7 @@ test("private file resolver accepts only regular files directly inside its direc
   assert.equal(resolve("nested"), null);
   assert.equal(resolve("nested/document.pdf"), null);
   assert.equal(resolve("../outside.txt"), null);
-  assert.equal(resolve("..\\\\outside.txt"), null);
+  assert.equal(resolve("..\\outside.txt"), null);
   assert.equal(resolve("."), null);
   assert.equal(resolve(".."), null);
   assert.equal(resolve("bad" + String.fromCharCode(0) + "name"), null);
