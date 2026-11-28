@@ -117,6 +117,18 @@ try {
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
   await admin.locator("#metrics .metric").first().waitFor();
   assert.match(await admin.locator("#adminEmail").innerText(),/browser-admin@example.test/);
+  await admin.goto(base+"/business.html",{waitUntil:"networkidle"});
+  await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
+  assert.match(await admin.locator("#welcomeTitle").innerText(),/Browser/);
+  assert.equal(await admin.locator("#tenantName").innerText(),"TopAvto");
+  assert.match(await admin.locator("#accountRole").innerText(),/Владелец автопроката/);
+  assert.equal(await admin.locator(".module").count(),6);
+  const businessResponsiveWidths=await assertResponsiveWidths(admin,"business workspace");
+  await admin.setViewportSize({width:1365,height:900});
+  await admin.goto(base+"/admin.html",{waitUntil:"networkidle"});
+  await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
+  assert.equal(await admin.locator(".nav-group").count(),7);
+  assert.equal(await admin.locator('[data-action="downloadBackup"]').count(),0,"backup action should remain out of the tenant UI while storage is deferred");
   const adminResponsiveWidths=await assertResponsiveWidths(admin,"admin panel");
   await admin.setViewportSize({width:1365,height:900});
   for(const tab of ["overview","finance","calendar","bookings","cars","customers","documents","staff","promos","extras","audit","loyalty"]){
