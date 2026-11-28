@@ -142,8 +142,10 @@ test("profile document uniqueness is tenant-local while preserving legacy IDs", 
       );
       INSERT INTO profile_documents(id,user_id,document_type,original_name,stored_name,mime_type,tenant_id)
         VALUES(12,1,'passport','passport.pdf','old-file.pdf','application/pdf',7);
+      CREATE TRIGGER trg_custom_user_guard AFTER INSERT ON users BEGIN SELECT 1; END;
     `);
     ensureTenantScopedProfileDocumentUniqueness(db);
+    assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trg_custom_user_guard'").get(), "unrelated application triggers must survive schema rebuilds");
     const old = db.prepare("SELECT id,tenant_id,stored_name FROM profile_documents").get();
     assert.deepEqual(old, { id: 12, tenant_id: 7, stored_name: "old-file.pdf" });
     db.prepare("INSERT INTO profile_documents(user_id,document_type,original_name,stored_name,mime_type,tenant_id) VALUES(1,'passport','other.pdf','other-file.pdf','application/pdf',8)").run();
