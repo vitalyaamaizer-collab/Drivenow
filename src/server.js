@@ -20,6 +20,8 @@ import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } fr
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
 const app=express(), PORT=Number(process.env.PORT||3000), here=path.dirname(fileURLToPath(import.meta.url));
+// Render terminates TLS and forwards the original client address through one trusted proxy hop.
+app.set("trust proxy",1);
 app.use(helmet({
  contentSecurityPolicy:{
   reportOnly:true,
