@@ -481,7 +481,7 @@ test("manual reminder dispatch is limited to the invoking tenant while the backg
   const worker = section("const dispatchBookingReminders=", "const notifyAdmin=");
   assert.match(worker, /const dispatchBookingReminders=\(tenantId=null\)=>/);
   assert.match(worker, /scopedTenantId===null\?"":" AND b\.tenant_id=\?"/);
-  assert.match(worker, /WHERE \([\s\S]*\)\+"\(scopedTenantId/);
+  assert.match(worker, /join\(" OR "\)\+"\)"\+\(scopedTenantId/);
   const manual = section('app.post("/api/admin/booking-reminders/run"', 'app.post("/api/payments/tbank/notification"');
   assert.match(manual, /dispatchBookingReminders\(req\.tenant\.tenantId\)/);
   assert.doesNotMatch(manual, /dispatchBookingReminders\(\)/);
