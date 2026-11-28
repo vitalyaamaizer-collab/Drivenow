@@ -248,16 +248,33 @@ test("platform tenant management requires explicit platform-admin membership", (
   const guard = section("const platformAdmin=", 'app.get("/api/platform/tenants"');
   assert.match(guard, /FROM platform_admins WHERE user_id=\? AND status='active'/);
   const list = section('app.get("/api/platform/tenants"', 'app.post("/api/platform/tenants"');
-  assert.match(list, /auth,platformAdmin/);
+  assert.match(list, /platformAuth,platformAdmin/);
   assert.match(list, /FROM tenants t/);
   const create = section('app.post("/api/platform/tenants"', 'app.patch("/api/platform/tenants/:id/status"');
-  assert.match(create, /auth,platformAdmin/);
+  assert.match(create, /platformAuth,platformAdmin/);
   assert.match(create, /owner.role!=="customer"\|\|!owner.is_active/);
   assert.match(create, /INSERT INTO tenants\(name,slug,status,plan_code\)/);
   assert.match(create, /INSERT INTO tenant_memberships\(tenant_id,user_id,tenant_role,status\)/);
   assert.match(create, /db.transaction/);
   assert.match(create, /domainSetupRequired:true/);
   const status = section('app.patch("/api/platform/tenants/:id/status"', 'app.get("/api/admin/session"');
-  assert.match(status, /auth,platformAdmin/);
+  assert.match(status, /platformAuth,platformAdmin/);
   assert.match(status, /UPDATE tenants SET status=/);
+});
+
+
+test("platform operator has an isolated session and does not need tenant membership", () => {
+  const login = section('app.post("/api/platform/auth/login"', 'app.post("/api/platform/auth/logout"');
+  assert.match(login, /FROM platform_admins WHERE user_id=\? AND status='active'/);
+  assert.match(login, /scope:"platform"/);
+  assert.match(login, /drivenow_platform_session/);
+  assert.match(login, /path:"\/api\/platform"/);
+  const guard = section("function platformAuth(", 'app.post("/api/platform/auth/login"');
+  assert.match(guard, /p.scope!=="platform"/);
+  assert.match(guard, /FROM platform_admins WHERE user_id=\? AND status='active'/);
+  assert.doesNotMatch(guard, /resolveTenantContext|tenant_memberships/);
+  const routes = section('app.get("/api/platform/tenants"', 'app.get("/api/admin/session"');
+  assert.match(routes, /platformAuth,platformAdmin/);
+  assert.doesNotMatch(routes, /auth,platformAdmin/);
+  assert.match(server, /drivenow_platform_session/);
 });
