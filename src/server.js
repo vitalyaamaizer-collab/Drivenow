@@ -907,7 +907,7 @@ app.get("/api/admin/overview",auth,admin,(req,res)=>{
  };
  res.json({bookings:{...totals,...paid},customers,cars,utilization,recent,monthly,operations});
 });
-app.get("/api/admin/cars",auth,fleetReadAccess,(_,res)=>res.json({cars:db.prepare("SELECT * FROM cars WHERE tenant_id=? ORDER BY id DESC").all(req.tenant.tenantId).map(c=>({...carOut(c),active:!!c.active}))}));
+app.get("/api/admin/cars",auth,fleetReadAccess,(req,res)=>res.json({cars:db.prepare("SELECT * FROM cars WHERE tenant_id=? ORDER BY id DESC").all(req.tenant.tenantId).map(c=>({...carOut(c),active:!!c.active}))}));
 app.post("/api/admin/cars",auth,admin,(req,res)=>{
  const p=carSchema.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте поля автомобиля"});
  const c=p.data,price7=c.price7To13??null,price14=c.price14Plus??null;
