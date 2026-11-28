@@ -376,3 +376,24 @@ test("private uploads reject stored filenames that escape the private directory"
   const inspections = section('app.get("/api/admin/vehicle-events/:eventId/photos/:photoId"', 'app.get("/api/admin/bookings/:id/inspection-act/');
   assert.match(inspections, /privateFilePath\(storedName\)/);
 });
+
+
+test("literal inserts into tenant-owned business tables always include tenant_id", () => {
+  const tenantTables = new Set([
+    "cars","bookings","documents","payments","notifications","profile_documents",
+    "vehicle_events","vehicle_event_photos","penalties","contract_signatures",
+    "vehicle_event_odometer_corrections","vehicle_maintenance","vehicle_expenses",
+    "booking_status_history","promo_codes","promo_redemptions","extra_services",
+    "booking_extras","audit_logs","loyalty_settings","loyalty_ledger",
+    "vehicle_incidents","booking_deposits","payment_refunds",
+    "booking_cancellation_requests","maintenance_alerts","booking_reminders",
+    "booking_extension_requests","vehicle_preparation_checks","vehicle_documents",
+    "vehicle_document_alerts","customer_notes","tenant_settings"
+  ]);
+  const insert = /INSERT\s+(?:OR\s+(?:IGNORE|REPLACE)\s+)?INTO\s+([a-z_]+)\s*\(([^)]*)\)/gi;
+  for (const match of server.matchAll(insert)) {
+    if (!tenantTables.has(match[1].toLowerCase())) continue;
+    const columns = match[2].split(",").map(column => column.trim().replace(/["`]/g,"").toLowerCase());
+    assert.ok(columns.includes("tenant_id"), `INSERT into ${match[1]} must explicitly include tenant_id`);
+  }
+});
