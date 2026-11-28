@@ -633,7 +633,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
   });
   assert.equal(changedRoleLogin.response.status, 200);
-  assert.equal(changedRoleLogin.body.user.staffRole, "owner");
+  assert.equal(changedRoleLogin.body.user.tenantRole, "owner");
   const customerCannotManageStaff = await call("/api/admin/staff", { headers: authHeaders });
   assert.equal(customerCannotManageStaff.response.status, 403);
 
