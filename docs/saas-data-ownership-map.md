@@ -195,3 +195,5 @@ Default TopAvto — временный режим совместимости, п
 - Уникальность кодов промокодов и дополнительных услуг перестраивается с глобальной на tenant-local (`tenant_id, code`); ID записей и ссылки дочерних таблиц сохраняются, после миграции выполняется `foreign_key_check`.
 
 - `npm run tenancy:preflight` теперь использует единый `TENANT_OWNED_TABLES` и отдельно блокирует запуск при отсутствии tenant-local unique keys для профильных документов, промокодов и дополнительных услуг, при сохранении старых глобальных unique keys, а также при отсутствии `tenant_memberships.loyalty_points`.
+
+- Authenticated sessions now expose `tenantId`, `tenantSlug`, `tenantName`, and `tenantRole` from the selected membership. Staff login authorizes by the current tenant membership, not the legacy global `users.staff_role`; admin and operations portals use `tenantRole` for UI access. When `TENANT_DOMAIN_MAP` is configured, the request hostname selects the tenant by its mapped slug; an explicit tenant selector remains membership-checked.
