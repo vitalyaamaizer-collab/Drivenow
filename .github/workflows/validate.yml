@@ -5,6 +5,7 @@ on:
     branches:
       - work/russian-market-audit
       - "feature/**"
+      - "preview/topavto-integrated"
   pull_request:
     branches:
       - main
