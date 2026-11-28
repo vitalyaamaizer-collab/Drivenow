@@ -92,7 +92,7 @@ test("vehicle inspection, photo and odometer routes enforce tenant ownership", (
 });
 
 test("customer notifications and Telegram alerts cannot cross tenant boundaries", () => {
-  assert.match(server, /const notify=\(userId,title,body,tenantId=null\)/);
+  assert.match(server, /const notify=\(userId,title,body,tenantId\)/);
   assert.match(server, /notifyAdmin=\(message,tenantId=null\)/);
   assert.match(server, /if\(!tenantId\|\|tenantId!==topAvtoTenantId\)return/);
   const webhook = section('app.post("/api/payments/tbank/notification"', 'app.get("/api/profile/documents"');
