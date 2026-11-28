@@ -10,7 +10,8 @@
     "restore:backup": "node scripts/restore-backup.js",
     "verify:data": "node scripts/verify-data.js",
     "tenancy:preflight": "node scripts/tenant-migration-preflight.js",
-    "platform:grant-admin": "node scripts/grant-platform-admin.js"
+    "platform:grant-admin": "node scripts/grant-platform-admin.js",
+    "phone:preflight": "node scripts/phone-auth-preflight.js"
   },
   "engines": {
     "node": ">=20"
