@@ -216,3 +216,8 @@ test("notification helper requires an explicit tenant and active membership", ()
   assert.match(helper, /tenant_id=\? AND user_id=\? AND status='active'/);
   assert.doesNotMatch(helper, /memberships\.length!==1/);
 });
+
+test("phone login issues a staff session cookie for owner and manager memberships", () => {
+  const login = section('app.post("/api/auth/login"', 'app.post("/api/auth/logout"');
+  assert.match(login, /setSessionCookie\(res,token,p\.data\.remember,\["owner","manager"\]\.includes\(tenant\.tenantRole\)\)/);
+});
