@@ -1513,12 +1513,15 @@ app.get("/api/bookings/:id/payment",auth,async(req,res)=>{
   try{
    const state=await tbankGetState(latest.provider_session_id);
    if(state.Success===true&&state.Status==="CONFIRMED"&&Number(state.Amount)===latest.amount*100){
-    db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='pending'").run(latest.id,req.tenant.tenantId);
+    const settled=db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='pending'").run(latest.id,req.tenant.tenantId);
+    if(settled.changes){
+     awardLoyaltyForBooking(b.id,req.tenant.tenantId);
+     notify(req.user.id,"Оплата получена","Бронирование №"+b.id+" оплачено через Т-Банк.",req.tenant.tenantId);
+    }
     latest=db.prepare("SELECT id,provider,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE id=? AND tenant_id=?").get(latest.id,req.tenant.tenantId);
-    notify(req.user.id,"Оплата получена","Бронирование №"+b.id+" оплачено через Т-Банк.",req.tenant.tenantId);
    }else if(state.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(state.Status)){
-    db.prepare("UPDATE payments SET status='failed' WHERE id=? AND tenant_id=? AND status='pending'").run(latest.id,req.tenant.tenantId);
-    latest.status="failed";
+    const failed=db.prepare("UPDATE payments SET status='failed' WHERE id=? AND tenant_id=? AND status='pending'").run(latest.id,req.tenant.tenantId);
+    if(failed.changes)latest.status="failed";
    }
   }catch(error){console.error("T-Bank GetState error:",error.message);}
  }
