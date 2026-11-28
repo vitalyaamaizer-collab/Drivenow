@@ -78,7 +78,7 @@ test("finance endpoints and exports are scoped to the current tenant", () => {
 });
 
 test("vehicle inspection, photo and odometer routes enforce tenant ownership", () => {
-  const operations = section('app.post("/api/admin/vehicle-events/:eventId/odometer-corrections"', 'app.post("/api/admin/incidents"');
+  const operations = section('app.post("/api/admin/vehicle-events/:eventId/odometer-corrections"', 'app.get("/api/admin/incidents"');
   assert.match(operations, /vehicle_events WHERE id=\? AND tenant_id=\?/);
   assert.match(operations, /vehicle_event_odometer_corrections\(tenant_id,/);
   assert.match(operations, /vehicle_event_photos\(tenant_id,/);
