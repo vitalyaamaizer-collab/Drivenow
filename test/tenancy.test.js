@@ -71,6 +71,7 @@ const fakeTenantDb = (tenants, domains = []) => ({
 test("public signup resolves the sole active tenant without reading a tenant header", () => {
   const tenant = { id: 1, slug: "topavto", name: "TopAvto", status: "active" };
   assert.equal(resolvePublicTenant(fakeTenantDb([tenant]), "topavto.example").slug, "topavto");
+  assert.throws(() => resolvePublicTenant(fakeTenantDb([tenant]), "127.0.0.1"), error => error instanceof TenantContextError && error.status === 400);
   const context = resolvePublicTenant(fakeTenantDb([tenant]), "topavto.example");
   assert.deepEqual({tenantId:context.tenantId,tenantSlug:context.tenantSlug,tenantName:context.tenantName,tenantStatus:context.tenantStatus},{tenantId:1,tenantSlug:"topavto",tenantName:"TopAvto",tenantStatus:"active"});
 });
