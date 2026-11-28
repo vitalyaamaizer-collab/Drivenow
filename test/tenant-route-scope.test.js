@@ -160,6 +160,8 @@ test("staff authorization and portals use the selected tenant membership role", 
   assert.match(login, /resolveTenantContext\(db,row\.id,tenantSelectorForRequest\(req\)\)/);
   assert.match(login, /!\["owner","manager"\]\.includes\(tenant\.tenantRole\)/);
   assert.match(login, /tenantRole:tenant\.tenantRole/);
+  assert.equal((login.match(/resolveTenantContext\(db,row\.id,tenantSelectorForRequest\(req\)\)/g) || []).length, 2);
+  assert.doesNotMatch(login, /resolveTenantContext\(db,row\.id,req\.get\("x-topavto-tenant"\)/);
   assert.match(adminClient, /session\.user\.tenantRole/);
   assert.match(adminClient, /d\.user\.tenantRole/);
   assert.match(operationsClient, /d\.user\.tenantRole==='owner'\?'manager':d\.user\.tenantRole/);
