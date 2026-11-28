@@ -23,6 +23,7 @@ try {
     db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name)
   );
   const tenantRegistryExists = tableNames.has("tenants");
+  const triggerNames = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().map(row => row.name));
   const tenant = tenantRegistryExists
     ? db.prepare("SELECT id,slug,status FROM tenants WHERE slug='topavto'").get()
     : null;
@@ -31,6 +32,7 @@ try {
       return { table, exists: false, rowCount: null, hasTenantId: false, nullTenantRows: null, invalidTenantRows: null };
     }
     const columns = db.pragma(`table_info(${table})`);
+    const hasTenantGuards = triggerNames.has(`trg_${table}_tenant_insert`) && triggerNames.has(`trg_${table}_tenant_update`);
     const hasTenantId = columns.some(column => column.name === "tenant_id");
     const rowCount = db.prepare(`SELECT COUNT(*) AS count FROM "${table}"`).get().count;
     let nullTenantRows = null;
@@ -41,7 +43,7 @@ try {
         ? db.prepare(`SELECT COUNT(*) AS count FROM "${table}" t LEFT JOIN tenants n ON n.id=t.tenant_id WHERE t.tenant_id IS NOT NULL AND n.id IS NULL`).get().count
         : null;
     }
-    return { table, exists: true, rowCount, hasTenantId, nullTenantRows, invalidTenantRows };
+    return { table, exists: true, rowCount, hasTenantId, hasTenantGuards, nullTenantRows, invalidTenantRows };
   });
   const usersWithoutMembership = tableNames.has("users") && tableNames.has("tenant_memberships")
     ? db.prepare(`SELECT COUNT(*) AS count FROM users u WHERE NOT EXISTS (SELECT 1 FROM tenant_memberships tm WHERE tm.user_id=u.id)`).get().count
@@ -55,6 +57,7 @@ try {
   const missingTenantColumns = results.filter(row => row.exists && !row.hasTenantId).map(row => row.table);
   const nullTenantRows = results.filter(row => row.hasTenantId && row.nullTenantRows > 0).map(row => ({ table: row.table, count: row.nullTenantRows }));
   const invalidTenantRows = results.filter(row => row.hasTenantId && row.invalidTenantRows > 0).map(row => ({ table: row.table, count: row.invalidTenantRows }));
+  const missingTenantGuards = results.filter(row => row.exists && !row.hasTenantGuards).map(row => row.table);
   const report = {
     database: path.basename(dbFile),
     readOnly: true,
