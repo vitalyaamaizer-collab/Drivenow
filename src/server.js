@@ -267,7 +267,7 @@ const createEncryptedBackup=async(req,res)=>{
   if(!res.headersSent)res.status(500).json({error:"Не удалось создать зашифрованную резервную копию"});
  }
 };
-app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,standardHeaders:"draft-7"}),createEncryptedBackup);
+app.get("/api/admin/backup",auth,admin,(req,res)=>res.status(501).json({error:"Резервная копия всей платформы доступна только оператору платформы. Экспорт данных отдельной организации будет добавлен отдельно."}));
 app.get("/api/internal/backup",backupJobAuth,rateLimit({windowMs:60*60*1000,limit:2,standardHeaders:"draft-7"}),createEncryptedBackup);
 
 const auditQuery=z.object({
