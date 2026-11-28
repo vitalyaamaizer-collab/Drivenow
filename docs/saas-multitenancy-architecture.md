@@ -175,7 +175,8 @@ Read-only `tenancy:preflight` дополнительно проверяет на
 
 - Добавлен отдельный `POST /api/platform/auth/login`, который проверяет email/пароль и активную запись `platform_admins`, не вызывая `resolveTenantContext` и не требуя членства в автопрокате.
 - Выдаётся отдельная HttpOnly cookie `drivenow_platform_session` с путём `/api/platform`, SameSite Strict и сроком 8 часов. JWT содержит назначение `scope=platform`; middleware проверяет scope, активность пользователя, token_version и текущий статус platform_admin на каждом запросе. Для `/api/platform/auth/*` установлен отдельный rate limit (по умолчанию 10 запросов за 15 минут).
-- `GET /api/platform/auth/me`, `POST /api/platform/auth/logout` и `POST /api/platform/auth/change-password` работают через отдельный platform middleware. Оператор с временным паролем может сменить его без tenant membership; до смены пароля middleware запрещает ему управлять организациями. Все tenant-management endpoints переведены с общего tenant auth на platform-only auth.
+- `GET /api/platform/auth/me`, `POST /api/platform/auth/logout` и `POST /api/platform/auth/change-password` работают через отдельный platform middleware.
+- `GET /api/platform/audit` возвращает до 200 последних записей из отдельного `platform_audit_logs` и требует активную platform-сессию и роль оператора. Оператор с временным паролем может сменить его без tenant membership; до смены пароля middleware запрещает ему управлять организациями. Все tenant-management endpoints переведены с общего tenant auth на platform-only auth.
 - Cookie добавлена в проверку CSRF для небезопасных API-запросов.
 - Первый оператор назначается только локальной/серверной командой `npm run platform:grant-admin -- <email> --confirm`. Скрипт разрешает назначение только существующему активному обычному аккаунту, не создаёт пользователей и не предоставляет публичного API для повышения полномочий.
 - Команду следует выполнять только авторизованному оператору на сервере с доступом к БД. Не передавать её обычным tenant-владельцам и не включать автоматический bootstrap через публичные env-переменные.
@@ -190,6 +191,7 @@ Source-level regression tests проверяют, что platform login и middl
 - отдельный вход оператора через `/api/platform/auth/login`;
 - обязательная смена временного пароля при первом входе;
 - реестр организаций с названием, slug, статусом, тарифным кодом, датой создания и количеством активных членств;
+- журнал последних 100 платформенных событий: входы операторов, смена пароля, создание организации, изменение статуса/тарифа и действия резервного копирования; детали выводятся как экранированный текст, без доступа к tenant-бизнес-данным;
 - создание организации с назначением уже зарегистрированного владельца;
 - изменение статуса организации: `trial`, `active`, `suspended`;
 - адаптивная раскладка для узких экранов.
