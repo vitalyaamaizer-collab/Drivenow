@@ -140,7 +140,7 @@ test("all emitted notifications carry an explicit tenant identifier", () => {
 
 test("private document and inspection file lookups resolve through tenant-owned rows", () => {
   const documentRoute = section('app.get("/api/admin/documents"', 'app.patch("/api/admin/documents/:id/review"');
-  assert.match(documentRoute, /documents WHERE tenant_id=\?/);
+  assert.match(documentRoute, /documents WHERE id=\? AND tenant_id=\?/);
   const photoRoute = section('app.get("/api/admin/vehicle-events/:eventId/photos/:photoId"', 'app.get("/api/admin/bookings/:id/inspection-act/:eventType"');
   assert.match(photoRoute, /vehicle_event_photos WHERE id=\? AND tenant_id=\? AND vehicle_event_id=\?/);
   const incidentPhoto = section('app.get("/api/admin/incidents/:id/photo"', 'app.patch("/api/admin/incidents/:id/repair-status"');
