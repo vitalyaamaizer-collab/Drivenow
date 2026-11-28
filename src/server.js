@@ -226,6 +226,15 @@ app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  const tenantId=create();
  res.status(201).json({tenant:{id:tenantId,name:p.data.name,slug:p.data.slug,status:"trial",planCode:p.data.planCode,owner:{id:owner.id,name:owner.name,email:owner.email}},domainSetupRequired:true});
 });
+app.patch("/api/platform/tenants/:id/plan",platformAuth,platformAdmin,(req,res)=>{
+ const p=z.object({planCode:z.enum(["starter","business","pro","founding"])}).safeParse(req.body);
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<=0||!p.success)return res.status(400).json({error:"Некорректная организация или тариф"});
+ const tenant=db.prepare("SELECT id FROM tenants WHERE id=?").get(id);
+ if(!tenant)return res.status(404).json({error:"Организация не найдена"});
+ db.prepare("UPDATE tenants SET plan_code=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.planCode,id);
+ res.json({ok:true,id,planCode:p.data.planCode,billingRequired:true});
+});
 app.patch("/api/platform/tenants/:id/status",platformAuth,platformAdmin,(req,res)=>{
  const p=z.object({status:z.enum(["trial","active","suspended"])}).safeParse(req.body);
  const id=Number(req.params.id);
