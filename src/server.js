@@ -1240,8 +1240,8 @@ app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
    FailURL:base+"/?payment=failed"
   });
   if(result.Success!==true||!result.PaymentURL||!result.PaymentId)throw new Error(result.Message||result.Details||"Т-Банк не создал платёж");
-  db.prepare("UPDATE payments SET provider_order_id=?,provider_session_id=?,payment_url=? WHERE id=?")
-   .run(orderId,String(result.PaymentId),String(result.PaymentURL),paymentId);
+  db.prepare("UPDATE payments SET provider_order_id=?,provider_session_id=?,payment_url=? WHERE id=? AND tenant_id=?")
+   .run(orderId,String(result.PaymentId),String(result.PaymentURL),paymentId,req.tenant.tenantId);
   res.status(201).json({checkoutUrl:result.PaymentURL,paymentId});
  }catch(error){
   if(paymentId)db.prepare("UPDATE payments SET status='failed' WHERE id=? AND tenant_id=? AND status='pending'").run(paymentId,req.tenant.tenantId);
