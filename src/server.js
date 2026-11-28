@@ -1152,7 +1152,7 @@ app.post("/api/profile/documents",auth,(req,res)=>upload.single("document")(req,
 app.delete("/api/profile/documents/:type",auth,(req,res)=>{
  const type=String(req.params.type||"");
  if(!["passport","driver_license"].includes(type))return res.status(400).json({error:"Неизвестный тип документа"});
- const doc=db.prepare("SELECT stored_name FROM profile_documents WHERE user_id=? AND document_type=?").get(req.user.id,type);
+ const doc=db.prepare("SELECT stored_name FROM profile_documents WHERE tenant_id=? AND user_id=? AND document_type=?").get(req.tenant.tenantId,req.user.id,type);
  if(!doc)return res.status(404).json({error:"Документ не найден"});
  db.prepare("DELETE FROM profile_documents WHERE tenant_id=? AND user_id=? AND document_type=?").run(req.tenant.tenantId,req.user.id,type);
  writeAudit(req,"document.profile.delete","profile_document",type,{documentType:type});
@@ -1196,7 +1196,7 @@ app.get("/api/admin/documents/:id/file",auth,admin,(req,res)=>{
 });
 app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{
  const p=z.object({status:z.enum(["approved","rejected"]),note:z.string().max(500).optional().default("")}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Некорректное решение"});
- const d=db.prepare("SELECT * FROM documents WHERE id=?").get(Number(req.params.id));if(!d)return res.status(404).json({error:"Документ не найден"});
+ const d=db.prepare("SELECT * FROM documents WHERE id=? AND tenant_id=?").get(Number(req.params.id),req.tenant.tenantId);if(!d)return res.status(404).json({error:"Документ не найден"});
  db.prepare("UPDATE documents SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").run(p.data.status,p.data.note,d.id,req.tenant.tenantId);
  writeAudit(req,"document.review","document",d.id,{bookingId:d.booking_id,documentType:d.document_type,status:p.data.status});
  notify(d.user_id,p.data.status==="approved"?"Документ проверен":"Нужно загрузить документ повторно",p.data.status==="approved"?"Документ одобрен менеджером.":(p.data.note||"Документ отклонён менеджером."));res.json({ok:true,status:p.data.status});
@@ -1242,7 +1242,7 @@ app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
 app.get("/api/bookings/:id/payment",auth,async(req,res)=>{
  const b=db.prepare("SELECT id FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(Number(req.params.id),req.tenant.tenantId,req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
- let latest=db.prepare("SELECT id,provider,provider_session_id,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE booking_id=? ORDER BY id DESC LIMIT 1").get(b.id);
+ let latest=db.prepare("SELECT id,provider,provider_session_id,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE tenant_id=? AND booking_id=? ORDER BY id DESC LIMIT 1").get(req.tenant.tenantId,b.id);
  if(latest&&latest.provider==="tbank"&&latest.provider_session_id&&latest.status==="pending"&&tbankConfigured()){
   try{
    const state=await tbankGetState(latest.provider_session_id);
@@ -1259,7 +1259,7 @@ app.get("/api/bookings/:id/payment",auth,async(req,res)=>{
  res.json({payments:latest?[latest]:[]});
 });
 app.get("/api/bookings/:id/contract",auth,(req,res)=>{
- const b=db.prepare("SELECT b.*,c.name car_name,c.year,u.name,u.email,u.phone FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.tenant_id=? AND b.user_id=?").get(Number(req.params.id),req.user.id);
+ const b=db.prepare("SELECT b.*,c.name car_name,c.year,u.name,u.email,u.phone FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.tenant_id=? AND b.user_id=?").get(Number(req.params.id),req.tenant.tenantId,req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  res.type("html").send(`<!doctype html><html lang="ru"><meta charset="utf-8"><title>Договор TopAvto №${b.id}</title><link rel="stylesheet" href="/css/contract.css"><h1>Договор аренды автомобиля</h1><p>Проект договора №${b.id} от ${esc(b.created_at)}. Перед подписанием проверьте реквизиты и условия с менеджером TopAvto.</p><table><tr><td>Арендатор</td><td>${esc(b.name)} (${esc(b.email)})</td></tr><tr><td>Автомобиль</td><td>${esc(b.car_name)} ${b.year}</td></tr><tr><td>Период аренды</td><td>${esc(b.start_date)} — ${esc(b.end_date)} (${b.days} дней)</td></tr><tr><td>Стоимость</td><td>${new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:0}).format(b.total_price)}</td></tr><tr><td>Статус бронирования</td><td>${esc(b.status)}</td></tr></table><p>Настоящий документ является предварительным шаблоном и не заменяет подписанный договор аренды или юридическую проверку.</p><div class="sign"><span>Арендатор: __________________</span><span>TopAvto: __________________</span></div><div class="contract-actions"><button id="printContract" type="button">Печать / сохранить PDF</button><p class="print-hint">На iPhone: нажмите «Печать», откройте предпросмотр двумя пальцами, затем «Поделиться» → «Сохранить в Файлы».</p></div><script src="/js/print.js"></script></html>`);
