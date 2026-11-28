@@ -24,7 +24,6 @@ export function createPrivateFileResolver(directory) {
       if (!real.startsWith(privateDirReal + path.sep)) return null;
     } catch (error) {
       if (error.code !== "ENOENT") return null;
-      return null;
     }
     return resolved;
   };
