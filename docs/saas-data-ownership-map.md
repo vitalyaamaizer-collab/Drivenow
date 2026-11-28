@@ -197,3 +197,8 @@ Default TopAvto — временный режим совместимости, п
 - `npm run tenancy:preflight` теперь использует единый `TENANT_OWNED_TABLES` и отдельно блокирует запуск при отсутствии tenant-local unique keys для профильных документов, промокодов и дополнительных услуг, при сохранении старых глобальных unique keys, а также при отсутствии `tenant_memberships.loyalty_points`.
 
 - Authenticated sessions now expose `tenantId`, `tenantSlug`, `tenantName`, and `tenantRole` from the selected membership. Staff login authorizes by the current tenant membership, not the legacy global `users.staff_role`; admin and operations portals use `tenantRole` for UI access. When `TENANT_DOMAIN_MAP` is configured, the request hostname selects the tenant by its mapped slug; an explicit tenant selector remains membership-checked.
+
+
+### `app_settings` key classification (read-only audit)
+- Audited every `app_settings` reference in `src/db.js` and `src/server.js`. Runtime request handlers do not read or write `app_settings`; its remaining keys are one-time platform migration markers (`topavto_fleet_v1`, `topavto_real_photos_v1`, `topavto_english_names_v1`, `currency_rub_migration_v1`, `tenant_loyalty_v1`) plus the legacy `require_approved_documents` value copied into TopAvto's `tenant_settings` during migration.
+- `app_settings` is therefore classified as a platform migration ledger, not a tenant-owned settings store or secret vault. Do not expose it through tenant APIs or copy migration markers to new tenants. The live document-verification setting is tenant-local in `tenant_settings`.
