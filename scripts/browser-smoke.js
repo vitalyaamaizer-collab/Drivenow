@@ -309,7 +309,7 @@ try {
     const changeBody=await changeResponse.json();
     if(!changeResponse.ok)return {stage:"password-change",status:changeResponse.status,body:changeBody};
     const get=async(url,tenant="browser-rent")=>{
-      const response=await fetch(url,{headers:{"X-TopAvto-Tenant":tenant}});
+      const response=await fetch(url,{headers:{"X-TopAvto-Tenant":tenant,"X-TopAvto-Portal":"staff"}});
       return {status:response.status,body:await response.json().catch(()=>({}))};
     };
     return {
