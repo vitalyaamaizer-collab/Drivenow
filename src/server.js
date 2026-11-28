@@ -394,10 +394,10 @@ const restoreLoyaltyForBooking=db.transaction(bookingId=>{
  if(db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return 0;
  const redemption=db.prepare("SELECT user_id userId,points FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='redeem'").get(tenantId,bookingId);
  if(!redemption||db.prepare("SELECT id FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='refund'").get(tenantId,bookingId))return 0;
- const points=Math.abs(redemption.points),user=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(redemption.userId);
- if(!user||points<=0)return 0;
- const balance=user.loyalty_points+points;
- db.prepare("UPDATE users SET loyalty_points=? WHERE id=?").run(balance,redemption.userId);
+ const points=Math.abs(redemption.points),membership=db.prepare("SELECT loyalty_points FROM tenant_memberships WHERE tenant_id=? AND user_id=? AND status='active'").get(tenantId,redemption.userId);
+ if(!membership||points<=0)return 0;
+ const balance=membership.loyalty_points+points;
+ db.prepare("UPDATE tenant_memberships SET loyalty_points=? WHERE tenant_id=? AND user_id=?").run(balance,tenantId,redemption.userId);
  db.prepare("INSERT INTO loyalty_ledger(tenant_id,user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,?,'refund',?,?,?)").run(tenantId,redemption.userId,bookingId,points,balance,points);
  return points;
 });
@@ -411,10 +411,10 @@ const awardLoyaltyForBooking=db.transaction(bookingId=>{
  if(!settings.earnPercent)return 0;
  const points=Math.floor(booking.totalPrice*settings.earnPercent/100);
  if(points<=0)return 0;
- const user=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(booking.userId);
- if(!user)return 0;
- const balance=user.loyalty_points+points;
- db.prepare("UPDATE users SET loyalty_points=? WHERE id=?").run(balance,booking.userId);
+ const membership=db.prepare("SELECT loyalty_points FROM tenant_memberships WHERE tenant_id=? AND user_id=? AND status='active'").get(tenantId,booking.userId);
+ if(!membership)return 0;
+ const balance=membership.loyalty_points+points;
+ db.prepare("UPDATE tenant_memberships SET loyalty_points=? WHERE tenant_id=? AND user_id=?").run(balance,tenantId,booking.userId);
  db.prepare("INSERT INTO loyalty_ledger(tenant_id,user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,?,'earn',?,?,?)").run(tenantId,booking.userId,bookingId,points,balance,booking.totalPrice);
  return points;
 });
@@ -512,7 +512,7 @@ app.get("/api/cars/:id/availability",publicTenantContext,(req,res)=>{
  res.json({carId,from,to,busy});
 });
 app.get("/api/loyalty",auth,(req,res)=>{
- const user=db.prepare("SELECT loyalty_points loyaltyPoints FROM users WHERE id=?").get(req.user.id);
+ const user=db.prepare("SELECT loyalty_points loyaltyPoints FROM tenant_memberships WHERE tenant_id=? AND user_id=? AND status='active'").get(req.tenant.tenantId,req.user.id);
  const settings=getLoyaltySettings(req.tenant.tenantId);
  const ledger=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,booking_id bookingId,created_at createdAt FROM loyalty_ledger WHERE tenant_id=? AND user_id=? ORDER BY id DESC LIMIT 50").all(req.tenant.tenantId,req.user.id);
  res.json({balance:user?.loyaltyPoints||0,pointValueRub:1,settings,ledger});
@@ -554,7 +554,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   const promo=promoCode?getActivePromo(promoCode,req.tenant.tenantId):null;
   if(promoCode&&!promo)throw new Error("PROMO_INVALID");
   const pricePerDay=rentalRateFor(car,days),subtotal=days*pricePerDay,longRentalDiscount=longRentalSavings(car,days,pricePerDay),discountAmount=calculatePromoDiscount(promo,subtotal);
-  const loyaltySettings=getLoyaltySettings(req.tenant.tenantId),userPoints=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id)?.loyalty_points||0;
+  const loyaltySettings=getLoyaltySettings(req.tenant.tenantId),userPoints=db.prepare("SELECT loyalty_points FROM tenant_memberships WHERE tenant_id=? AND user_id=? AND status='active'").get(req.tenant.tenantId,req.user.id)?.loyalty_points||0;
   const maxRedeem=Math.floor(Math.max(0,subtotal-discountAmount)*loyaltySettings.maxRedeemPercent/100),loyaltyPointsUsed=p.data.loyaltyPoints,loyaltyDiscount=loyaltyPointsUsed;
   if(loyaltyPointsUsed>userPoints||loyaltyPointsUsed>maxRedeem)throw new Error("LOYALTY_INVALID");
   const extras=p.data.extras.map(item=>{
@@ -574,9 +574,9 @@ app.post("/api/bookings",auth,(req,res)=>{
    db.prepare("INSERT INTO promo_redemptions(tenant_id,promo_code_id,booking_id,user_id,discount_amount) VALUES(?,?,?,?,?)").run(req.tenant.tenantId,promo.id,id,req.user.id,discountAmount);
   }
   if(loyaltyPointsUsed>0){
-   const updated=db.prepare("UPDATE users SET loyalty_points=loyalty_points-? WHERE id=? AND loyalty_points>=?").run(loyaltyPointsUsed,req.user.id,loyaltyPointsUsed);
+   const updated=db.prepare("UPDATE tenant_memberships SET loyalty_points=loyalty_points-? WHERE tenant_id=? AND user_id=? AND loyalty_points>=? AND status='active'").run(loyaltyPointsUsed,req.tenant.tenantId,req.user.id,loyaltyPointsUsed);
    if(!updated.changes)throw new Error("LOYALTY_INVALID");
-   const balance=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id).loyalty_points;
+   const balance=db.prepare("SELECT loyalty_points FROM tenant_memberships WHERE tenant_id=? AND user_id=?").get(req.tenant.tenantId,req.user.id).loyalty_points;
    db.prepare("INSERT INTO loyalty_ledger(tenant_id,user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,? ,'redeem',?,?,?)").run(req.tenant.tenantId,req.user.id,id,-loyaltyPointsUsed,balance,loyaltyDiscount);
   }
   for(const extra of extras)db.prepare("INSERT INTO booking_extras(tenant_id,booking_id,service_id,service_name,price_type,price_each,quantity,total_price) VALUES(?,?,?,?,?,?,?,?)").run(req.tenant.tenantId,id,extra.id,extra.name,extra.price_type,extra.price,extra.quantity,extra.total);
@@ -947,7 +947,7 @@ app.delete("/api/admin/cars/:id",auth,admin,(req,res)=>{
 app.get("/api/admin/customers",auth,admin,(req,res)=>{
  const q=String(req.query.search||"").trim().slice(0,80),segment=String(req.query.segment||"all");
  if(!["all","repeat","high_value","pending","new","vip","at_risk"].includes(segment))return res.status(400).json({error:"Неизвестный сегмент клиентов"});
- const rows=db.prepare(`SELECT u.id,u.name,u.email,u.phone,u.loyalty_points loyaltyPoints,u.created_at createdAt,
+ const rows=db.prepare(`SELECT u.id,u.name,u.email,u.phone,tm.loyalty_points loyaltyPoints,u.created_at createdAt,
   COUNT(b.id) bookings,
   SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END) completedBookings,
   MAX(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN b.end_date END) lastCompletedRentalAt,
@@ -966,7 +966,7 @@ app.get("/api/admin/customers",auth,admin,(req,res)=>{
 app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер клиента"});
- const customer=db.prepare("SELECT u.id,u.name,u.email,u.phone,u.created_at createdAt,u.loyalty_points loyaltyPoints FROM users u JOIN tenant_memberships tm ON tm.user_id=u.id WHERE u.id=? AND tm.tenant_id=? AND tm.status='active' AND tm.tenant_role='customer' AND u.role='customer'").get(id,req.tenant.tenantId);
+ const customer=db.prepare("SELECT u.id,u.name,u.email,u.phone,u.created_at createdAt,tm.loyalty_points loyaltyPoints FROM users u JOIN tenant_memberships tm ON tm.user_id=u.id WHERE u.id=? AND tm.tenant_id=? AND tm.status='active' AND tm.tenant_role='customer' AND u.role='customer'").get(id,req.tenant.tenantId);
  if(!customer)return res.status(404).json({error:"Клиент не найден"});
  const stats=db.prepare(`SELECT COUNT(*) totalBookings,
   SUM(CASE WHEN b.status='completed' THEN 1 ELSE 0 END) completedBookings,
