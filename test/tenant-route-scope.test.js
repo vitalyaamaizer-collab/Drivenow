@@ -208,3 +208,11 @@ test("vehicle inspection photo counts are correlated to the parent event tenant"
   const history = section('app.get("/api/admin/cars/:id/profile"', 'app.get("/api/admin/cars/:id/documents"');
   assert.match(history, /vehicle_event_photos p WHERE p\.tenant_id=e\.tenant_id AND p\.vehicle_event_id=e\.id/);
 });
+
+test("notification helper requires an explicit tenant and active membership", () => {
+  const helper = section("const notify=", "const businessToday=");
+  assert.match(helper, /const notify=\(userId,title,body,tenantId\)=>/);
+  assert.match(helper, /INSERT INTO notifications\(tenant_id,user_id,title,body\) SELECT \?,\?,\?,\? WHERE EXISTS/);
+  assert.match(helper, /tenant_id=\? AND user_id=\? AND status='active'/);
+  assert.doesNotMatch(helper, /memberships\.length!==1/);
+});
