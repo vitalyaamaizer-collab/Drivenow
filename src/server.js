@@ -280,22 +280,32 @@ app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  const p=z.object({
   name:z.string().trim().min(2).max(120),
   slug:z.string().trim().toLowerCase().regex(/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/),
+  ownerName:z.string().trim().min(2).max(80).optional(),
   ownerEmail:z.string().trim().email().max(160),
   planCode:z.string().trim().min(2).max(32).regex(/^[a-z0-9_-]+$/).optional().default("starter")
  }).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Проверьте название, адресный идентификатор, email владельца и тариф"});
- const owner=db.prepare("SELECT id,name,email,role,is_active FROM users WHERE email=? COLLATE NOCASE").get(p.data.ownerEmail);
- if(!owner||owner.role!=="customer"||!owner.is_active)return res.status(404).json({error:"Сначала владелец должен зарегистрировать обычный активный аккаунт"});
- if(db.prepare("SELECT 1 FROM tenants WHERE slug=? COLLATE NOCASE").get(p.data.slug))return res.status(409).json({error:"Такой адресный идентификатор уже занят"});
  const create=db.transaction(()=>{
+  if(db.prepare("SELECT 1 FROM tenants WHERE slug=? COLLATE NOCASE").get(p.data.slug))throw Object.assign(new Error("Такой адресный идентификатор уже занят"),{status:409});
+  let owner=db.prepare("SELECT id,name,email,role,is_active FROM users WHERE email=? COLLATE NOCASE").get(p.data.ownerEmail),temporaryPassword=null;
+  if(owner){
+   if(owner.role!=="customer"||!owner.is_active)throw Object.assign(new Error("Этот email уже принадлежит неактивному аккаунту или аккаунту другого типа"),{status:409});
+  }else{
+   if(!p.data.ownerName)throw Object.assign(new Error("Для нового владельца укажите имя. Если аккаунт уже существует, имя не требуется."),{status:400});
+   temporaryPassword=crypto.randomBytes(24).toString("base64url");
+   const ownerId=Number(db.prepare("INSERT INTO users(name,email,password_hash,role,is_active,must_change_password) VALUES(?,?,?,'customer',1,1)")
+    .run(p.data.ownerName,p.data.ownerEmail,bcrypt.hashSync(temporaryPassword,12)).lastInsertRowid);
+   owner={id:ownerId,name:p.data.ownerName,email:p.data.ownerEmail,role:"customer",is_active:1};
+  }
   const result=db.prepare("INSERT INTO tenants(name,slug,status,plan_code) VALUES(?,?, 'trial', ?)").run(p.data.name,p.data.slug,p.data.planCode);
   const tenantId=Number(result.lastInsertRowid);
   db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'owner','active')").run(tenantId,owner.id);
-  return tenantId;
+  return {tenantId,owner,temporaryPassword,ownerCreated:!!temporaryPassword};
  });
- const tenantId=create();
- writePlatformAudit(req,"platform.tenant.create","tenant",tenantId,{slug:p.data.slug,planCode:p.data.planCode,ownerId:owner.id});
- res.status(201).json({tenant:{id:tenantId,name:p.data.name,slug:p.data.slug,status:"trial",planCode:p.data.planCode,owner:{id:owner.id,name:owner.name,email:owner.email}},domainSetupRequired:true});
+ let created;
+ try{created=create()}catch(error){return res.status(error.status||500).json({error:error.message||"Не удалось подключить организацию"});}
+ writePlatformAudit(req,"platform.tenant.create","tenant",created.tenantId,{slug:p.data.slug,planCode:p.data.planCode,ownerId:created.owner.id,ownerCreated:created.ownerCreated});
+ res.status(201).json({tenant:{id:created.tenantId,name:p.data.name,slug:p.data.slug,status:"trial",planCode:p.data.planCode,owner:{id:created.owner.id,name:created.owner.name,email:created.owner.email,created:created.ownerCreated}},temporaryPassword:created.temporaryPassword,domainSetupRequired:true});
 });
 app.patch("/api/platform/tenants/:id/plan",platformAuth,platformAdmin,(req,res)=>{
  const p=z.object({planCode:z.enum(["starter","business","pro","founding"])}).safeParse(req.body);
