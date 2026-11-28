@@ -1639,13 +1639,13 @@ app.get("/api/admin/finance-summary",auth,financeAccess,(req,res)=>{
  const from=String(req.query.from||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
  const to=String(req.query.to||new Date().toISOString().slice(0,10));
  if(!isDateOnly(from)||!isDateOnly(to)||from>to)return res.status(400).json({error:"Укажите корректный период"});
- const payments=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payments WHERE status IN ('paid','refunded') AND date(COALESCE(paid_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
- const refunds=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE status='processed' AND date(COALESCE(processed_at,updated_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
- const paidPenalties=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE status='paid' AND date(COALESCE(updated_at,created_at)) BETWEEN ? AND ?").get(from,to).total||0);
- const unpaidPenalties=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE status='unpaid'").get().total||0);
- const maintenance=Number(db.prepare("SELECT COALESCE(SUM(cost),0) total FROM vehicle_maintenance WHERE status='completed' AND date(COALESCE(completed_at,due_date)) BETWEEN ? AND ?").get(from,to).total||0);
- const expenses=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM vehicle_expenses WHERE expense_date BETWEEN ? AND ?").get(from,to).total||0);
- const deposits=db.prepare("SELECT COALESCE(SUM(CASE WHEN status='awaiting' THEN amount ELSE 0 END),0) awaiting,COALESCE(SUM(CASE WHEN status='held' THEN amount ELSE 0 END),0) held,COALESCE(SUM(CASE WHEN status='returned' THEN amount ELSE 0 END),0) returned,COALESCE(SUM(CASE WHEN status='retained' THEN amount ELSE 0 END),0) retained FROM booking_deposits").get();
+ const payments=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payments WHERE tenant_id=? AND status IN ('paid','refunded') AND date(COALESCE(paid_at,created_at)) BETWEEN ? AND ?").get(req.tenant.tenantId,from,to).total||0);
+ const refunds=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM payment_refunds WHERE tenant_id=? AND status='processed' AND date(COALESCE(processed_at,updated_at,created_at)) BETWEEN ? AND ?").get(req.tenant.tenantId,from,to).total||0);
+ const paidPenalties=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE tenant_id=? AND status='paid' AND date(COALESCE(updated_at,created_at)) BETWEEN ? AND ?").get(req.tenant.tenantId,from,to).total||0);
+ const unpaidPenalties=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE tenant_id=? AND status='unpaid'").get(req.tenant.tenantId).total||0);
+ const maintenance=Number(db.prepare("SELECT COALESCE(SUM(cost),0) total FROM vehicle_maintenance WHERE tenant_id=? AND status='completed' AND date(COALESCE(completed_at,due_date)) BETWEEN ? AND ?").get(req.tenant.tenantId,from,to).total||0);
+ const expenses=Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM vehicle_expenses WHERE tenant_id=? AND expense_date BETWEEN ? AND ?").get(req.tenant.tenantId,from,to).total||0);
+ const deposits=db.prepare("SELECT COALESCE(SUM(CASE WHEN status='awaiting' THEN amount ELSE 0 END),0) awaiting,COALESCE(SUM(CASE WHEN status='held' THEN amount ELSE 0 END),0) held,COALESCE(SUM(CASE WHEN status='returned' THEN amount ELSE 0 END),0) returned,COALESCE(SUM(CASE WHEN status='retained' THEN amount ELSE 0 END),0) retained FROM booking_deposits WHERE tenant_id=?").get(req.tenant.tenantId);
  const netRevenue=payments-refunds+paidPenalties,totalExpenses=maintenance+expenses;
  res.json({from,to,payments,refunds,paidPenalties,unpaidPenalties,maintenanceExpenses:maintenance,otherExpenses:expenses,totalExpenses,netRevenue,operatingResult:netRevenue-totalExpenses,deposits});
 });
@@ -1685,9 +1685,9 @@ app.patch("/api/admin/deposits/:id/status",auth,financeAccess,(req,res)=>{
 });
 app.get("/api/admin/payments",auth,financeAccess,(req,res)=>{
  const rows=db.prepare(`SELECT p.id,p.booking_id bookingId,p.provider,p.amount,p.currency,p.status,p.provider_order_id providerOrderId,p.created_at createdAt,p.paid_at paidAt,b.customer_name customerName,b.customer_phone customerPhone,c.name carName,u.email userEmail,
-  COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0) refundedAmount,
-  MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status IN ('requested','approved','processed')),0)) refundableAmount
- FROM payments p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC LIMIT 500`).all();
+  COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.tenant_id=p.tenant_id AND r.payment_id=p.id AND r.status='processed'),0) refundedAmount,
+  MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.tenant_id=p.tenant_id AND r.payment_id=p.id AND r.status IN ('requested','approved','processed')),0)) refundableAmount
+ FROM payments p JOIN bookings b ON b.id=p.booking_id AND b.tenant_id=p.tenant_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id JOIN users u ON u.id=p.user_id WHERE p.tenant_id=? ORDER BY p.created_at DESC LIMIT 500`).all(req.tenant.tenantId);
  res.json({payments:rows});
 });
 app.get("/api/admin/refunds",auth,financeAccess,(req,res)=>{
@@ -1696,18 +1696,19 @@ app.get("/api/admin/refunds",auth,financeAccess,(req,res)=>{
   requester.name requestedBy,reviewer.name reviewedBy
  FROM payment_refunds r JOIN payments p ON p.id=r.payment_id JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id
  LEFT JOIN users requester ON requester.id=r.requested_by LEFT JOIN users reviewer ON reviewer.id=r.reviewed_by
- ORDER BY r.created_at DESC,r.id DESC LIMIT 500`).all();
+ WHERE r.tenant_id=? AND p.tenant_id=r.tenant_id AND b.tenant_id=p.tenant_id AND c.tenant_id=b.tenant_id
+ ORDER BY r.created_at DESC,r.id DESC LIMIT 500`).all(req.tenant.tenantId);
  res.json({refunds});
 });
 app.post("/api/admin/payments/:id/refunds",auth,financeAccess,(req,res)=>{
  const p=z.object({amount:z.number().int().positive().max(10000000),reason:z.string().trim().min(3).max(500)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите корректную сумму и причину возврата"});
- const paymentId=Number(req.params.id),payment=db.prepare("SELECT id,booking_id bookingId,amount,status FROM payments WHERE id=?").get(paymentId);
+ const paymentId=Number(req.params.id),payment=db.prepare("SELECT id,booking_id bookingId,amount,status FROM payments WHERE id=? AND tenant_id=?").get(paymentId,req.tenant.tenantId);
  if(!payment)return res.status(404).json({error:"Платёж не найден"});
  if(payment.status!=="paid")return res.status(409).json({error:"Запрос возврата доступен только для оплаченного платежа"});
- const reserved=Number(db.prepare("SELECT COALESCE(SUM(amount),0) amount FROM payment_refunds WHERE payment_id=? AND status IN ('requested','approved','processed')").get(paymentId).amount||0);
+ const reserved=Number(db.prepare("SELECT COALESCE(SUM(amount),0) amount FROM payment_refunds WHERE tenant_id=? AND payment_id=? AND status IN ('requested','approved','processed')").get(req.tenant.tenantId,paymentId).amount||0);
  if(p.data.amount>payment.amount-reserved)return res.status(409).json({error:"Сумма возврата превышает доступный остаток"});
- const result=db.prepare("INSERT INTO payment_refunds(payment_id,amount,reason,status,requested_by) VALUES(?,?,?,'requested',?)").run(paymentId,p.data.amount,p.data.reason,req.user.id);
+ const result=db.prepare("INSERT INTO payment_refunds(tenant_id,payment_id,amount,reason,status,requested_by) VALUES(?,?,?,?,'requested',?)").run(req.tenant.tenantId,paymentId,p.data.amount,p.data.reason,req.user.id);
  const refundId=Number(result.lastInsertRowid);
  writeAudit(req,"payment.refund.request","payment_refund",refundId,{paymentId,bookingId:payment.bookingId,amount:p.data.amount});
  notifyAdmin("TopAvto: создан запрос возврата №"+refundId+" по платежу №"+paymentId+" на сумму "+p.data.amount+" ₽. Возврат не выполнен автоматически.");
@@ -1716,7 +1717,7 @@ app.post("/api/admin/payments/:id/refunds",auth,financeAccess,(req,res)=>{
 app.patch("/api/admin/refunds/:id/status",auth,financeAccess,(req,res)=>{
  const p=z.object({status:z.enum(["approved","rejected","processed"]),providerRefundId:z.string().trim().min(1).max(120).optional()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Проверьте статус и идентификатор возврата"});
- const id=Number(req.params.id),refund=db.prepare("SELECT * FROM payment_refunds WHERE id=?").get(id);
+ const id=Number(req.params.id),refund=db.prepare("SELECT * FROM payment_refunds WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
  if(!refund)return res.status(404).json({error:"Запрос возврата не найден"});
  if(refund.status==="processed"||refund.status==="rejected")return res.status(409).json({error:"Запрос уже завершён"});
  if(p.data.status==="approved"&&refund.status!=="requested")return res.status(409).json({error:"Согласовать можно только новый запрос"});
@@ -1724,14 +1725,14 @@ app.patch("/api/admin/refunds/:id/status",auth,financeAccess,(req,res)=>{
  if(p.data.status==="processed"&&!p.data.providerRefundId)return res.status(400).json({error:"Для фиксации возврата укажите ID операции у платёжного провайдера"});
  try{
   db.transaction(()=>{
-   db.prepare("UPDATE payment_refunds SET status=?,reviewed_by=?,provider_refund_id=?,updated_at=CURRENT_TIMESTAMP,processed_at=CASE WHEN ?='processed' THEN CURRENT_TIMESTAMP ELSE processed_at END WHERE id=?")
-    .run(p.data.status,req.user.id,p.data.status==="processed"?p.data.providerRefundId:null,p.data.status,id);
+   db.prepare("UPDATE payment_refunds SET status=?,reviewed_by=?,provider_refund_id=?,updated_at=CURRENT_TIMESTAMP,processed_at=CASE WHEN ?='processed' THEN CURRENT_TIMESTAMP ELSE processed_at END WHERE id=? AND tenant_id=?")
+    .run(p.data.status,req.user.id,p.data.status==="processed"?p.data.providerRefundId:null,p.data.status,id,req.tenant.tenantId);
    if(p.data.status==="processed"){
-    const totals=db.prepare("SELECT COALESCE(SUM(amount),0) refunded FROM payment_refunds WHERE payment_id=? AND status='processed'").get(refund.payment_id);
-    const payment=db.prepare("SELECT amount FROM payments WHERE id=?").get(refund.payment_id);
+    const totals=db.prepare("SELECT COALESCE(SUM(amount),0) refunded FROM payment_refunds WHERE tenant_id=? AND payment_id=? AND status='processed'").get(req.tenant.tenantId,refund.payment_id);
+    const payment=db.prepare("SELECT amount FROM payments WHERE id=? AND tenant_id=?").get(refund.payment_id,req.tenant.tenantId);
     if(totals.refunded>=payment.amount){
-     db.prepare("UPDATE payments SET status='refunded' WHERE id=? AND status='paid'").run(refund.payment_id);
-     const bookingId=db.prepare("SELECT booking_id bookingId FROM payments WHERE id=?").get(refund.payment_id)?.bookingId;
+     db.prepare("UPDATE payments SET status='refunded' WHERE id=? AND tenant_id=? AND status='paid'").run(refund.payment_id,req.tenant.tenantId);
+     const bookingId=db.prepare("SELECT booking_id bookingId FROM payments WHERE id=? AND tenant_id=?").get(refund.payment_id,req.tenant.tenantId)?.bookingId;
      if(bookingId){releasePromoRedemption(bookingId);restoreLoyaltyForBooking(bookingId);}
     }
    }
@@ -1752,7 +1753,7 @@ app.get("/api/admin/expenses",auth,financeAccess,(req,res)=>{
  const from=String(req.query.from||new Date().toISOString().slice(0,10));
  const to=String(req.query.to||new Date().toISOString().slice(0,10));
  if(!isDateOnly(from)||!isDateOnly(to)||from>to)return res.status(400).json({error:"Укажите корректный период"});
- const expenses=db.prepare(`SELECT e.id,e.car_id carId,c.name carName,e.category,e.expense_date expenseDate,e.amount,e.description,e.created_at createdAt FROM vehicle_expenses e JOIN cars c ON c.id=e.car_id WHERE e.expense_date BETWEEN ? AND ? ORDER BY e.expense_date DESC,e.id DESC`).all(from,to);
+ const expenses=db.prepare(`SELECT e.id,e.car_id carId,c.name carName,e.category,e.expense_date expenseDate,e.amount,e.description,e.created_at createdAt FROM vehicle_expenses e JOIN cars c ON c.id=e.car_id AND c.tenant_id=e.tenant_id WHERE e.tenant_id=? AND e.expense_date BETWEEN ? AND ? ORDER BY e.expense_date DESC,e.id DESC`).all(req.tenant.tenantId,from,to);
  res.json({expenses});
 });
 app.post("/api/admin/expenses",auth,financeAccess,(req,res)=>{
@@ -1765,15 +1766,15 @@ app.post("/api/admin/expenses",auth,financeAccess,(req,res)=>{
  }).safeParse(req.body);
  if(!p.success||!isDateOnly(p.data?.expenseDate))return res.status(400).json({error:"Проверьте автомобиль, категорию, дату, сумму и описание"});
  if(!db.prepare("SELECT id FROM cars WHERE id=? AND tenant_id=?").get(p.data.carId,req.tenant.tenantId))return res.status(404).json({error:"Автомобиль не найден"});
- const r=db.prepare("INSERT INTO vehicle_expenses(car_id,category,expense_date,amount,description,created_by) VALUES(?,?,?,?,?,?)")
-  .run(p.data.carId,p.data.category,p.data.expenseDate,p.data.amount,p.data.description,req.user.id);
+ const r=db.prepare("INSERT INTO vehicle_expenses(tenant_id,car_id,category,expense_date,amount,description,created_by) VALUES(?,?,?,?,?,?,?)")
+  .run(req.tenant.tenantId,p.data.carId,p.data.category,p.data.expenseDate,p.data.amount,p.data.description,req.user.id);
  const expenseId=Number(r.lastInsertRowid);writeAudit(req,"expense.create","vehicle_expense",expenseId,{carId:p.data.carId,category:p.data.category,expenseDate:p.data.expenseDate,amount:p.data.amount});
  res.status(201).json({id:expenseId});
 });
 const fleetUtilizationForPeriod=(from,to)=>{
  const endExclusive=new Date(to+"T00:00:00Z");endExclusive.setUTCDate(endExclusive.getUTCDate()+1);
  const toExclusive=endExclusive.toISOString().slice(0,10),periodDays=diff(from,toExclusive);
- const rows=db.prepare("SELECT car_id carId,COALESCE(SUM(MAX(0,julianday(MIN(end_date,?))-julianday(MAX(start_date,?)))),0) bookedDays FROM bookings WHERE status IN ('confirmed','completed') AND (review_status='approved' OR review_status IS NULL) AND start_date<? AND end_date>? GROUP BY car_id").all(toExclusive,from,toExclusive,from);
+ const rows=db.prepare("SELECT car_id carId,COALESCE(SUM(MAX(0,julianday(MIN(end_date,?))-julianday(MAX(start_date,?)))),0) bookedDays FROM bookings WHERE tenant_id=? AND status IN ('confirmed','completed') AND (review_status='approved' OR review_status IS NULL) AND start_date<? AND end_date>? GROUP BY car_id").all(toExclusive,from,req.tenant.tenantId,toExclusive,from);
  return {periodDays,bookedByCar:new Map(rows.map(row=>[row.carId,Math.round(Number(row.bookedDays||0))]))};
 };
 app.get("/api/admin/fleet-profitability",auth,financeAccess,(req,res)=>{
@@ -1786,8 +1787,8 @@ app.get("/api/admin/fleet-profitability",auth,financeAccess,(req,res)=>{
    COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.car_id=c.id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
    COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
    COALESCE((SELECT SUM(e.amount) FROM vehicle_expenses e WHERE e.car_id=c.id AND e.expense_date BETWEEN ? AND ?),0) otherExpenses
-  FROM cars c WHERE c.active=1 ORDER BY c.name
- `).all(from,to,from,to,from,to).map(x=>{
+  FROM cars c WHERE c.tenant_id=? AND c.active=1 ORDER BY c.name
+ `).all(from,to,from,to,from,to,req.tenant.tenantId).map(x=>{
   const totalExpenses=Number(x.maintenanceExpenses||0)+Number(x.otherExpenses||0);
   const bookedDays=utilization.bookedByCar.get(x.carId)||0;
   const utilizationPct=utilization.periodDays?Math.round(bookedDays/utilization.periodDays*1000)/10:0;
