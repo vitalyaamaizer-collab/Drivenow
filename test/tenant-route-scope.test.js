@@ -616,7 +616,7 @@ test("business workspace API is scoped to the authenticated tenant and exposes n
 
 test("profitability CSV correlates payment and booking tenants in every revenue join", () => {
   const exportRoute = section('app.get("/api/admin/finance-export/:type"', 'const vehicleDocumentOut=');
-  assert.match(exportRoute, /FROM payments p JOIN bookings b ON b\\.id=p\\.booking_id AND b\\.tenant_id=p\\.tenant_id WHERE b\\.tenant_id=c\\.tenant_id/);
+  assert.match(exportRoute, /FROM payments p JOIN bookings b ON b\.id=p\.booking_id AND b\.tenant_id=p\.tenant_id WHERE b\.tenant_id=c\.tenant_id/);
   const apiRoute = section('app.get("/api/admin/fleet-profitability"', 'const financePeriod=');
-  assert.match(apiRoute, /JOIN bookings b ON b\\.id=p\\.booking_id AND b\\.tenant_id=p\\.tenant_id/);
+  assert.match(apiRoute, /JOIN bookings b ON b\.id=p\.booking_id AND b\.tenant_id=p\.tenant_id/);
 });
