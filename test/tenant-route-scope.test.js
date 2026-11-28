@@ -193,3 +193,12 @@ test("booking promo and loyalty helpers require the tenant context", () => {
   assert.doesNotMatch(server, /awardLoyaltyForBooking\((?:id|payment\.booking_id)\);/);
   assert.match(server, /awardLoyaltyForBooking\(payment\.booking_id,payment\.tenant_id\)/);
 });
+
+test("T-Bank webhook resolves the payment through its tenant-owned booking and only transitions pending payments", () => {
+  const webhook = section('app.post("/api/payments/tbank/notification"', 'app.get("/api/profile/documents"');
+  assert.match(webhook, /JOIN bookings b ON b\.id=p\.booking_id AND b\.tenant_id=p\.tenant_id/);
+  assert.match(webhook, /payment\.status==="pending"/);
+  assert.match(webhook, /WHERE id=\? AND tenant_id=\? AND status='pending'/);
+  assert.match(webhook, /if\(updated\.changes\)/);
+  assert.doesNotMatch(webhook, /payment\.status!==\"paid\"/);
+});
