@@ -722,10 +722,11 @@ app.post("/api/bookings",auth,(req,res)=>{
   for(const extra of extras)db.prepare("INSERT INTO booking_extras(tenant_id,booking_id,service_id,service_name,price_type,price_each,quantity,total_price) VALUES(?,?,?,?,?,?,?,?)").run(req.tenant.tenantId,id,extra.id,extra.name,extra.price_type,extra.price,extra.quantity,extra.total);
   const saved=db.prepare("SELECT * FROM profile_documents WHERE tenant_id=? AND user_id=? ORDER BY document_type").all(req.tenant.tenantId,req.user.id);
   for(const doc of saved){
-   const source=path.join(privateDir,doc.stored_name);
-   if(!fs.existsSync(source))continue;
+   const source=privateFilePath(doc.stored_name);
+   if(!source||!fs.existsSync(source))continue;
    const storedName=crypto.randomUUID()+path.extname(doc.original_name).toLowerCase();
-   fs.copyFileSync(source,path.join(privateDir,storedName));copiedFiles.push(storedName);
+   const destination=privateFilePath(storedName);if(!destination)throw new Error("Invalid generated document filename");
+   fs.copyFileSync(source,destination);copiedFiles.push(storedName);
    db.prepare("INSERT INTO documents(tenant_id,booking_id,user_id,document_type,original_name,stored_name,mime_type,status) VALUES(?,?,?,?,?,?,?, 'pending')")
     .run(req.tenant.tenantId,id,req.user.id,doc.document_type,doc.original_name,storedName,doc.mime_type);
   }
@@ -740,7 +741,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   if(result.attachedCount)notify(req.user.id,"Документы приложены","Сохранённые документы из профиля автоматически добавлены к бронированию №"+result.booking.id+" и отправлены на проверку.",req.tenant.tenantId);
   res.status(201).json({booking:bookingOut(result.booking),documentsAttached:result.attachedCount});
  }catch(e){
-  for(const name of copiedFiles){const file=path.join(privateDir,name);if(fs.existsSync(file))fs.unlinkSync(file);}
+  for(const name of copiedFiles){const file=privateFilePath(name);if(file&&fs.existsSync(file))fs.unlinkSync(file);}
   if(e.message==="CAR_DATE_CONFLICT")return res.status(409).json({error:"Автомобиль уже занят на выбранные даты"});
   if(e.message.startsWith("CAR_NOT_RETURNED:"))return res.status(409).json({error:"Автомобиль ещё не возвращён по предыдущему бронированию №"+e.message.split(":")[1]+". Новая бронь будет доступна после регистрации возврата."});
   if(e.message==="CAR_MAINTENANCE_CONFLICT")return res.status(409).json({error:"Автомобиль будет недоступен из-за технического обслуживания"});
@@ -1162,6 +1163,12 @@ app.post("/api/admin/customers/:id/offer",auth,admin,(req,res)=>{
 });
 // Stage 5: secure document workflow, payment status, contracts and notifications
 const privateDir=path.resolve(process.env.PRIVATE_UPLOADS_DIR||path.join(here,"../private_uploads"));fs.mkdirSync(privateDir,{recursive:true});
+const privateFilePath=storedName=>{
+ const name=String(storedName||"");
+ if(!name||name==="."||name===".."||name.includes("/")||name.includes("\\")||name.includes("\0"))return null;
+ const resolved=path.resolve(privateDir,name);
+ return resolved.startsWith(privateDir+path.sep)?resolved:null;
+};
 const upload=multer({storage:multer.diskStorage({destination:privateDir,filename:(req,file,cb)=>cb(null,crypto.randomUUID()+path.extname(file.originalname).toLowerCase())}),limits:{fileSize:8*1024*1024,files:8},fileFilter:(req,file,cb)=>{
  const ok=["application/pdf","image/jpeg","image/png"].includes(file.mimetype)&&/\.(pdf|jpe?g|png)$/i.test(file.originalname);
  cb(ok?null:new Error("Разрешены только PDF, JPG и PNG"),ok);
@@ -1279,7 +1286,7 @@ app.post("/api/payments/tbank/notification",(req,res)=>{
 
 app.get("/api/profile/documents",auth,(req,res)=>{
  const docs=db.prepare("SELECT document_type documentType,original_name originalName,mime_type mimeType,created_at createdAt,stored_name storedName FROM profile_documents WHERE tenant_id=? AND user_id=? ORDER BY document_type").all(req.tenant.tenantId,req.user.id);
- res.json({documents:docs.map(({storedName,...doc})=>({...doc,available:fs.existsSync(path.join(privateDir,storedName))}))});
+ res.json({documents:docs.map(({storedName,...doc})=>{const file=privateFilePath(storedName);return {...doc,available:!!file&&fs.existsSync(file)}})});
 });
 app.post("/api/profile/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить документ"});
@@ -1293,7 +1300,7 @@ app.post("/api/profile/documents",auth,(req,res)=>upload.single("document")(req,
  original_name=excluded.original_name,stored_name=excluded.stored_name,mime_type=excluded.mime_type,created_at=CURRENT_TIMESTAMP`)
  .run(req.tenant.tenantId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype);
  writeAudit(req,"document.profile.upload","profile_document",type,{documentType:type,mimeType:req.file.mimetype,sizeBytes:req.file.size});
- if(old&&old.stored_name!==req.file.filename){const previous=path.join(privateDir,old.stored_name);if(fs.existsSync(previous))fs.unlinkSync(previous);}
+ if(old&&old.stored_name!==req.file.filename){const previous=privateFilePath(old.stored_name);if(previous&&fs.existsSync(previous))fs.unlinkSync(previous);}
  notify(req.user.id,"Документ сохранён в профиле",(type==="passport"?"Паспорт":"Водительское удостоверение")+" будет автоматически прикладываться к новым бронированиям.",req.tenant.tenantId);
  res.status(201).json({document:{documentType:type,originalName:req.file.originalname,createdAt:new Date().toISOString(),available:true}});
 }));
@@ -1304,7 +1311,7 @@ app.delete("/api/profile/documents/:type",auth,(req,res)=>{
  if(!doc)return res.status(404).json({error:"Документ не найден"});
  db.prepare("DELETE FROM profile_documents WHERE tenant_id=? AND user_id=? AND document_type=?").run(req.tenant.tenantId,req.user.id,type);
  writeAudit(req,"document.profile.delete","profile_document",type,{documentType:type});
- const file=path.join(privateDir,doc.stored_name);if(fs.existsSync(file))fs.unlinkSync(file);
+ const file=privateFilePath(doc.stored_name);if(file&&fs.existsSync(file))fs.unlinkSync(file);
  res.json({ok:true});
 });
 app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{
@@ -1315,7 +1322,7 @@ app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")
  if(!b){fs.unlinkSync(req.file.path);return res.status(404).json({error:"Бронирование не найдено"});}
  const type=String(req.body.documentType||"");if(!["passport","driver_license"].includes(type)){fs.unlinkSync(req.file.path);return res.status(400).json({error:"Укажите тип документа"});}
  const old=db.prepare("SELECT stored_name FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").get(req.tenant.tenantId,bookingId,req.user.id,type);
- if(old){fs.unlinkSync(path.join(privateDir,old.stored_name));db.prepare("DELETE FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").run(req.tenant.tenantId,bookingId,req.user.id,type);}
+ if(old){const previous=privateFilePath(old.stored_name);if(previous&&fs.existsSync(previous))fs.unlinkSync(previous);db.prepare("DELETE FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").run(req.tenant.tenantId,bookingId,req.user.id,type);}
  const id=Number(db.prepare("INSERT INTO documents(tenant_id,booking_id,user_id,document_type,original_name,stored_name,mime_type) VALUES(?,?,?,?,?,?,?)") .run(req.tenant.tenantId,bookingId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype).lastInsertRowid);
  writeAudit(req,"document.booking.upload","document",id,{bookingId,documentType:type,mimeType:req.file.mimetype,sizeBytes:req.file.size});
  notify(req.user.id,"Документ загружен","Документ отправлен менеджеру на проверку.",req.tenant.tenantId);
@@ -1339,7 +1346,7 @@ app.put("/api/admin/settings/document-verification",auth,admin,(req,res)=>{
 app.get("/api/admin/documents",auth,admin,(req,res)=>res.json({documents:db.prepare("SELECT d.id,d.booking_id bookingId,d.user_id userId,d.document_type documentType,d.original_name originalName,d.status,d.review_note reviewNote,d.created_at createdAt,u.name customerName,u.email,b.start_date startDate,b.end_date endDate FROM documents d JOIN users u ON u.id=d.user_id JOIN bookings b ON b.id=d.booking_id AND b.tenant_id=d.tenant_id WHERE d.tenant_id=? ORDER BY d.created_at DESC").all(req.tenant.tenantId)}));
 app.get("/api/admin/documents/:id/file",auth,admin,(req,res)=>{
  const d=db.prepare("SELECT * FROM documents WHERE id=? AND tenant_id=?").get(Number(req.params.id),req.tenant.tenantId);if(!d)return res.status(404).json({error:"Документ не найден"});
- const file=path.join(privateDir,d.stored_name);if(!fs.existsSync(file))return res.status(404).json({error:"Файл не найден"});
+ const file=privateFilePath(d.stored_name);if(!file||!fs.existsSync(file))return res.status(404).json({error:"Файл не найден"});
  res.setHeader("Content-Type",d.mime_type);res.setHeader("Content-Disposition",'inline; filename="topavto-document"');res.setHeader("Cache-Control","private, no-store");res.setHeader("Pragma","no-cache");res.setHeader("X-Content-Type-Options","nosniff");res.sendFile(file);
 });
 app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{
@@ -1523,7 +1530,7 @@ app.get("/api/admin/vehicle-events/:eventId/photos/:photoId",auth,operationsAcce
  let storedName,mimeType;
  if(req.params.photoId==="legacy"&&event.photo_name){storedName=event.photo_name;mimeType=path.extname(storedName).toLowerCase()===".png"?"image/png":"image/jpeg";}
  else{const photo=db.prepare("SELECT stored_name storedName,mime_type mimeType FROM vehicle_event_photos WHERE id=? AND tenant_id=? AND vehicle_event_id=?").get(Number(req.params.photoId),req.tenant.tenantId,event.id);if(!photo)return res.status(404).json({error:"Фото осмотра не найдено"});storedName=photo.storedName;mimeType=photo.mimeType;}
- const file=path.join(privateDir,storedName);if(!fs.existsSync(file))return res.status(404).json({error:"Файл фотографии не найден"});
+ const file=privateFilePath(storedName);if(!file||!fs.existsSync(file))return res.status(404).json({error:"Файл фотографии не найден"});
  res.type(mimeType);res.setHeader("Content-Disposition",'inline; filename="topavto-inspection-photo"');res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.sendFile(file);
 });
 app.get("/api/admin/bookings/:id/inspection-act/:eventType",auth,operationsAccess,(req,res)=>{
@@ -1689,8 +1696,8 @@ app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>up
 app.get("/api/admin/incidents/:id/photo",auth,operationsAccess,(req,res)=>{
  const incident=db.prepare("SELECT photo_stored_name photoName FROM vehicle_incidents WHERE id=? AND tenant_id=?").get(Number(req.params.id),req.tenant.tenantId);
  if(!incident?.photoName)return res.status(404).json({error:"Фото не найдено"});
- const file=path.join(privateDir,incident.photoName);
- if(!fs.existsSync(file))return res.status(404).json({error:"Файл не найден"});
+ const file=privateFilePath(incident.photoName);
+ if(!file||!fs.existsSync(file))return res.status(404).json({error:"Файл не найден"});
  res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.type(path.extname(file).toLowerCase()===".png"?"png":"jpeg");res.sendFile(file);
 });
 app.patch("/api/admin/incidents/:id/repair-status",auth,operationsAccess,(req,res)=>{
@@ -1767,8 +1774,8 @@ app.patch("/api/admin/incidents/:id/status",auth,financeAccess,(req,res)=>{
 });
 app.get("/api/admin/inspections/:id/photo",auth,operationsAccess,(req,res)=>{
  const e=db.prepare("SELECT photo_name FROM vehicle_events WHERE id=? AND tenant_id=?").get(Number(req.params.id),req.tenant.tenantId);
- if(!e?.photo_name)return res.status(404).json({error:"Фото не найдено"});const f=path.join(privateDir,e.photo_name);
- if(!fs.existsSync(f))return res.status(404).json({error:"Файл не найден"});res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.type(path.extname(f).toLowerCase()===".png"?"png":"jpeg");res.sendFile(f);
+ if(!e?.photo_name)return res.status(404).json({error:"Фото не найдено"});const f=privateFilePath(e.photo_name);
+ if(!f||!fs.existsSync(f))return res.status(404).json({error:"Файл не найден"});res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.type(path.extname(f).toLowerCase()===".png"?"png":"jpeg");res.sendFile(f);
 });
 app.post("/api/admin/bookings/:id/penalties",auth,financeAccess,(req,res)=>{
  const p=z.object({reason:z.string().trim().min(3).max(300),amount:z.number().int().positive().max(1000000)}).safeParse(req.body);
