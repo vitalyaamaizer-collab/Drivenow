@@ -381,8 +381,8 @@ const releasePromoRedemption=db.transaction(bookingId=>{
 });
 const getLoyaltySettings=tenantId=>db.prepare("SELECT earn_percent earnPercent,max_redeem_percent maxRedeemPercent FROM loyalty_settings WHERE tenant_id=? AND id=1").get(tenantId)||{earnPercent:0,maxRedeemPercent:0};
 const requireApprovedDocuments=()=>db.prepare("SELECT value FROM app_settings WHERE key='require_approved_documents'").get()?.value==="true";
-const missingApprovedDocuments=bookingId=>{
- const rows=db.prepare("SELECT document_type documentType,status FROM documents WHERE booking_id=?").all(bookingId);
+const missingApprovedDocuments=(bookingId,tenantId)=>{
+ const rows=db.prepare("SELECT document_type documentType,status FROM documents WHERE tenant_id=? AND booking_id=?").all(tenantId,bookingId);
  return ["passport","driver_license"].filter(type=>!rows.some(doc=>doc.documentType===type&&doc.status==="approved"));
 };
 const restoreLoyaltyForBooking=db.transaction(bookingId=>{
@@ -862,7 +862,7 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
  if(!current)return res.status(404).json({error:"Заявка не найдена"});
  if(p.data.status==="confirmed"&&current.status!=="confirmed")return res.status(409).json({error:"Срок временного резерва истёк. Автомобиль уже освобождён; попросите клиента оформить новую заявку."});
  if(p.data.status==="confirmed"){
-  const missing=missingApprovedDocuments(id);
+  const missing=missingApprovedDocuments(id,req.tenant.tenantId);
   if(missing.length)return res.status(409).json({error:"Нельзя подтвердить бронирование: сначала одобрите паспорт и водительское удостоверение",missingDocuments:missing});
   const overlap=db.prepare("SELECT id FROM bookings WHERE tenant_id=? AND car_id=? AND id<>? AND status='confirmed' AND (review_status='approved' OR (review_status='pending' AND created_at>datetime('now','-4 hours'))) AND start_date<? AND end_date>? LIMIT 1").get(req.tenant.tenantId,current.car_id,id,current.end_date,current.start_date);
   if(overlap)return res.status(409).json({error:"Нельзя подтвердить: автомобиль занят на эти даты"});
@@ -1188,16 +1188,16 @@ app.put("/api/admin/settings/document-verification",auth,admin,(req,res)=>{
  writeAudit(req,"documents.requirement.update","settings","document-verification",{required:p.data.required});
  res.json({ok:true,requireApprovedDocuments:p.data.required});
 });
-app.get("/api/admin/documents",auth,admin,(req,res)=>res.json({documents:db.prepare("SELECT d.id,d.booking_id bookingId,d.user_id userId,d.document_type documentType,d.original_name originalName,d.status,d.review_note reviewNote,d.created_at createdAt,u.name customerName,u.email,b.start_date startDate,b.end_date endDate FROM documents d JOIN users u ON u.id=d.user_id JOIN bookings b ON b.id=d.booking_id ORDER BY d.created_at DESC").all()}));
+app.get("/api/admin/documents",auth,admin,(req,res)=>res.json({documents:db.prepare("SELECT d.id,d.booking_id bookingId,d.user_id userId,d.document_type documentType,d.original_name originalName,d.status,d.review_note reviewNote,d.created_at createdAt,u.name customerName,u.email,b.start_date startDate,b.end_date endDate FROM documents d JOIN users u ON u.id=d.user_id JOIN bookings b ON b.id=d.booking_id AND b.tenant_id=d.tenant_id WHERE d.tenant_id=? ORDER BY d.created_at DESC").all(req.tenant.tenantId)}));
 app.get("/api/admin/documents/:id/file",auth,admin,(req,res)=>{
- const d=db.prepare("SELECT * FROM documents WHERE id=?").get(Number(req.params.id));if(!d)return res.status(404).json({error:"Документ не найден"});
+ const d=db.prepare("SELECT * FROM documents WHERE id=? AND tenant_id=?").get(Number(req.params.id),req.tenant.tenantId);if(!d)return res.status(404).json({error:"Документ не найден"});
  const file=path.join(privateDir,d.stored_name);if(!fs.existsSync(file))return res.status(404).json({error:"Файл не найден"});
  res.setHeader("Content-Type",d.mime_type);res.setHeader("Content-Disposition",'inline; filename="topavto-document"');res.setHeader("Cache-Control","private, no-store");res.setHeader("Pragma","no-cache");res.setHeader("X-Content-Type-Options","nosniff");res.sendFile(file);
 });
 app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{
  const p=z.object({status:z.enum(["approved","rejected"]),note:z.string().max(500).optional().default("")}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Некорректное решение"});
  const d=db.prepare("SELECT * FROM documents WHERE id=?").get(Number(req.params.id));if(!d)return res.status(404).json({error:"Документ не найден"});
- db.prepare("UPDATE documents SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,p.data.note,d.id);
+ db.prepare("UPDATE documents SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").run(p.data.status,p.data.note,d.id,req.tenant.tenantId);
  writeAudit(req,"document.review","document",d.id,{bookingId:d.booking_id,documentType:d.document_type,status:p.data.status});
  notify(d.user_id,p.data.status==="approved"?"Документ проверен":"Нужно загрузить документ повторно",p.data.status==="approved"?"Документ одобрен менеджером.":(p.data.note||"Документ отклонён менеджером."));res.json({ok:true,status:p.data.status});
 });
@@ -1206,7 +1206,7 @@ app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
  const b=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=? AND b.user_id=?").get(bookingId,req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  if(b.status!=="confirmed"||b.review_status!=="approved")return res.status(409).json({error:"Оплата станет доступна после проверки документов и подтверждения бронирования администратором"});
- if(requireApprovedDocuments()){const missing=missingApprovedDocuments(bookingId);if(missing.length)return res.status(409).json({error:"Перед оплатой дождитесь проверки паспорта и водительского удостоверения",missingDocuments:missing});}
+ if(requireApprovedDocuments()){const missing=missingApprovedDocuments(bookingId,req.tenant.tenantId);if(missing.length)return res.status(409).json({error:"Перед оплатой дождитесь проверки паспорта и водительского удостоверения",missingDocuments:missing});}
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId);
  if(paid)return res.status(409).json({error:"Это бронирование уже оплачено"});
  if(!tbankConfigured())return res.status(503).json({error:"Оплата Т-Банком пока не настроена. Добавьте ключи тестового терминала в Render."});
