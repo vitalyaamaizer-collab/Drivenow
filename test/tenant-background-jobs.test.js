@@ -187,28 +187,36 @@ test("pending booking expiry updates only the selected tenant booking and writes
 
 test("production background job source keeps tenant predicates and tenant-aware side effects", () => {
   const reminderStart = serverSource.indexOf("const dispatchBookingReminders=");
-  const expiryStart = serverSource.indexOf("const expirePendingBookingHolds=");
   const notifyStart = serverSource.indexOf("const notifyAdmin=");
-  assert.ok(reminderStart >= 0 && expiryStart > reminderStart && notifyStart > expiryStart);
+  const expiryStart = serverSource.indexOf("const expirePendingBookingHolds=");
+  const paymentRouteStart = serverSource.indexOf('app.post("/api/payments/tbank/notification"');
 
-  const reminderSource = serverSource.slice(reminderStart, expiryStart);
-  const expirySource = serverSource.slice(expiryStart, notifyStart);
+  assert.ok(reminderStart >= 0);
+  assert.ok(notifyStart > reminderStart);
+  assert.ok(expiryStart > notifyStart);
+  assert.ok(paymentRouteStart > expiryStart);
 
-  assert.match(reminderSource, /c\.tenant_id\s*=\s*b\.tenant_id/);
-  assert.match(reminderSource, /t\.id\s*=\s*b\.tenant_id/);
-  assert.match(reminderSource, /booking_reminders\(tenant_id,booking_id,reminder_type,target_date\)/);
-  assert.match(reminderSource, /insert\.run\(row\.tenantId,row\.id,item\.type,item\.date\)/);
-  assert.match(reminderSource, /notify\(row\.userId,[\s\S]*?row\.tenantId\)/);
-  assert.match(reminderSource, /b\.tenant_id=\?/);
+  const reminderSource = serverSource.slice(reminderStart, notifyStart);
+  const notifyAdminSource = serverSource.slice(notifyStart, expiryStart);
+  const expirySource = serverSource.slice(expiryStart, paymentRouteStart);
+
+  assert.match(reminderSource, /c\\.tenant_id\\s*=\\s*b\\.tenant_id/);
+  assert.match(reminderSource, /t\\.id\\s*=\\s*b\\.tenant_id/);
+  assert.match(reminderSource, /booking_reminders\\(tenant_id,booking_id,reminder_type,target_date\\)/);
+  assert.match(reminderSource, /insert\\.run\\(row\\.tenantId,row\\.id,item\\.type,item\\.date\\)/);
+  assert.match(reminderSource, /notify\\(row\\.userId,[\\s\\S]*?row\\.tenantId\\)/);
+  assert.match(reminderSource, /b\\.tenant_id=\\?/);
+
+  assert.match(notifyAdminSource, /SELECT slug FROM tenants WHERE id=\\?/);
+  assert.match(notifyAdminSource, /getTenantTelegramConfig\\(tenant\\.slug\\)/);
 
   assert.match(expirySource, /SELECT id,tenant_id tenantId,user_id userId FROM bookings/);
-  assert.match(expirySource, /WHERE id=\? AND tenant_id=\?/);
-  assert.match(expirySource, /booking_status_history\(tenant_id,booking_id/);
-  assert.match(expirySource, /releasePromoRedemption\(row\.id,row\.tenantId\)/);
-  assert.match(expirySource, /restoreLoyaltyForBooking\(row\.id,row\.tenantId\)/);
-  assert.match(expirySource, /notify\(row\.userId,[\s\S]*?row\.tenantId\)/);
+  assert.match(expirySource, /WHERE id=\\? AND tenant_id=\\?/);
+  assert.match(expirySource, /booking_status_history\\(tenant_id,booking_id/);
+  assert.match(expirySource, /releasePromoRedemption\\(row\\.id,row\\.tenantId\\)/);
+  assert.match(expirySource, /restoreLoyaltyForBooking\\(row\\.id,row\\.tenantId\\)/);
+  assert.match(expirySource, /notify\\(row\\.userId,[\\s\\S]*?row\\.tenantId\\)/);
 });
-
 test("manual reminder endpoint dispatches only for the authenticated tenant context", () => {
   const routeStart = serverSource.indexOf('app.post("/api/admin/booking-reminders/run"');
   assert.ok(routeStart >= 0);
