@@ -198,7 +198,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
 
   const cars = await call("/api/cars");
   assert.equal(cars.response.status, 200);
-  assert.ok(cars.body.cars.length > 0);
+  const diagnosticDb = new Database(path.join(directory, "test.sqlite"), { readonly: true });
+  const catalogDiagnostic = {
+    tenants: diagnosticDb.prepare("SELECT id,slug,status FROM tenants").all(),
+    cars: diagnosticDb.prepare("SELECT id,name,tenant_id,active FROM cars ORDER BY id").all()
+  };
+  diagnosticDb.close();
+  assert.ok(cars.body.cars.length > 0, "Public catalog empty: " + JSON.stringify(catalogDiagnostic));
   const carId = cars.body.cars[0].id;
   const startDate = dateOffset(10);
   const endDate = dateOffset(13);
