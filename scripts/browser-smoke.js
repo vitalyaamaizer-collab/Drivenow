@@ -119,7 +119,7 @@ try {
   assert.match(await admin.locator("#adminEmail").innerText(),/browser-admin@example.test/);
   await admin.goto(base+"/business.html",{waitUntil:"networkidle"});
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
-  assert.match(await admin.locator("#welcomeTitle").innerText(),/Browser/);
+  assert.match(await admin.locator("#welcomeTitle").innerText(),/Добро пожаловать/);
   assert.equal(await admin.locator("#tenantName").innerText(),"TopAvto");
   assert.match(await admin.locator("#accountRole").innerText(),/Владелец автопроката/);
   assert.equal(await admin.locator(".module").count(),6);
