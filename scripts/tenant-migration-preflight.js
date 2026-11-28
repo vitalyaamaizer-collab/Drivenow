@@ -77,7 +77,7 @@ try {
 
   const foreignKeyViolations = db.pragma("foreign_key_check").length;
   const appSettings = tableNames.has("app_settings")
-    ? { exists: true, rowCount: db.prepare("SELECT COUNT(*) AS count FROM app_settings").get().count, hasTenantId: db.pragma("table_info(app_settings)").some(column => column.name === "tenant_id"), note: "Requires key-by-key classification before tenant migration; platform secrets must remain global." }
+    ? { exists: true, rowCount: db.prepare("SELECT COUNT(*) AS count FROM app_settings").get().count, hasTenantId: db.pragma("table_info(app_settings)").some(column => column.name === "tenant_id"), note: "Global migration markers only; runtime organization settings are stored in tenant_settings. Classify any future key before use." }
     : { exists: false };
 
   const missingTables = results.filter(row => !row.exists).map(row => row.table);
