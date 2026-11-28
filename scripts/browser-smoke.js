@@ -277,6 +277,59 @@ try {
   await newTenantRow.locator('[data-plan-id]').selectOption("pro");
   await platform.waitForFunction(()=>[...document.querySelectorAll("[data-plan-id]")].some(select=>select.value==="pro"));
   const newTenantId=await newTenantRow.locator('[data-status-id]').getAttribute("data-status-id");
+
+  // Adversarial runtime isolation test: authenticate a second-tenant owner and
+  // prove that TopAvto bookings, vehicles and platform APIs are not reachable.
+  const isolationDb=new Database(databaseFile,{readonly:true});
+  const topAvtoRecord=isolationDb.prepare("SELECT b.id bookingId,b.car_id carId FROM bookings b JOIN tenants t ON t.id=b.tenant_id WHERE t.slug='topavto' ORDER BY b.id DESC LIMIT 1").get();
+  assert.ok(topAvtoRecord,"TopAvto smoke booking must exist before cross-tenant checks");
+  isolationDb.close();
+
+  const secondTenantContext=await browser.newContext();
+  const secondTenantPage=await secondTenantContext.newPage();
+  const secondTenantAuth=await secondTenantPage.evaluate(async({email,password,bookingId,carId})=>{
+    const selector={"X-TopAvto-Tenant":"browser-rent"};
+    const loginResponse=await fetch("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json",...selector},body:JSON.stringify({email,password,remember:true})});
+    const loginBody=await loginResponse.json();
+    if(!loginResponse.ok)return {stage:"login",status:loginResponse.status,body:loginBody};
+    const changeResponse=await fetch("/api/auth/change-password",{method:"POST",headers:{"Content-Type":"application/json",...selector},body:JSON.stringify({currentPassword:password,newPassword:"Browser-SecondTenant-Owner-456"})});
+    const changeBody=await changeResponse.json();
+    if(!changeResponse.ok)return {stage:"password-change",status:changeResponse.status,body:changeBody};
+    const get=async(url,tenant="browser-rent")=>{
+      const response=await fetch(url,{headers:{"X-TopAvto-Tenant":tenant}});
+      return {status:response.status,body:await response.json().catch(()=>({}))};
+    };
+    return {
+      stage:"complete",
+      workspace:await get("/api/business/workspace"),
+      bookings:await get("/api/admin/bookings"),
+      crossTenantBookingHistory:await get("/api/admin/bookings/"+bookingId+"/history"),
+      crossTenantVehicleHistory:await get("/api/admin/vehicles/"+carId+"/condition-history"),
+      platformTenants:await get("/api/platform/tenants"),
+      wrongTenantSelection:await get("/api/admin/bookings","topavto")
+    };
+  },{email:newOwnerEmail,password:temporaryPassword,bookingId:topAvtoRecord.bookingId,carId:topAvtoRecord.carId});
+  assert.equal(secondTenantAuth.stage,"complete","second tenant login and first-password change: "+JSON.stringify(secondTenantAuth));
+  assert.equal(secondTenantAuth.workspace.status,200);
+  assert.equal(secondTenantAuth.workspace.body.organization.slug,"browser-rent");
+  assert.equal(secondTenantAuth.bookings.status,200);
+  assert.equal(secondTenantAuth.bookings.body.bookings.length,0,"second tenant must not see TopAvto bookings");
+  assert.equal(secondTenantAuth.crossTenantBookingHistory.status,404,"cross-tenant booking history must be hidden");
+  assert.equal(secondTenantAuth.crossTenantVehicleHistory.status,404,"cross-tenant vehicle history must be hidden");
+  assert.equal(secondTenantAuth.platformTenants.status,401,"tenant session must not authenticate platform APIs");
+  assert.equal(secondTenantAuth.wrongTenantSelection.status,403,"membership must prevent selecting TopAvto from another tenant");
+  const secondTenantCookies=await secondTenantContext.cookies(base+"/api");
+  const secondTenantStaffCookie=secondTenantCookies.find(cookie=>cookie.name==="drivenow_staff_session");
+  assert.ok(secondTenantStaffCookie?.httpOnly,"second-tenant owner cookie must be HttpOnly");
+  const csrfProbe=await fetch(base+"/api/profile",{method:"PATCH",headers:{"Content-Type":"application/json","Cookie":"drivenow_staff_session="+secondTenantStaffCookie.value,"Origin":"https://attacker.example"},body:JSON.stringify({name:"CSRF probe",phone:""})});
+  assert.equal(csrfProbe.status,403,"cross-origin cookie-authenticated mutation must be rejected");
+  const platformLoginProbe=await secondTenantPage.evaluate(async()=>{
+    const r=await fetch("/api/platform/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:"new-platform-owner@example.test",password:"Browser-SecondTenant-Owner-456"})});
+    return r.status;
+  });
+  assert.equal(platformLoginProbe,401,"second-tenant owner must not be able to log in as platform operator");
+  await secondTenantContext.close();
+
   await platform.locator("#domainTenant").selectOption(newTenantId);
   await platform.locator("#domainHostname").fill("browser-rent.example.test");
   await platform.locator("#domainForm button[type=submit],#domainForm button").click();
