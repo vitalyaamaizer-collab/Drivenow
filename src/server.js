@@ -95,8 +95,14 @@ function setSessionCookie(res,token,remember=false,staff=false){
 function tenantSelectorForRequest(req){
  const explicit=String(req.get("x-topavto-tenant")||"").trim();
  if(explicit)return explicit;
- if(String(process.env.TENANT_DOMAIN_MAP||"").trim())return resolvePublicTenant(db,req.hostname).slug;
- return "";
+ try {
+  // A verified custom hostname selects its tenant during login as well as signup.
+  return resolvePublicTenant(db,req.hostname).slug;
+ } catch(error) {
+  if(error instanceof TenantContextError && error.code==="TENANT_DOMAIN_MAPPING_REQUIRED")return "";
+  if(error instanceof TenantContextError && error.code==="TENANT_HOST_REQUIRED" && process.env.NODE_ENV!=="production")return "";
+  throw error;
+ }
 }
 function auth(req,res,next){
  const staffPortal=req.get("x-topavto-portal")==="staff";
