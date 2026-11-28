@@ -418,6 +418,7 @@ const awardLoyaltyForBooking=db.transaction(bookingId=>{
 });
 
 
+const publicTenantContext=(req,res,next)=>{try{req.tenant=resolvePublicTenant(db,req.hostname);next();}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});next(error);}};
 const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.price_per_day,price7To13:c.price_7_13||null,price14Plus:c.price_14_plus||null,transmission:c.transmission,fuel:c.fuel,seats:c.seats,imageUrl:c.image_url});
 const rentalRateFor=(car,days)=>days>=14?(car.price_14_plus||car.price_7_13||car.price_per_day):days>=7?(car.price_7_13||car.price_per_day):car.price_per_day;
 const longRentalSavings=(car,days,rate)=>Math.max(0,days*(car.price_per_day-rate));
@@ -482,13 +483,13 @@ app.patch("/api/profile",auth,(req,res)=>{
  const user=db.prepare("SELECT id,name,email,phone,role FROM users WHERE id=?").get(req.user.id);
  res.json({user});
 });
-app.get("/api/cars",(req,res)=>{
+app.get("/api/cars",publicTenantContext,(req,res)=>{
  let sql="SELECT * FROM cars WHERE tenant_id=? AND active=1",args=[req.tenant.tenantId];
  if(req.query.class){sql+=" AND class=?";args.push(String(req.query.class));}
  if(req.query.search){sql+=" AND name LIKE ?";args.push("%"+String(req.query.search).slice(0,80)+"%");}
  res.json({cars:db.prepare(sql+" ORDER BY price_per_day").all(...args).map(carOut)});
 });
-app.get("/api/cars/:id/availability",(req,res)=>{
+app.get("/api/cars/:id/availability",publicTenantContext,(req,res)=>{
  expirePendingBookingHolds();
  const carId=Number(req.params.id),from=String(req.query.from||""),to=String(req.query.to||"");
  const datePattern=/^\d{4}-\d{2}-\d{2}$/;
@@ -514,7 +515,7 @@ app.get("/api/loyalty",auth,(req,res)=>{
  const ledger=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,booking_id bookingId,created_at createdAt FROM loyalty_ledger WHERE tenant_id=? AND user_id=? ORDER BY id DESC LIMIT 50").all(req.tenant.tenantId,req.user.id);
  res.json({balance:user?.loyaltyPoints||0,pointValueRub:1,settings,ledger});
 });
-app.get("/api/extras",(req,res)=>{
+app.get("/api/extras",publicTenantContext,(req,res)=>{
  const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price FROM extra_services WHERE tenant_id=? AND active=1 ORDER BY name").all(req.tenant.tenantId);
  res.json({extras});
 });
