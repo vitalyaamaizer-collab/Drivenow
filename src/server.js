@@ -376,7 +376,7 @@ const createEncryptedBackup=async(req,res)=>{
   });
   await encryptBackupFile(archivePath,encryptedPath,process.env.BACKUP_ENCRYPTION_KEY);
   const stamp=new Date().toISOString().slice(0,10);
-  if(req.tenant?.tenantId)writeAudit(req,"backup.encrypted.create","backup",stamp,{encrypted:true,includesDatabase:true,includesPrivateUploads:true,delivery:"manual"});
+  writePlatformAudit(req,"backup.encrypted.create","backup",stamp,{encrypted:true,includesDatabase:true,includesPrivateUploads:true,delivery:"internal-job"});
   res.setHeader("Cache-Control","private, no-store");
   res.setHeader("Pragma","no-cache");
   res.setHeader("X-Content-Type-Options","nosniff");
