@@ -387,7 +387,7 @@ const getLongRentalDiscount=()=>0; // Legacy percentage rules are retained for d
 const releasePromoRedemption=db.transaction((bookingId,tenantId)=>{
  const booking=db.prepare("SELECT tenant_id FROM bookings WHERE id=? AND tenant_id=?").get(bookingId,tenantId);
  if(!booking)return;
- const tenantId=booking.tenant_id;
+ // The supplied tenantId was verified by the booking lookup above.
  if(db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return;
  const redemption=db.prepare("SELECT promo_code_id FROM promo_redemptions WHERE tenant_id=? AND booking_id=?").get(tenantId,bookingId);
  if(!redemption)return;
@@ -407,7 +407,7 @@ const missingApprovedDocuments=(bookingId,tenantId)=>{
 const restoreLoyaltyForBooking=db.transaction((bookingId,tenantId)=>{
  const booking=db.prepare("SELECT tenant_id FROM bookings WHERE id=? AND tenant_id=?").get(bookingId,tenantId);
  if(!booking)return 0;
- const tenantId=booking.tenant_id;
+ // The supplied tenantId was verified by the booking lookup above.
  if(db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return 0;
  const redemption=db.prepare("SELECT user_id userId,points FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='redeem'").get(tenantId,bookingId);
  if(!redemption||db.prepare("SELECT id FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='refund'").get(tenantId,bookingId))return 0;
@@ -421,7 +421,7 @@ const restoreLoyaltyForBooking=db.transaction((bookingId,tenantId)=>{
 const awardLoyaltyForBooking=db.transaction((bookingId,tenantId)=>{
  const booking=db.prepare("SELECT id,tenant_id,user_id userId,status,total_price totalPrice FROM bookings WHERE id=? AND tenant_id=?").get(bookingId,tenantId);
  if(!booking||booking.status!=="completed")return 0;
- const tenantId=booking.tenant_id;
+ // The supplied tenantId was verified by the booking lookup above.
  if(!db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return 0;
  if(db.prepare("SELECT id FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='earn'").get(tenantId,bookingId))return 0;
  const settings=getLoyaltySettings(tenantId);
