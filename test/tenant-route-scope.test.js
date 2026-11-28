@@ -432,7 +432,7 @@ test("custom domain management is isolated behind platform operator authorizatio
   const dbSource = fs.readFileSync(path.join(here, "../src/db.js"), "utf8");
   assert.match(dbSource, /CREATE TABLE IF NOT EXISTS tenant_domains/);
   const tenancySource = fs.readFileSync(path.join(here, "../src/tenancy.js"), "utf8");
-  assert.match(tenancySource, /d\.status='active'/);
+  assert.match(tenancySource, /domainStatus !== "active"/);
 });
 
 test("platform domain onboarding is exposed once in the operator interface", () => {
