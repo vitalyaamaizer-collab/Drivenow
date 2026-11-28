@@ -596,7 +596,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   writeAudit(req,"booking.create","booking",result.booking.id,{carId,startDate,endDate,days,totalPrice:result.booking.total_price,discountAmount:result.booking.discount_amount,longRentalDiscount:result.booking.long_rental_discount,loyaltyPointsUsed:result.booking.loyalty_points_used,loyaltyDiscount:result.booking.loyalty_discount,extrasTotal:result.booking.extras_total});
   const attachedDocuments=db.prepare("SELECT id,document_type documentType,mime_type mimeType FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=?").all(req.tenant.tenantId,result.booking.id,req.user.id);
   for(const doc of attachedDocuments)writeAudit(req,"document.booking.attach","document",doc.id,{bookingId:result.booking.id,documentType:doc.documentType,mimeType:doc.mimeType,source:"profile"});
-  notifyAdmin(`Новая бронь TopAvto №${result.booking.id}: ${result.booking.car_name}, ${result.booking.start_date} — ${result.booking.end_date}, ${result.booking.total_price} ₽.`);
+  notifyAdmin(`Новая бронь №${result.booking.id}: ${result.booking.car_name}, ${result.booking.start_date} — ${result.booking.end_date}, ${result.booking.total_price} ₽.`,req.tenant.tenantId);
   if(result.attachedCount)notify(req.user.id,"Документы приложены","Сохранённые документы из профиля автоматически добавлены к бронированию №"+result.booking.id+" и отправлены на проверку.",req.tenant.tenantId);
   res.status(201).json({booking:bookingOut(result.booking),documentsAttached:result.attachedCount});
  }catch(e){
@@ -640,7 +640,7 @@ app.post("/api/bookings/:id/extensions",auth,(req,res)=>{
    .run(req.tenant.tenantId,id,req.user.id,booking.end_date,p.data.endDate,quote.totalPrice,quote.additionalAmount);
   const requestId=Number(result.lastInsertRowid);
   writeAudit(req,"booking.extension.request","booking_extension_request",requestId,{bookingId:id,baseEndDate:booking.end_date,requestedEndDate:p.data.endDate,additionalAmount:quote.additionalAmount});
-  notifyAdmin("TopAvto: запрос на продление аренды №"+id+" до "+p.data.endDate+". Требуется решение владельца или управляющего.");
+  notifyAdmin("Запрос на продление аренды №"+id+" до "+p.data.endDate+". Требуется решение владельца или управляющего.",req.tenant.tenantId);
   res.status(201).json({id:requestId,status:"requested",baseEndDate:booking.end_date,requestedEndDate:p.data.endDate,additionalAmount:quote.additionalAmount,quotedTotalPrice:quote.totalPrice});
  }catch(error){if(String(error.message||"").includes("UNIQUE"))return res.status(409).json({error:"Запрос на продление уже ожидает решения"});throw error}
 });
@@ -728,7 +728,7 @@ app.post("/api/bookings/:id/cancellation-request",auth,(req,res)=>{
   const result=db.prepare("INSERT INTO booking_cancellation_requests(tenant_id,booking_id,user_id,reason) VALUES(?,?,?,?)").run(req.tenant.tenantId,booking.id,req.user.id,p.data.reason);
   const requestId=Number(result.lastInsertRowid);
   writeAudit(req,"booking.cancellation_request.create","booking_cancellation_request",requestId,{bookingId:booking.id,paymentId:payment.id});
-  notifyAdmin("TopAvto: клиент запросил отмену оплаченного бронирования №"+booking.id+". Требуется решение менеджера.");
+  notifyAdmin("Клиент запросил отмену оплаченного бронирования №"+booking.id+". Требуется решение менеджера.",req.tenant.tenantId);
   res.status(201).json({id:requestId,status:"requested"});
  }catch(error){
   if(String(error.message||"").includes("UNIQUE"))return res.status(409).json({error:"Запрос на отмену уже отправлен и ожидает решения"});
@@ -1085,7 +1085,9 @@ const dispatchBookingReminders=()=>{
  }
  return {sent,today,tomorrow};
 };
-const notifyAdmin=(message)=>{
+const notifyAdmin=(message,tenantId=null)=>{
+ const topAvtoTenantId=db.prepare("SELECT id FROM tenants WHERE slug='topavto'").get()?.id;
+ if(!tenantId||tenantId!==topAvtoTenantId)return; // Other tenants need their own notification-channel configuration.
  const botToken=process.env.TELEGRAM_BOT_TOKEN,chatId=process.env.TELEGRAM_CHAT_ID;
  if(!botToken||!chatId)return;
  fetch(`https://api.telegram.org/bot${botToken}/sendMessage`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chatId,text:message,disable_web_page_preview:true})})
@@ -1129,7 +1131,7 @@ app.post("/api/payments/tbank/notification",(req,res)=>{
   db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").run(payment.id,payment.tenant_id);
   awardLoyaltyForBooking(payment.booking_id);
   notify(payment.user_id,"Оплата получена","Бронирование №"+payment.booking_id+" оплачено через Т-Банк.",payment.tenant_id);
-  notifyAdmin("TopAvto: получена оплата по бронированию №"+payment.booking_id+" — "+payment.amount+" ₽.");
+  notifyAdmin("Получена оплата по бронированию №"+payment.booking_id+" — "+payment.amount+" ₽.",payment.tenant_id);
  }else if(payload.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(status)&&payment.status==="pending"){
   db.prepare("UPDATE payments SET status='failed' WHERE id=? AND tenant_id=?").run(payment.id,payment.tenant_id);
   notify(payment.user_id,"Платёж не прошёл","Попробуйте оплатить бронирование №"+payment.booking_id+" ещё раз.",payment.tenant_id);
@@ -1179,7 +1181,7 @@ app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")
  const id=Number(db.prepare("INSERT INTO documents(tenant_id,booking_id,user_id,document_type,original_name,stored_name,mime_type) VALUES(?,?,?,?,?,?,?)") .run(req.tenant.tenantId,bookingId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype).lastInsertRowid);
  writeAudit(req,"document.booking.upload","document",id,{bookingId,documentType:type,mimeType:req.file.mimetype,sizeBytes:req.file.size});
  notify(req.user.id,"Документ загружен","Документ отправлен менеджеру на проверку.",req.tenant.tenantId);
- notifyAdmin("TopAvto: клиент загрузил "+(type==="passport"?"паспорт":"водительское удостоверение")+" по бронированию №"+bookingId+". Требуется проверка.");
+ notifyAdmin("Клиент загрузил "+(type==="passport"?"паспорт":"водительское удостоверение")+" по бронированию №"+bookingId+". Требуется проверка.",req.tenant.tenantId);
  res.status(201).json({document:{id,bookingId,documentType:type,status:"pending"}});
 }));
 app.get("/api/bookings/:id/documents",auth,(req,res)=>{
@@ -1494,7 +1496,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
   writeAudit(req,"vehicle.inspection","booking",id,{eventType:p.data.eventType,odometerKm:p.data.odometerKm,fuelLevel:p.data.fuelLevel,photoCount:files.length});
   if(p.data.eventType==="return")db.prepare("UPDATE bookings SET status='completed' WHERE id=? AND tenant_id=? AND status='confirmed'").run(id,req.tenant.tenantId);
   notify(b.user_id,p.data.eventType==="handover"?"Автомобиль выдан":"Автомобиль возвращён",`Менеджер зарегистрировал ${p.data.eventType==="handover"?"выдачу":"возврат"} автомобиля по бронированию №${id}.`,req.tenant.tenantId);
-  notifyAdmin("TopAvto: "+(p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".");
+  notifyAdmin((p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".",req.tenant.tenantId);
   res.status(201).json({ok:true,eventId,photoCount:files.length});
  }catch(error){cleanup();if(error.code==="ODOMETER_REGRESSION")return res.status(409).json({error:error.message,currentOdometerKm:error.currentOdometerKm});console.error("Vehicle inspection save failed:",error.message);return res.status(500).json({error:"Не удалось сохранить осмотр"});}
 }));
@@ -1537,7 +1539,7 @@ app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>up
    return {incidentId,penaltyId,repairExpenseId:null};
   })();
   if(result.penaltyId)notify(booking.userId,"Дополнительный платёж",`По бронированию №${bookingId} добавлено начисление за инцидент. Сумма: ${p.data.amount} ₽.`,req.tenant.tenantId);
-  notifyAdmin("TopAvto: зафиксирован инцидент по бронированию №"+bookingId+". Тип: "+p.data.incidentType+".");
+  notifyAdmin("Зафиксирован инцидент по бронированию №"+bookingId+". Тип: "+p.data.incidentType+".",req.tenant.tenantId);
   writeAudit(req,"incident.create","vehicle_incident",result.incidentId,{bookingId,carId:booking.carId,incidentType:p.data.incidentType,incidentDate:p.data.incidentDate,amount:p.data.amount,repairCost:p.data.repairCost,chargeCustomer,photoAttached:!!req.file,penaltyId:result.penaltyId,repairExpenseId:result.repairExpenseId});
   res.status(201).json(result);
  }catch(error){
@@ -1635,7 +1637,7 @@ app.post("/api/admin/bookings/:id/penalties",auth,financeAccess,(req,res)=>{
  if(!p.success)return res.status(400).json({error:"Укажите причину и сумму штрафа"});const id=Number(req.params.id),b=db.prepare("SELECT user_id FROM bookings WHERE id=?").get(id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});const r=db.prepare("INSERT INTO penalties(booking_id,reason,amount) VALUES(?,?,?)").run(id,p.data.reason,p.data.amount);
  notify(b.user_id,"Дополнительный платёж",`По бронированию №${id} добавлено начисление: ${p.data.reason}. Сумма: ${p.data.amount}.`,req.tenant.tenantId);
- notifyAdmin("TopAvto: по бронированию №"+id+" добавлено дополнительное начисление "+p.data.amount+" ₽.");const penaltyId=Number(r.lastInsertRowid);writeAudit(req,"penalty.create","penalty",penaltyId,{bookingId:id,amount:p.data.amount});res.status(201).json({id:penaltyId});
+ notifyAdmin("По бронированию №"+id+" добавлено дополнительное начисление "+p.data.amount+" ₽.",req.tenant.tenantId);const penaltyId=Number(r.lastInsertRowid);writeAudit(req,"penalty.create","penalty",penaltyId,{bookingId:id,amount:p.data.amount});res.status(201).json({id:penaltyId});
 });
 app.get("/api/admin/finance-summary",auth,financeAccess,(req,res)=>{
  const from=String(req.query.from||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
@@ -1713,7 +1715,7 @@ app.post("/api/admin/payments/:id/refunds",auth,financeAccess,(req,res)=>{
  const result=db.prepare("INSERT INTO payment_refunds(tenant_id,payment_id,amount,reason,status,requested_by) VALUES(?,?,?,?,'requested',?)").run(req.tenant.tenantId,paymentId,p.data.amount,p.data.reason,req.user.id);
  const refundId=Number(result.lastInsertRowid);
  writeAudit(req,"payment.refund.request","payment_refund",refundId,{paymentId,bookingId:payment.bookingId,amount:p.data.amount});
- notifyAdmin("TopAvto: создан запрос возврата №"+refundId+" по платежу №"+paymentId+" на сумму "+p.data.amount+" ₽. Возврат не выполнен автоматически.");
+ notifyAdmin("Создан запрос возврата №"+refundId+" по платежу №"+paymentId+" на сумму "+p.data.amount+" ₽. Возврат не выполнен автоматически.",req.tenant.tenantId);
  res.status(201).json({id:refundId,status:"requested"});
 });
 app.patch("/api/admin/refunds/:id/status",auth,financeAccess,(req,res)=>{
