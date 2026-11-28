@@ -445,3 +445,24 @@ test("platform domain onboarding is exposed once in the operator interface", () 
   assert.equal((page.match(/id="auditRows"/g)||[]).length,1,"audit table must not be duplicated");
   assert.equal((page.match(/id="domainForm"/g)||[]).length,1,"domain form must be unique");
 });
+
+
+test("second-tenant onboarding and access require a clean isolation preflight", () => {
+  const readiness = fs.readFileSync(path.join(here, "../src/tenant-readiness.js"), "utf8");
+  assert.match(readiness, /TENANT_OWNED_TABLES/);
+  assert.match(readiness, /tenant_id default/);
+  assert.match(readiness, /missing tenant insert guard/);
+  assert.match(server, /TENANT_ISOLATION_PREFLIGHT_BLOCKED/);
+  assert.match(server, /TENANT_ISOLATION_PREFLIGHT_SKIP_FOR_TESTS/);
+  const create = section('app.post("/api/platform/tenants"', 'app.patch("/api/platform/tenants/:id/plan"');
+  assert.match(create, /secondTenantIsolationBlockers/);
+  const auth = section("function auth(", "const hasFullStaffAccess");
+  assert.match(auth, /req\.tenant\.tenantSlug!=="topavto"/);
+  assert.match(auth, /secondTenantIsolationBlockers/);
+  const status = section('app.patch("/api/platform/tenants/:id/status"', 'app.get("/api/admin/session"');
+  assert.match(status, /secondTenantIsolationBlockers/);
+  const verify = section('app.post("/api/platform/domains/:id/verify"', 'app.delete("/api/platform/domains/:id"');
+  assert.match(verify, /secondTenantIsolationBlockers/);
+  const smoke = fs.readFileSync(path.join(here, "../scripts/browser-smoke.js"), "utf8");
+  assert.match(smoke, /TENANT_ISOLATION_PREFLIGHT_SKIP_FOR_TESTS:"true"/);
+});
