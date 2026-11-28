@@ -131,6 +131,16 @@ try {
   assert.equal(await admin.locator('[data-action="downloadBackup"]').count(),0,"backup action should remain out of the tenant UI while storage is deferred");
   const adminResponsiveWidths=await assertResponsiveWidths(admin,"admin panel");
   await admin.setViewportSize({width:1365,height:900});
+  const combinedTabs={rentals:["bookingsTab","calendarTab"],crm:["customersTab","documentsTab","followupsTab"],reports:["financeTab","analyticsTab"]};
+  for(const tab of Object.keys(combinedTabs)){
+    await admin.locator("[data-tab="+tab+"]").click();
+    const visible=await admin.evaluate((ids)=>ids.every(id=>!document.getElementById(id).classList.contains("hidden")),combinedTabs[tab]);
+    assert.equal(visible,true,"combined workspace panels must all be visible: "+tab);
+    const links=await admin.locator(".workspace-shortcuts a").count();
+    assert.ok(links>=2,"workspace shortcuts must be visible: "+tab);
+    await assertResponsiveWidths(admin,tab+" workspace");
+    await admin.setViewportSize({width:1365,height:900});
+  }
   for(const tab of ["overview","finance","calendar","bookings","cars","customers","documents","staff","promos","extras","audit","loyalty"]){
     const button=admin.locator(`[data-tab="${tab}"]`).first();
     if(await button.count()){
