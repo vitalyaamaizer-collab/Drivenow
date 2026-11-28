@@ -367,6 +367,7 @@ try {
   for(const context of browser.contexts())for(const page of context.pages()){
     try{cspViolations.push(...await page.evaluate(()=>window.__cspViolations||[]));}catch{}
   }
+  assert.deepEqual(cspViolations,[],"CSP report-only violations must be resolved before enforcement");
   await platform.close();
 
   const cookies=await admin.context().cookies(base + "/api");
