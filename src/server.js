@@ -625,9 +625,9 @@ app.post("/api/bookings/:id/extensions",auth,(req,res)=>{
  if(p.data.endDate<=booking.end_date)return res.status(400).json({error:"Новая дата возврата должна быть позже текущей"});
  const today=new Date().toISOString().slice(0,10);
  if(booking.end_date<today)return res.status(409).json({error:"Срок аренды уже завершён. Свяжитесь с менеджером"});
- const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND id<>? AND status IN ('confirmed','completed') AND (review_status='approved' OR review_status IS NULL) AND start_date<? AND end_date>? LIMIT 1").get(booking.car_id,id,p.data.endDate,booking.end_date);
+ const overlap=db.prepare("SELECT id FROM bookings WHERE tenant_id=? AND car_id=? AND id<>? AND status IN ('confirmed','completed') AND (review_status='approved' OR review_status IS NULL) AND start_date<? AND end_date>? LIMIT 1").get(req.tenant.tenantId,booking.car_id,id,p.data.endDate,booking.end_date);
  if(overlap)return res.status(409).json({error:"Автомобиль уже забронирован после текущей даты возврата"});
- const maintenance=db.prepare("SELECT id FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) LIMIT 1").get(booking.car_id,p.data.endDate,booking.end_date);
+ const maintenance=db.prepare("SELECT id FROM vehicle_maintenance WHERE tenant_id=? AND car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) LIMIT 1").get(req.tenant.tenantId,booking.car_id,p.data.endDate,booking.end_date);
  if(maintenance)return res.status(409).json({error:"В этот период запланировано обслуживание автомобиля"});
  const pending=db.prepare("SELECT id FROM booking_extension_requests WHERE tenant_id=? AND booking_id=? AND status='requested'").get(req.tenant.tenantId,id);
  if(pending)return res.status(409).json({error:"Запрос на продление уже ожидает решения"});
