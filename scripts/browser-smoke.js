@@ -211,8 +211,6 @@ try {
   const operatorHash=bcrypt.hashSync(operatorPassword,10);
   const operatorId=Number(testDb.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'customer')").run("Platform Operator",operatorEmail,operatorHash).lastInsertRowid);
   assert.equal(testDb.prepare("SELECT COUNT(*) count FROM tenant_memberships WHERE user_id=?").get(operatorId).count,0);
-  const ownerEmail=testDb.prepare("SELECT email FROM users WHERE name=? AND role='customer' ORDER BY id DESC").get("Browser Test Client")?.email;
-  assert.ok(ownerEmail,"browser-created customer must exist as a tenant owner candidate");
   testDb.prepare("INSERT INTO platform_admins(user_id,status) VALUES(?,'active')").run(operatorId);
   testDb.close();
 
@@ -234,9 +232,21 @@ try {
   assert.equal(tenantCreate,401,"platform session must not authenticate tenant admin endpoints");
   await platform.locator("#tenantName").fill("Browser Test Rental");
   await platform.locator("#tenantSlug").fill("browser-rent");
-  await platform.locator("#ownerEmail").fill(ownerEmail);
+  const newOwnerEmail="new-platform-owner@example.test";
+  await platform.locator("#ownerName").fill("Browser Platform Owner");
+  await platform.locator("#ownerEmail").fill(newOwnerEmail);
   await platform.locator("#planCode").selectOption("starter");
   await platform.locator("#createButton").click();
+  await platform.locator("#credentialNotice:not(.hidden)").waitFor({timeout:10000});
+  const temporaryPassword=await platform.locator("#temporaryPassword").inputValue();
+  assert.ok(temporaryPassword.length>=24,"new tenant owner must receive a one-time temporary password");
+  const verifyDb=new Database(databaseFile,{readonly:true});
+  const newOwner=verifyDb.prepare("SELECT id,must_change_password mustChangePassword FROM users WHERE email=?").get(newOwnerEmail);
+  assert.ok(newOwner,"platform onboarding must create the owner account");
+  assert.equal(newOwner.mustChangePassword,1,"new owner must change the temporary password");
+  const ownerMembership=verifyDb.prepare("SELECT tenant_role tenantRole FROM tenant_memberships WHERE tenant_id=(SELECT id FROM tenants WHERE slug=?) AND user_id=?").get("browser-rent",newOwner.id);
+  assert.equal(ownerMembership.tenantRole,"owner");
+  verifyDb.close();
   await platform.locator("#tenantRows").getByText("Browser Test Rental").waitFor({timeout:10000});
   const newTenantRow=platform.locator("#tenantRows tr").filter({hasText:"Browser Test Rental"});
   await newTenantRow.locator('[data-status-id]').selectOption("active");
