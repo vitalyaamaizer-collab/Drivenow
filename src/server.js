@@ -490,7 +490,7 @@ app.get("/api/cars/:id/availability",(req,res)=>{
  }
  const span=diff(from,to);
  if(span<1||span>120)return res.status(400).json({error:"Период календаря должен быть от 1 до 120 дней"});
- const car=db.prepare("SELECT id FROM cars WHERE id=? AND active=1").get(carId);
+ const car=db.prepare("SELECT id FROM cars WHERE id=? AND tenant_id=? AND active=1").get(carId,req.tenant.tenantId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const booked=db.prepare("SELECT start_date startDate,end_date endDate FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? ORDER BY start_date")
   .all(carId,to,from).map(x=>({...x,source:"booking"}));
@@ -530,7 +530,7 @@ app.post("/api/bookings",auth,(req,res)=>{
  if(!isDateOnly(startDate)||!isDateOnly(endDate))return res.status(400).json({error:"Укажите существующие календарные даты"});
  if(days<1)return res.status(400).json({error:"Дата окончания должна быть позже даты начала"});
  if(startDate<today)return res.status(400).json({error:"Нельзя выбрать прошедшую дату"});
- const car=db.prepare("SELECT * FROM cars WHERE id=? AND active=1").get(carId);
+ const car=db.prepare("SELECT * FROM cars WHERE id=? AND tenant_id=? AND active=1").get(carId,req.tenant.tenantId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const copiedFiles=[];
  const tx=db.transaction(()=>{
@@ -612,7 +612,7 @@ const extensionQuote=booking=>{
 app.post("/api/bookings/:id/extensions",auth,(req,res)=>{
  const p=z.object({endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/)}).safeParse(req.body);
  if(!p.success||!isDateOnly(p.data?.endDate))return res.status(400).json({error:"Укажите корректную новую дату возврата"});
- const id=Number(req.params.id),booking=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(id,req.user.id);
+ const id=Number(req.params.id),booking=db.prepare("SELECT * FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(id,req.tenant.tenantId,req.user.id);
  if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
  if(booking.status!=="confirmed"||booking.review_status!=="approved")return res.status(409).json({error:"Продлить можно только подтверждённую бронь"});
  if(p.data.endDate<=booking.end_date)return res.status(400).json({error:"Новая дата возврата должна быть позже текущей"});
@@ -682,7 +682,7 @@ app.patch("/api/admin/extension-requests/:id",auth,admin,(req,res)=>{
 app.get("/api/bookings/:id/history",auth,(req,res)=>{
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер заявки"});
- const booking=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(id,req.user.id);
+ const booking=db.prepare("SELECT id FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(id,req.tenant.tenantId,req.user.id);
  if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
  const history=db.prepare("SELECT h.id,h.from_status fromStatus,h.to_status toStatus,h.reason,h.actor_role actorRole,h.created_at createdAt FROM booking_status_history h WHERE h.booking_id=? ORDER BY h.id ASC").all(id);
  res.json({bookingId:id,history});
@@ -693,7 +693,7 @@ app.get("/api/bookings",auth,(req,res)=>{
   (SELECT cr.status FROM booking_cancellation_requests cr WHERE cr.booking_id=b.id ORDER BY cr.id DESC LIMIT 1) cancellationRequestStatus,
   (SELECT s.signed_at FROM contract_signatures s WHERE s.booking_id=b.id) contractSignedAt,
   (SELECT s.signer_name FROM contract_signatures s WHERE s.booking_id=b.id) contractSignerName
- FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.user_id=? ORDER BY b.created_at DESC`).all(req.user.id);
+ FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.user_id=? ORDER BY b.created_at DESC`).all(req.user.id);
  res.json({bookings:rows.map(b=>({...bookingOut(b),cancellationRequestStatus:b.cancellationRequestStatus||null,contractSignedAt:b.contractSignedAt||null,contractSignerName:b.contractSignerName||null,extras:getBookingExtras(b.id)}))});
 });
 app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
@@ -907,7 +907,7 @@ app.get("/api/admin/overview",auth,admin,(req,res)=>{
  };
  res.json({bookings:{...totals,...paid},customers,cars,utilization,recent,monthly,operations});
 });
-app.get("/api/admin/cars",auth,fleetReadAccess,(_,res)=>res.json({cars:db.prepare("SELECT * FROM cars ORDER BY id DESC").all().map(c=>({...carOut(c),active:!!c.active}))}));
+app.get("/api/admin/cars",auth,fleetReadAccess,(_,res)=>res.json({cars:db.prepare("SELECT * FROM cars WHERE tenant_id=? ORDER BY id DESC").all(req.tenant.tenantId).map(c=>({...carOut(c),active:!!c.active}))}));
 app.post("/api/admin/cars",auth,admin,(req,res)=>{
  const p=carSchema.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Проверьте поля автомобиля"});
  const c=p.data,price7=c.price7To13??null,price14=c.price14Plus??null;
@@ -927,7 +927,7 @@ app.put("/api/admin/cars/:id",auth,admin,(req,res)=>{
  res.json({ok:true});
 });
 app.delete("/api/admin/cars/:id",auth,admin,(req,res)=>{
- const id=Number(req.params.id),car=db.prepare("SELECT id,active FROM cars WHERE id=?").get(id);
+ const id=Number(req.params.id),car=db.prepare("SELECT id,active FROM cars WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const used=db.prepare("SELECT COUNT(*) count FROM bookings WHERE car_id=? AND status='confirmed'").get(id).count;
  if(used)return res.status(409).json({error:"Есть активные бронирования. Сначала завершите или отмените их."});
