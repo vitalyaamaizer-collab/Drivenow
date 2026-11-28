@@ -10,7 +10,7 @@
 <body>
 <div id="loginView" class="login-wrap"><form id="loginForm" class="login">
 <div class="brand">TOPAVTO · PLATFORM</div><h1>Кабинет оператора</h1><p class="muted">Центральная панель оператора: подключение и контроль всех автопрокатов. Это не кабинет отдельной компании. Доступ только назначенным операторам.</p><p class="small"><a href="/business.html" class="link-accent">Вы владелец или управляющий автопроката? Перейти в кабинет компании →</a></p>
-<label for="email">Рабочий email</label><input id="email" type="email" autocomplete="username" required>
+<label for="phone">Номер телефона</label><input id="phone" type="tel" inputmode="tel" autocomplete="username" required placeholder="+7 900 000-00-00">
 <label for="password">Пароль</label><input id="password" type="password" autocomplete="current-password" required>
 <div id="loginError" class="error"></div><button id="loginButton" class="btn full-width">Войти</button>
 </form></div>
@@ -22,19 +22,19 @@
 </form></div>
 <div id="app" class="shell hidden">
 <aside><div><div class="brand">TOPAVTO <span class="brand-accent-soft">PLATFORM</span></div><div class="muted">Центральная панель оператора платформы</div></div><div class="side-foot">Изолированное управление организациями<br>Персональные документы недоступны</div></aside>
-<main class="main"><header class="top"><strong>Организации</strong><div class="top-actions"><span id="operatorEmail" class="small"></span><button id="logout" class="btn secondary">Выйти</button></div></header>
+<main class="main"><header class="top"><strong>Организации</strong><div class="top-actions"><span id="operatorPhone" class="small"></span><button id="logout" class="btn secondary">Выйти</button></div></header>
 <div class="content">
 <div class="heading"><div><h1>Управление автопрокатами</h1><div class="muted">Подключение компаний и контроль доступа к платформе</div></div><button id="refresh" class="btn secondary">Обновить список</button></div>
 <div class="stats"><div class="stat"><span>Всего организаций</span><b id="totalCount">—</b></div><div class="stat"><span>Активные</span><b id="activeCount">—</b></div><div class="stat"><span>На испытательном сроке</span><b id="trialCount">—</b></div></div>
 <section class="panel panel-spaced-bottom"><div class="panel-head"><div><h2>Готовность к подключению второго автопроката</h2><div class="small">Проверка изоляции данных, файлов, резервных копий и фоновых процессов.</div></div><button id="refreshReadiness" class="btn secondary" type="button">Проверить ещё раз</button></div><div id="readinessState" class="empty">Проверяем готовность…</div><div id="readinessBlockers"></div></section>
-<section class="panel panel-spaced-bottom"><div class="panel-head"><div><h2>Подключить организацию</h2><div class="small">Можно подключить существующий аккаунт или создать новый по имени и email.</div></div></div>
+<section class="panel panel-spaced-bottom"><div class="panel-head"><div><h2>Подключить организацию</h2><div class="small">Можно подключить существующий аккаунт по телефону или создать новый.</div></div></div>
 <form id="createForm" class="form-grid">
 <div class="field"><label for="tenantName">Название компании</label><input id="tenantName" required minlength="2" maxlength="120" placeholder="Например, Автопрокат Север"></div>
 <div class="field"><label for="tenantSlug">Идентификатор</label><input id="tenantSlug" required maxlength="50" pattern="[a-z0-9][a-z0-9-]*[a-z0-9]|[a-z0-9]" placeholder="sever-rent"></div>
-<div class="field"><label for="ownerName">Имя владельца (если новый)</label><input id="ownerName" maxlength="80" placeholder="Имя и фамилия"></div><div class="field"><label for="ownerEmail">Email владельца</label><input id="ownerEmail" type="email" required placeholder="owner@example.com"></div>
+<div class="field"><label for="ownerName">Имя владельца (если новый)</label><input id="ownerName" maxlength="80" placeholder="Имя и фамилия"></div><div class="field"><label for="ownerPhone">Телефон владельца</label><input id="ownerPhone" type="tel" inputmode="tel" required placeholder="+7 900 000-00-00"></div>
 <div class="field"><label for="planCode">Тариф</label><select id="planCode"><option value="starter">Starter</option><option value="business">Business</option><option value="pro">Pro</option></select></div>
 <div class="submit-field"><button id="createButton" class="btn">Создать компанию</button></div>
-</form><div id="createError" class="error"></div><div id="credentialNotice" class="notice hidden"></div><div class="notice">Если аккаунта владельца ещё нет, укажите его имя: система создаст аккаунт и покажет временный пароль один раз. Владелец войдёт по email через рабочий вход и сменит пароль. Перед подключением второй компании платформа проверит изоляцию данных; если останутся блокеры, форма покажет список и не даст открыть доступ к новой организации. Для публичного адреса добавьте домен в разделе ниже, подтвердите DNS TXT и настройте TLS.</div>
+</form><div id="createError" class="error"></div><div id="credentialNotice" class="notice hidden"></div><div class="notice">Если аккаунта владельца ещё нет, укажите его имя: система создаст аккаунт и покажет временный пароль один раз. Владелец войдёт по номеру телефона и сменит временный пароль. Перед подключением второй компании платформа проверит изоляцию данных; если останутся блокеры, форма покажет список и не даст открыть доступ к новой организации. Для публичного адреса добавьте домен в разделе ниже, подтвердите DNS TXT и настройте TLS.</div>
 </section>
 <section class="panel"><div class="panel-head"><div><h2>Реестр организаций</h2><div class="small">Здесь отображаются только данные реестра и число активных сотрудников. Тарифная метка не запускает оплату или биллинг.</div></div><span id="updatedAt" class="small"></span></div>
 <div id="tableState" class="empty">Загрузка списка…</div><div class="table-wrap hidden" id="tableWrap"><table><thead><tr><th>Организация</th><th>Статус</th><th>Тариф</th><th>Сотрудники</th><th>Создана</th><th>Действие</th></tr></thead><tbody id="tenantRows"></tbody></table></div>
