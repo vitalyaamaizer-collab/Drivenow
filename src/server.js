@@ -386,22 +386,26 @@ const missingApprovedDocuments=bookingId=>{
  return ["passport","driver_license"].filter(type=>!rows.some(doc=>doc.documentType===type&&doc.status==="approved"));
 };
 const restoreLoyaltyForBooking=db.transaction(bookingId=>{
- if(db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId))return 0;
- const redemption=db.prepare("SELECT user_id userId,points FROM loyalty_ledger WHERE booking_id=? AND event_type='redeem'").get(bookingId);
- if(!redemption||db.prepare("SELECT id FROM loyalty_ledger WHERE booking_id=? AND event_type='refund'").get(bookingId))return 0;
+ const booking=db.prepare("SELECT tenant_id FROM bookings WHERE id=?").get(bookingId);
+ if(!booking)return 0;
+ const tenantId=booking.tenant_id;
+ if(db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return 0;
+ const redemption=db.prepare("SELECT user_id userId,points FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='redeem'").get(tenantId,bookingId);
+ if(!redemption||db.prepare("SELECT id FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='refund'").get(tenantId,bookingId))return 0;
  const points=Math.abs(redemption.points),user=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(redemption.userId);
  if(!user||points<=0)return 0;
  const balance=user.loyalty_points+points;
  db.prepare("UPDATE users SET loyalty_points=? WHERE id=?").run(balance,redemption.userId);
- db.prepare("INSERT INTO loyalty_ledger(user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,'refund',?,?,?)").run(redemption.userId,bookingId,points,balance,points);
+ db.prepare("INSERT INTO loyalty_ledger(tenant_id,user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,?,'refund',?,?,?)").run(tenantId,redemption.userId,bookingId,points,balance,points);
  return points;
 });
 const awardLoyaltyForBooking=db.transaction(bookingId=>{
- const booking=db.prepare("SELECT id,user_id userId,status,total_price totalPrice FROM bookings WHERE id=?").get(bookingId);
+ const booking=db.prepare("SELECT id,tenant_id,user_id userId,status,total_price totalPrice FROM bookings WHERE id=?").get(bookingId);
  if(!booking||booking.status!=="completed")return 0;
- if(!db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId))return 0;
- if(db.prepare("SELECT id FROM loyalty_ledger WHERE booking_id=? AND event_type='earn'").get(bookingId))return 0;
- const settings=getLoyaltySettings();
+ const tenantId=booking.tenant_id;
+ if(!db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return 0;
+ if(!db.prepare("SELECT id FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='earn'").get(tenantId,bookingId))return 0;
+ const settings=getLoyaltySettings(tenantId);
  if(!settings.earnPercent)return 0;
  const points=Math.floor(booking.totalPrice*settings.earnPercent/100);
  if(points<=0)return 0;
@@ -409,7 +413,7 @@ const awardLoyaltyForBooking=db.transaction(bookingId=>{
  if(!user)return 0;
  const balance=user.loyalty_points+points;
  db.prepare("UPDATE users SET loyalty_points=? WHERE id=?").run(balance,booking.userId);
- db.prepare("INSERT INTO loyalty_ledger(user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,'earn',?,?,?)").run(booking.userId,bookingId,points,balance,booking.totalPrice);
+ db.prepare("INSERT INTO loyalty_ledger(tenant_id,user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,?,'earn',?,?,?)").run(tenantId,booking.userId,bookingId,points,balance,booking.totalPrice);
  return points;
 });
 
