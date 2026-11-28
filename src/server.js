@@ -702,7 +702,7 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
  if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером TopAvto."});
- db.prepare("UPDATE bookings SET status='cancelled' WHERE id=?").run(b.id);db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?,?)").run(b.id,b.review_status==="pending"?"pending_review":b.status,"cancelled","Отмена по запросу клиента",req.user.id,"customer");releasePromoRedemption(b.id);restoreLoyaltyForBooking(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
+ db.prepare("UPDATE bookings SET status='cancelled' WHERE id=? AND tenant_id=?").run(b.id,req.tenant.tenantId);db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?,?)").run(req.tenant.tenantId,b.id,b.review_status==="pending"?"pending_review":b.status,"cancelled","Отмена по запросу клиента",req.user.id,"customer");releasePromoRedemption(b.id);restoreLoyaltyForBooking(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
 });
 app.post("/api/bookings/:id/cancellation-request",auth,(req,res)=>{
  const p=z.object({reason:z.string().trim().min(3).max(500)}).safeParse(req.body);
