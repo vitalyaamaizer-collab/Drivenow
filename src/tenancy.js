@@ -99,6 +99,9 @@ export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TE
     throw new TenantContextError("TENANT_HOST_REQUIRED", 400, "Не удалось определить адрес автопроката");
   }
   const host = normalizeTenantHostname(rawHost);
+  if (!host) {
+    throw new TenantContextError("TENANT_HOST_REQUIRED", 400, "Не удалось определить корректный адрес автопроката");
+  }
 
   // A registered domain is unavailable until DNS ownership is verified.
   if (host) {
