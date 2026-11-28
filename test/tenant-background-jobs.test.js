@@ -85,7 +85,7 @@ function makeDb() {
   return db;
 }
 
-test("reminder worker joins cars through the same tenant and stores tenant_id on every reminder", () => {
+test("SQLite reminder-isolation model joins cars within each tenant and stores tenant_id on reminders", () => {
   const db = makeDb();
   try {
     const rows = db.prepare(`
@@ -120,7 +120,7 @@ test("reminder worker joins cars through the same tenant and stores tenant_id on
   }
 });
 
-test("tenant-scoped reminder dispatch cannot read another tenant's bookings", () => {
+test("SQLite reminder-isolation model cannot read another tenant's bookings", () => {
   const db = makeDb();
   try {
     const query = db.prepare(`
@@ -141,7 +141,7 @@ test("tenant-scoped reminder dispatch cannot read another tenant's bookings", ()
   }
 });
 
-test("pending booking expiry updates only the selected tenant booking and writes tenant-local history", () => {
+test("SQLite booking-expiry isolation model updates only the selected tenant booking and writes tenant-local history", () => {
   const db = makeDb();
   try {
     const expired = db.prepare(`
