@@ -2092,8 +2092,8 @@ app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
   const overlap=db.prepare("SELECT id FROM bookings WHERE tenant_id=? AND car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(req.tenant.tenantId,p.data.carId,endDate,p.data.dueDate);
   if(overlap)return res.status(409).json({error:"Период ТО пересекается с подтверждённой бронью"});
  }
- const r=db.prepare("INSERT INTO vehicle_maintenance(car_id,maintenance_type,description,due_date,end_date,blocks_booking,odometer_km,cost) VALUES(?,?,?,?,?,?,?,?)")
-  .run(p.data.carId,p.data.type,p.data.description,p.data.dueDate,endDate,p.data.blocksBooking?1:0,p.data.odometerKm??null,p.data.cost);
+ const r=db.prepare("INSERT INTO vehicle_maintenance(tenant_id,car_id,maintenance_type,description,due_date,end_date,blocks_booking,odometer_km,cost) VALUES(?,?,?,?,?,?,?,?,?)")
+  .run(req.tenant.tenantId,p.data.carId,p.data.type,p.data.description,p.data.dueDate,endDate,p.data.blocksBooking?1:0,p.data.odometerKm??null,p.data.cost);
  const maintenanceId=Number(r.lastInsertRowid);writeAudit(req,"maintenance.create","vehicle_maintenance",maintenanceId,{carId:p.data.carId,type:p.data.type,dueDate:p.data.dueDate,endDate,blocksBooking:p.data.blocksBooking,cost:p.data.cost});
  res.status(201).json({id:maintenanceId});
 });
@@ -2108,7 +2108,7 @@ app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
  }
  let completedOdometerKm=p.data.status==="completed"?(p.data.completedOdometerKm??current.completed_odometer_km??null):null;
  if(completedOdometerKm!==null){
-  const latest=db.prepare("SELECT COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.tenant_id=e.tenant_id AND oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) odometerKm FROM vehicle_events e WHERE e.car_id=? ORDER BY e.id DESC LIMIT 1").get(current.car_id);
+  const latest=db.prepare("SELECT COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.tenant_id=e.tenant_id AND oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) odometerKm FROM vehicle_events e WHERE e.tenant_id=? AND e.car_id=? ORDER BY e.id DESC LIMIT 1").get(req.tenant.tenantId,current.car_id);
   if(latest&&completedOdometerKm<latest.odometerKm)return res.status(409).json({error:"Пробег при выполнении ТО не может быть меньше последнего зафиксированного пробега ("+latest.odometerKm+" км)"});
  }
  const completedAt=p.data.status==="completed"?"CURRENT_TIMESTAMP":"NULL";
@@ -2118,12 +2118,12 @@ app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
 });
 app.post("/api/bookings/:id/signature",auth,(req,res)=>{
  const p=z.object({signerName:z.string().trim().min(2).max(100),accepted:z.literal(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Подтвердите согласие и укажите ФИО"});
- const id=Number(req.params.id),b=db.prepare("SELECT id,status,review_status reviewStatus FROM bookings WHERE id=? AND user_id=?").get(id,req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ const id=Number(req.params.id),b=db.prepare("SELECT id,status,review_status reviewStatus FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(id,req.tenant.tenantId,req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  if(b.status!=="confirmed"||b.reviewStatus!=="approved")return res.status(409).json({error:"Подтверждение договора доступно после проверки документов и подтверждения бронирования менеджером"});
- db.prepare(`INSERT INTO contract_signatures(booking_id,user_id,signer_name,accepted,ip_hash) VALUES(?,?,?,?,?) ON CONFLICT(booking_id) DO UPDATE SET signer_name=excluded.signer_name,accepted=1,signed_at=CURRENT_TIMESTAMP,ip_hash=excluded.ip_hash`).run(id,req.user.id,p.data.signerName,1,crypto.createHash("sha256").update(String(req.ip)).digest("hex"));
- res.json({ok:true,signedAt:db.prepare("SELECT signed_at signedAt FROM contract_signatures WHERE booking_id=?").get(id).signedAt,notice:"Зафиксировано подтверждение в приложении; это не квалифицированная электронная подпись."});
+ db.prepare(`INSERT INTO contract_signatures(tenant_id,booking_id,user_id,signer_name,accepted,ip_hash) VALUES(?,?,?,?,?,?) ON CONFLICT(booking_id) DO UPDATE SET signer_name=excluded.signer_name,accepted=1,signed_at=CURRENT_TIMESTAMP,ip_hash=excluded.ip_hash`).run(req.tenant.tenantId,id,req.user.id,p.data.signerName,1,crypto.createHash("sha256").update(String(req.ip)).digest("hex"));
+ res.json({ok:true,signedAt:db.prepare("SELECT signed_at signedAt FROM contract_signatures WHERE tenant_id=? AND booking_id=?").get(req.tenant.tenantId,id).signedAt,notice:"Зафиксировано подтверждение в приложении; это не квалифицированная электронная подпись."});
 });
-app.get("/api/admin/signatures",auth,operationsAccess,(_,res)=>res.json({signatures:db.prepare("SELECT s.booking_id bookingId,s.signer_name signerName,s.signed_at signedAt,u.email,b.start_date startDate,b.end_date endDate FROM contract_signatures s JOIN users u ON u.id=s.user_id JOIN bookings b ON b.id=s.booking_id ORDER BY s.signed_at DESC").all()}));
+app.get("/api/admin/signatures",auth,operationsAccess,(_,res)=>res.json({signatures:db.prepare("SELECT s.booking_id bookingId,s.signer_name signerName,s.signed_at signedAt,u.email,b.start_date startDate,b.end_date endDate FROM contract_signatures s JOIN users u ON u.id=s.user_id JOIN bookings b ON b.id=s.booking_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? ORDER BY s.signed_at DESC").all(req.tenant.tenantId)}));
 
 app.use("/api",(_,res)=>res.status(404).json({error:"API endpoint not found"}));
 app.use((err,req,res,next)=>{console.error(err);if(res.headersSent)return next(err);res.status(500).json({error:"Внутренняя ошибка сервера"});});
