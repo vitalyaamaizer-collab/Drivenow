@@ -156,11 +156,11 @@ test("all emitted notifications carry an explicit tenant identifier", () => {
 
 test("private file resolver rejects symlinks and non-regular files", () => {
   const resolver = server.slice(server.indexOf("const privateDir="), server.indexOf("const upload="));
-  assert.match(resolver, /fs\\.lstatSync\\(resolved\\)/);
-  assert.match(resolver, /stat\\.isSymbolicLink\\(\\)/);
-  assert.match(resolver, /stat\\.isFile\\(\\)/);
-  assert.match(resolver, /fs\\.realpathSync\\(resolved\\)/);
-  assert.match(resolver, /privateDirReal\\+path\\.sep/);
+  assert.match(resolver, /fs\.lstatSync\(resolved\)/);
+  assert.match(resolver, /stat\.isSymbolicLink\(\)/);
+  assert.match(resolver, /stat\.isFile\(\)/);
+  assert.match(resolver, /fs\.realpathSync\(resolved\)/);
+  assert.match(resolver, /privateDirReal\\+path\.sep/);
 });
 
 test("private document and inspection file lookups resolve through tenant-owned rows", () => {
