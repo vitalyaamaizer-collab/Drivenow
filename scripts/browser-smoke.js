@@ -67,7 +67,16 @@ try {
   assert.ok(ready,"server did not start: "+output);
   browser=await chromium.launch({headless:true});
   const mobile=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
-  const errors=[];
+  const errors=[],cspViolations=[];
+  const trackCsp=page=>page.addInitScript(()=>{
+    window.__cspViolations=[];
+    document.addEventListener("securitypolicyviolation",event=>{
+      let blockedURI=event.blockedURI||"";
+      try{const parsed=new URL(blockedURI);blockedURI=parsed.origin+parsed.pathname;}catch{}
+      window.__cspViolations.push({directive:event.effectiveDirective,blockedURI,sourceFile:(event.sourceFile||"").split("?")[0]});
+    });
+  });
+  await trackCsp(mobile);
   mobile.on("pageerror",e=>errors.push(e.message));
   await mobile.goto(base+"/",{waitUntil:"networkidle"});
   await mobile.locator("#cars .car").first().waitFor();
@@ -109,6 +118,7 @@ try {
   await contractPage.close();
 
   const admin=await browser.newPage({viewport:{width:1365,height:900}});
+  await trackCsp(admin);
   admin.on("pageerror",e=>errors.push(e.message));
   await admin.goto(base+"/admin.html",{waitUntil:"networkidle"});
   await admin.locator("#email").fill(adminEmail);
@@ -159,6 +169,7 @@ try {
 
   const staffContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
   const staff=await staffContext.newPage();
+  await trackCsp(staff);
   staff.on("pageerror",e=>errors.push(e.message));
   await staff.goto(base+"/operations.html",{waitUntil:"networkidle"});
   await staff.locator("#staffLoginEmail").fill("browser-manager@example.test");
@@ -238,6 +249,7 @@ try {
   testDb.close();
 
   const platform=await browser.newPage({viewport:{width:1365,height:900}});
+  await trackCsp(platform);
   platform.on("pageerror",e=>errors.push(e.message));
   await platform.goto(base+"/platform.html",{waitUntil:"networkidle"});
   await platform.locator("#email").fill(operatorEmail);
@@ -287,6 +299,7 @@ try {
 
   const secondTenantContext=await browser.newContext();
   const secondTenantPage=await secondTenantContext.newPage();
+  await secondTenantPage.goto(base+"/",{waitUntil:"domcontentloaded"});
   const secondTenantAuth=await secondTenantPage.evaluate(async({email,password,bookingId,carId})=>{
     const selector={"X-TopAvto-Tenant":"browser-rent"};
     const loginResponse=await fetch("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json",...selector},body:JSON.stringify({email,password,remember:true})});
@@ -351,6 +364,9 @@ try {
   assert.ok(platformCookie?.httpOnly,"platform session cookie must be HttpOnly");
   assert.equal(platformCookie.path,"/api/platform","platform cookie must be path-isolated");
   assert.deepEqual(errors,[],"browser JavaScript errors");
+  for(const context of browser.contexts())for(const page of context.pages()){
+    try{cspViolations.push(...await page.evaluate(()=>window.__cspViolations||[]));}catch{}
+  }
   await platform.close();
 
   const cookies=await admin.context().cookies(base + "/api");
@@ -359,7 +375,7 @@ try {
   assert.ok(adminCookie?.httpOnly,"admin cookie must be HttpOnly");
   assert.ok(customerCookie?.httpOnly,"customer cookie must be HttpOnly");
   assert.deepEqual(errors,[],"browser JavaScript errors");
-  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,platformConsole:true,platformSessionWithoutTenant:true,platformTenantCreate:true,platformStatusChange:true,platformPlanChange:true,platformAuditLog:true,platformResponsiveWidths,pageErrors:errors},null,2));
+  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,platformConsole:true,platformSessionWithoutTenant:true,platformTenantCreate:true,platformStatusChange:true,platformPlanChange:true,platformAuditLog:true,platformResponsiveWidths,secondTenantRuntimeIsolation:{workspace:secondTenantAuth.workspace.status,tenantBookings:secondTenantAuth.bookings.body.bookings.length,crossTenantBookingHistory:secondTenantAuth.crossTenantBookingHistory.status,crossTenantVehicleHistory:secondTenantAuth.crossTenantVehicleHistory.status,platformApi:secondTenantAuth.platformTenants.status,wrongTenantSelection:secondTenantAuth.wrongTenantSelection.status,csrf:csrfProbe.status,platformLogin:platformLoginProbe},cspReportOnly:[...new Map(cspViolations.map(item=>[JSON.stringify(item),item])).values()],pageErrors:errors},null,2));
 } catch(e) {
   console.error("TopAvto browser smoke failed:",e);
   console.error(output);
