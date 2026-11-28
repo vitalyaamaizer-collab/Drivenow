@@ -19,6 +19,7 @@ import { encryptBackupFile } from "./backup-crypto.js";
 import { db } from "./db.js";
 import { resolveTenantContext, resolvePublicTenant, normalizeTenantHostname, hasTenantDomainTxtProof, TenantContextError } from "./tenancy.js";
 import { getTenantIsolationBlockers } from "./tenant-readiness.js";
+import { getTenantTelegramConfig } from "./tenant-notifications.js";
 import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } from "./tbank.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
@@ -1365,13 +1366,14 @@ const dispatchBookingReminders=(tenantId=null)=>{
  return {sent,today,tomorrow};
 };
 const notifyAdmin=(message,tenantId=null)=>{
- const topAvtoTenantId=db.prepare("SELECT id FROM tenants WHERE slug='topavto'").get()?.id;
- if(!tenantId||tenantId!==topAvtoTenantId)return; // Other tenants need their own notification-channel configuration.
- const botToken=process.env.TELEGRAM_BOT_TOKEN,chatId=process.env.TELEGRAM_CHAT_ID;
- if(!botToken||!chatId)return;
- fetch(`https://api.telegram.org/bot${botToken}/sendMessage`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:chatId,text:message,disable_web_page_preview:true})})
+ if(!Number.isSafeInteger(Number(tenantId))||Number(tenantId)<=0)return;
+ const tenant=db.prepare("SELECT slug FROM tenants WHERE id=?").get(Number(tenantId));
+ if(!tenant)return;
+ const config=getTenantTelegramConfig(tenant.slug);
+ if(!config)return;
+ fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:config.chatId,text:message,disable_web_page_preview:true})})
   .then(response=>{if(!response.ok)throw new Error("Telegram API returned non-success");})
-  .catch(()=>console.error("Telegram operations notification failed"));
+  .catch(()=>console.error("Tenant operations notification failed"));
 };
 // A document-review request reserves the selected car for four hours only.
 const expirePendingBookingHolds=()=>{
