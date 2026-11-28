@@ -103,35 +103,37 @@ Outstanding blockers:
 
 The current preview can be used for controlled demonstration and continued testing, not as evidence that multi-tenant production operation is approved.
 
-## Additional runtime verification — exact preview commit `6f3c26f29a7df7b72a6aafa9d1c2eb5f4c9a3551`
+## Additional runtime verification — exact preview commit `f19826e530221dd2404032b4a1c397a86aca3178`
 
-The browser smoke now creates a second tenant in an isolated test database, authenticates its owner, and performs adversarial requests against existing TopAvto records. It verifies:
+The browser smoke creates a second tenant in an isolated test database, authenticates its owner, and performs adversarial requests against existing TopAvto records. It verifies:
 
 - the second tenant workspace resolves as `browser-rent`;
-- the second tenant booking list contains no TopAvto bookings;
+- the second tenant's booking and document lists contain no TopAvto records;
+- a real private PDF document is accessible to the TopAvto administrator (200), but its file route is hidden from the second tenant (404);
 - direct requests for a TopAvto booking history and vehicle condition history return 404;
 - the second tenant cannot select the TopAvto tenant context (403);
 - tenant credentials cannot call platform APIs (401), nor authenticate as a platform operator (403);
 - cross-origin cookie-authenticated mutation is rejected (403);
-- the staff session cookie is HttpOnly.
+- the staff session cookie is HttpOnly;
+- the second tenant can use its own audit and finance CSV export endpoints (200), while the finance export contains neither the TopAvto booking ID nor the TopAvto customer's name.
 
 The same browser run exercised customer, manager, operations and platform interfaces at 320, 360, 390, 430, 768, 1024, 1365 and 1920 px. It reported zero JavaScript page errors and zero CSP violations.
 
 ### Content Security Policy
 
-The report-only browser audit identified inline CSS, inline style attributes and an inline script in the platform operator page. Those assets were moved to same-origin `/css/platform.css` and `/js/platform.js`; the remaining dynamic inline style attributes were replaced with CSS classes. The policy was then switched to enforcing mode (`reportOnly:false`) with same-origin scripts/styles and inline script/style attributes disallowed.
+The report-only browser audit identified inline CSS, inline style attributes and an inline script in the platform operator page. Those assets were moved to same-origin `/css/platform.css` and `/js/platform.js`; remaining dynamic inline style attributes were replaced with CSS classes. The policy was then switched to enforcing mode (`reportOnly:false`) with same-origin scripts/styles and inline script/style attributes disallowed.
 
-The API test now checks the enforced `Content-Security-Policy` response header. The browser smoke listens for `securitypolicyviolation` events and fails if any violation is observed. On the exact commit above, the browser result was `cspReportOnly: []`, with no page errors.
+The API test checks the enforced `Content-Security-Policy` response header. The browser smoke listens for `securitypolicyviolation` events and fails if any violation is observed. On the exact commit above, the browser result contained an empty CSP violation list and no page errors.
 
 ### CI and Preview deployment
 
-On exact commit `6f3c26f29a7df7b72a6aafa9d1c2eb5f4c9a3551`, all four GitHub Actions workflows completed successfully:
+On exact commit `f19826e530221dd2404032b4a1c397a86aca3178`, all four GitHub Actions workflows completed successfully:
 
 - Validate DriveNow;
 - TopAvto tests / API integration;
 - Dependency security audit (`npm audit --audit-level=high`);
 - TopAvto browser smoke.
 
-The full Node test suite completed with **122 passed / 0 failed**. Dependency audit reported zero vulnerabilities. The Render Preview deployment `dep-dc5fmlhaekrs73dao18g` completed with status `Live`; startup logs reported `TopAvto running`.
+The full Node test suite completed with **122 passed / 0 failed**. Dependency audit reported zero vulnerabilities. The Render Preview deployment `dep-dc5fot8jo6nc73cosgp0` completed with status `Live`; startup logs reported `TopAvto running`.
 
 A successful CI run verifies the submitted checks only. It does not remove the outstanding release blockers above.
