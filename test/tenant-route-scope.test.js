@@ -160,7 +160,7 @@ test("private file resolver rejects symlinks and non-regular files", () => {
   assert.match(resolver, /stat\.isSymbolicLink\(\)/);
   assert.match(resolver, /stat\.isFile\(\)/);
   assert.match(resolver, /fs\.realpathSync\(resolved\)/);
-  assert.match(resolver, /privateDirReal\\+path\.sep/);
+  assert.match(resolver, /privateDirReal\+path\.sep/);
 });
 
 test("private document and inspection file lookups resolve through tenant-owned rows", () => {
