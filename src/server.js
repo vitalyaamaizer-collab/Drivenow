@@ -918,7 +918,7 @@ app.get("/api/admin/overview",auth,admin,(req,res)=>{
  const occupied=db.prepare(`SELECT COALESCE(SUM(MAX(0,julianday(MIN(end_date,date('now','+1 day')))-julianday(MAX(start_date,date('now','-29 days'))))),0) bookedDays FROM bookings WHERE tenant_id=? AND status IN ('confirmed','completed') AND start_date<date('now','+1 day') AND end_date>date('now','-29 days')`).get(req.tenant.tenantId).bookedDays;
  const fleetSize=Number(cars.active||0),utilization=fleetSize?Math.min(100,Math.round(occupied/(fleetSize*30)*100)):0;
  const recent=db.prepare("SELECT b.id,b.start_date startDate,b.end_date endDate,b.total_price totalPrice,b.status,b.customer_name customerName,c.name carName FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? ORDER BY b.created_at DESC LIMIT 6").all(req.tenant.tenantId);
- const monthly=db.prepare(`SELECT strftime('%Y-%m',p.paid_at) month,COUNT(*) bookings,COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))),0) revenue FROM payments p WHERE p.tenant_id=? AND p.status IN ('paid','refunded') AND p.paid_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',p.paid_at) ORDER BY month`).all(req.tenant.tenantId);
+ const monthly=db.prepare(`SELECT strftime('%Y-%m',p.paid_at) month,COUNT(*) bookings,COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.tenant_id=p.tenant_id AND r.status='processed'),0))),0) revenue FROM payments p WHERE p.tenant_id=? AND p.status IN ('paid','refunded') AND p.paid_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',p.paid_at) ORDER BY month`).all(req.tenant.tenantId);
  const today=new Date().toISOString().slice(0,10);
  const operations={
   pendingApprovals:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE tenant_id=? AND status='confirmed' AND review_status='pending'").get(req.tenant.tenantId).count||0),
@@ -1916,7 +1916,7 @@ app.get("/api/admin/finance-export/:type",auth,financeAccess,(req,res)=>{
  if(type==="profitability"){
   const utilization=fleetUtilizationForPeriod(from,to,req.tenant.tenantId);
   const rows=db.prepare(`SELECT c.id carId,c.name carName,
-   COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.tenant_id=c.tenant_id AND b.car_id=c.id AND p.tenant_id=c.tenant_id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
+   COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.tenant_id=p.tenant_id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.tenant_id=c.tenant_id AND b.car_id=c.id AND p.tenant_id=c.tenant_id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
    COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.tenant_id=c.tenant_id AND m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
    COALESCE((SELECT SUM(e.amount) FROM vehicle_expenses e WHERE e.tenant_id=c.tenant_id AND e.car_id=c.id AND e.expense_date BETWEEN ? AND ?),0) otherExpenses
   FROM cars c WHERE c.tenant_id=? AND c.active=1 ORDER BY c.name`).all(from,to,from,to,from,to,req.tenant.tenantId).map(x=>{
