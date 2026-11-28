@@ -290,3 +290,12 @@ test("platform operator bootstrap is an explicit CLI-only grant", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(here, "../package.json"), "utf8"));
   assert.equal(pkg.scripts["platform:grant-admin"], "node scripts/grant-platform-admin.js");
 });
+
+test("platform-only operators can rotate a temporary password without tenant membership", () => {
+  const password = section('app.post("/api/platform/auth/change-password"', 'app.get("/api/platform/auth/me"');
+  assert.match(password, /newPassword:z\.string\(\)\.min\(12\)/);
+  assert.match(password, /must_change_password=0/);
+  assert.match(password, /scope:"platform"/);
+  const guard = section("const platformAdmin=", 'app.get("/api/platform/tenants"');
+  assert.match(guard, /mustChangePassword/);
+});
