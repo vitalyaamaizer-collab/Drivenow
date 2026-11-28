@@ -2166,7 +2166,7 @@ app.get("/api/admin/finance-export/:type",auth,financeAccess,(req,res)=>{
  if(type==="profitability"){
   const utilization=fleetUtilizationForPeriod(from,to,req.tenant.tenantId);
   const rows=db.prepare(`SELECT c.id carId,c.name carName,
-   COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.tenant_id=p.tenant_id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.tenant_id=c.tenant_id AND b.car_id=c.id AND p.tenant_id=c.tenant_id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
+   COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.tenant_id=p.tenant_id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id AND b.tenant_id=p.tenant_id WHERE b.tenant_id=c.tenant_id AND b.car_id=c.id AND p.tenant_id=c.tenant_id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
    COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.tenant_id=c.tenant_id AND m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
    COALESCE((SELECT SUM(e.amount) FROM vehicle_expenses e WHERE e.tenant_id=c.tenant_id AND e.car_id=c.id AND e.expense_date BETWEEN ? AND ?),0) otherExpenses
   FROM cars c WHERE c.tenant_id=? AND c.active=1 ORDER BY c.name`).all(from,to,from,to,from,to,req.tenant.tenantId).map(x=>{
