@@ -21,11 +21,11 @@ function dropTenantTriggersForRebuild(db, rebuiltTables) {
   for (const trigger of triggers) {
     if (!String(trigger.name).startsWith("trg_")) continue;
     const sql = String(trigger.sql || "");
-    const referencesRebuiltTable = rebuiltTables.some(table => sql.includes(table));
-    const tenantRegistryGuard = ["trg_tenants_prevent_delete","trg_tenants_prevent_id_change"].includes(trigger.name);
-    if (referencesRebuiltTable || tenantRegistryGuard) {
-      db.exec(`DROP TRIGGER IF EXISTS "${trigger.name.replace(/"/g, '""')}"`);
-    }
+    // Schema rebuilds can temporarily remove a parent table while SQLite
+    // validates triggers on other tables. Drop the complete tenant guard set
+    // for the duration of the rebuild, then recreate it from the live schema.
+    // The application is still in startup migration and accepts no requests.
+    db.exec(`DROP TRIGGER IF EXISTS "${trigger.name.replace(/"/g, '""')}"`);
   }
 }
 
