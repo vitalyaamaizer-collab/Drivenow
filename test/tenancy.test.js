@@ -120,3 +120,23 @@ test("public signup rejects malformed domain routing configuration", () => {
       error.code === "TENANT_ROUTING_MISCONFIGURED" && error.status === 503
   );
 });
+
+
+test("allows active memberships in a trial tenant", () => {
+  const selected = selectTenantMembership([
+    membership("trial-company", { tenantId: 3, tenantStatus: "trial" })
+  ]);
+  assert.equal(selected.tenantSlug, "trial-company");
+});
+
+test("normalizes a trailing DNS dot in a mapped hostname", () => {
+  const db = fakeTenantDb([
+    { id: 2, slug: "rental-two", name: "Rental Two", status: "trial" }
+  ]);
+  const tenant = resolvePublicTenant(
+    db,
+    "RENTAL-TWO.EXAMPLE.",
+    JSON.stringify({ "rental-two.example": "rental-two" })
+  );
+  assert.equal(tenant.slug, "rental-two");
+});
