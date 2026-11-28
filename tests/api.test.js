@@ -1348,7 +1348,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(incidentPenalties.body.penalties.find(item => item.id === incident.penaltyId).status, "waived");
   assert.equal((await call("/api/admin/incidents", { headers: authHeaders })).response.status, 403);
 
-  const backupResponse = await fetch(base + "/api/admin/backup", { headers: adminHeaders });
+  const tenantBackup = await fetch(base + "/api/admin/backup", { headers: adminHeaders });
+  assert.equal(tenantBackup.status, 501, "tenant admins must not receive a whole-platform backup");
+  const unauthenticatedBackup = await fetch(base + "/api/internal/backup");
+  assert.equal(unauthenticatedBackup.status, 401, "internal backup endpoint must require its job token");
+  const backupResponse = await fetch(base + "/api/internal/backup", {
+    headers: { Authorization: "Bearer " + backupJobToken }
+  });
   assert.equal(backupResponse.status, 200);
   assert.ok((backupResponse.headers.get("content-type") || "").includes("application/octet-stream"));
   assert.equal(backupResponse.headers.get("cache-control"), "private, no-store", "sensitive backup archives must never be cached");
