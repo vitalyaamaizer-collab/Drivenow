@@ -104,10 +104,12 @@ test("vehicle inspection, photo and odometer routes enforce tenant ownership", (
   assert.match(operations, /bookings WHERE id=\? AND tenant_id=\?/);
 });
 
-test("customer notifications and Telegram alerts cannot cross tenant boundaries", () => {
+test("customer and admin notifications resolve the current tenant explicitly", () => {
   assert.match(server, /const notify=\(userId,title,body,tenantId\)/);
   assert.match(server, /notifyAdmin=\(message,tenantId=null\)/);
-  assert.match(server, /if\(!tenantId\|\|tenantId!==topAvtoTenantId\)return/);
+  assert.match(server, /SELECT slug FROM tenants WHERE id=\?/);
+  assert.match(server, /getTenantTelegramConfig\(tenant\.slug\)/);
+  assert.doesNotMatch(server, /topAvtoTenantId/);
   const webhook = section('app.post("/api/payments/tbank/notification"', 'app.get("/api/profile/documents"');
   assert.match(webhook, /payment\.tenant_id/);
 });
