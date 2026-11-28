@@ -19,6 +19,9 @@ try {
   const tenant = tenantRegistryExists
     ? db.prepare("SELECT id,slug,status FROM tenants WHERE slug='topavto'").get()
     : null;
+  const tenantCount = tenantRegistryExists
+    ? db.prepare("SELECT COUNT(*) AS count FROM tenants WHERE status IN ('active','trial')").get().count
+    : 0;
   const results = tenantTables.map(table => {
     if (!tableNames.has(table)) {
       return { table, exists: false, rowCount: null, hasTenantId: false, nullTenantRows: null, invalidTenantRows: null };
@@ -41,7 +44,9 @@ try {
         missingTenantRelationGuards.push(`${base}_parent_update`);
       }
     }
-    const hasTenantId = columns.some(column => column.name === "tenant_id");
+    const tenantIdColumn = columns.find(column => column.name === "tenant_id");
+    const hasTenantId = !!tenantIdColumn;
+    const tenantIdDefault = tenantIdColumn?.dflt_value ?? null;
     const rowCount = db.prepare(`SELECT COUNT(*) AS count FROM "${table}"`).get().count;
     let nullTenantRows = null;
     let invalidTenantRows = null;
@@ -51,7 +56,7 @@ try {
         ? db.prepare(`SELECT COUNT(*) AS count FROM "${table}" t LEFT JOIN tenants n ON n.id=t.tenant_id WHERE t.tenant_id IS NOT NULL AND n.id IS NULL`).get().count
         : null;
     }
-    return { table, exists: true, rowCount, hasTenantId, hasTenantGuards, missingTenantRelationGuards, nullTenantRows, invalidTenantRows };
+    return { table, exists: true, rowCount, hasTenantId, tenantIdDefault, hasTenantGuards, missingTenantRelationGuards, nullTenantRows, invalidTenantRows };
   });
   const usersWithoutMembership = tableNames.has("users") && tableNames.has("tenant_memberships")
     ? db.prepare(`SELECT COUNT(*) AS count FROM users u WHERE NOT EXISTS (SELECT 1 FROM tenant_memberships tm WHERE tm.user_id=u.id)`).get().count
@@ -80,6 +85,9 @@ try {
     ? { exists: true, rowCount: db.prepare("SELECT COUNT(*) AS count FROM app_settings").get().count, hasTenantId: db.pragma("table_info(app_settings)").some(column => column.name === "tenant_id"), note: "Global migration markers only; runtime organization settings are stored in tenant_settings. Classify any future key before use." }
     : { exists: false };
 
+  const tenantIdDefaults = results
+    .filter(row => row.exists && row.hasTenantId && row.tenantIdDefault !== null)
+    .map(row => ({ table: row.table, default: row.tenantIdDefault }));
   const missingTables = results.filter(row => !row.exists).map(row => row.table);
   const missingTenantColumns = results.filter(row => row.exists && !row.hasTenantId).map(row => row.table);
   const nullTenantRows = results.filter(row => row.hasTenantId && row.nullTenantRows > 0).map(row => ({ table: row.table, count: row.nullTenantRows }));
@@ -93,6 +101,8 @@ try {
     readOnly: true,
     tenantRegistryExists,
     topAvtoTenant: tenant || null,
+    activeOrTrialTenantCount: tenantCount,
+    tenantIdDefaults,
     usersWithoutMembership,
     foreignKeyViolations,
     tenantTables: results,
@@ -108,6 +118,7 @@ try {
       missingTenantGuards,
       missingTenantRelationGuards,
       missingTopAvtoTenant: !tenant,
+      tenantIdDefaultsForMultipleTenants: tenantCount > 1 ? tenantIdDefaults : [],
       usersWithoutMembership: usersWithoutMembership !== null && usersWithoutMembership > 0,
       foreignKeyViolations: foreignKeyViolations > 0,
       missingTenantUniqueConstraints: Object.entries(tenantUniqueConstraints).filter(([,ok])=>!ok).map(([name])=>name),
