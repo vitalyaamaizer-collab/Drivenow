@@ -64,3 +64,31 @@ test("background booking reminders carry each booking's tenant", () => {
   assert.match(worker, /booking_reminders\(tenant_id,/);
   assert.match(worker, /notify\([\s\S]*row\.tenantId\)/);
 });
+
+
+test("finance endpoints and exports are scoped to the current tenant", () => {
+  const finance = section('app.get("/api/admin/finance-summary"', 'const vehicleDocumentOut=');
+  assert.match(finance, /payments WHERE tenant_id=\?/);
+  assert.match(finance, /payment_refunds WHERE tenant_id=\?/);
+  assert.match(finance, /booking_deposits WHERE tenant_id=\?/);
+  assert.match(finance, /payments p[\s\S]*p\.tenant_id=\?/);
+  assert.match(finance, /vehicle_expenses e[\s\S]*e\.tenant_id=\?/);
+  assert.match(finance, /audit_logs a[\s\S]*a\.tenant_id=\?/);
+});
+
+test("vehicle inspection, photo and odometer routes enforce tenant ownership", () => {
+  const operations = section('app.post("/api/admin/vehicle-events/:eventId/odometer-corrections"', 'app.post("/api/admin/incidents"');
+  assert.match(operations, /vehicle_events WHERE id=\? AND tenant_id=\?/);
+  assert.match(operations, /vehicle_event_odometer_corrections\(tenant_id,/);
+  assert.match(operations, /vehicle_event_photos\(tenant_id,/);
+  assert.match(operations, /vehicle_events e WHERE e\.tenant_id=\?/);
+  assert.match(operations, /bookings WHERE id=\? AND tenant_id=\?/);
+});
+
+test("customer notifications and Telegram alerts cannot cross tenant boundaries", () => {
+  assert.match(server, /const notify=\(userId,title,body,tenantId=null\)/);
+  assert.match(server, /notifyAdmin=\(message,tenantId=null\)/);
+  assert.match(server, /if\(!tenantId\|\|tenantId!==topAvtoTenantId\)return/);
+  const webhook = section('app.post("/api/payments/tbank/notification"', 'app.get("/api/profile/documents"');
+  assert.match(webhook, /payment\.tenant_id/);
+});
