@@ -84,6 +84,14 @@ test("blocks cross-tenant references to cars and users", () => {
       () => db.prepare("INSERT INTO bookings(id,car_id,user_id) VALUES(93,41,2)").run(),
       /Cross-tenant relation is not allowed/
     );
+    assert.throws(
+      () => db.prepare("UPDATE bookings SET car_id=51 WHERE id=91").run(),
+      /Cross-tenant relation is not allowed/
+    );
+    assert.throws(
+      () => db.prepare("UPDATE cars SET tenant_id=8 WHERE id=41").run(),
+      /Tenant ownership cannot change while related rows exist/
+    );
     db.prepare("INSERT INTO bookings(id,car_id,user_id,tenant_id) VALUES(94,51,2,8)").run();
     assert.equal(db.prepare("SELECT tenant_id FROM bookings WHERE id=94").get().tenant_id, 8);
   } finally {
