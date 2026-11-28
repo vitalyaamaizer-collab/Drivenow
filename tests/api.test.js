@@ -100,14 +100,14 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const rejectedCorsResponse = await fetch(base + "/api/health", { headers: { Origin: "https://untrusted.example.test" } });
   assert.equal(rejectedCorsResponse.headers.get("access-control-allow-origin"), null, "unlisted origins must not receive CORS permission");
   const healthHeaders = await fetch(base + "/api/health");
-  const reportOnlyPolicy = healthHeaders.headers.get("content-security-policy-report-only") || "";
-  assert.ok(reportOnlyPolicy.includes("default-src 'self'"), "CSP report-only header must include a same-origin default policy");
-  assert.ok(reportOnlyPolicy.includes("script-src 'self'"), "CSP report-only must report inline script usage");
-  assert.ok(reportOnlyPolicy.includes("report-uri /api/csp-report"), "CSP violations must be sent to the report collector");
-  assert.ok(reportOnlyPolicy.includes("style-src 'self'"), "CSP must allow stylesheets only from the same origin");
-  assert.ok(reportOnlyPolicy.includes("style-src-attr 'none'"), "CSP must report all inline style attributes as violations");
-  assert.ok(!reportOnlyPolicy.includes("unsafe-inline"), "CSP must no longer allow inline styles");
-  assert.equal(healthHeaders.headers.get("content-security-policy"), null, "CSP must remain report-only until violations are reviewed");
+  const enforcedPolicy = healthHeaders.headers.get("content-security-policy") || "";
+  assert.ok(enforcedPolicy.includes("default-src 'self'"), "enforced CSP must include a same-origin default policy");
+  assert.ok(enforcedPolicy.includes("script-src 'self'"), "enforced CSP must restrict scripts to the same origin");
+  assert.ok(enforcedPolicy.includes("report-uri /api/csp-report"), "CSP violations must be sent to the report collector");
+  assert.ok(enforcedPolicy.includes("style-src 'self'"), "CSP must allow stylesheets only from the same origin");
+  assert.ok(enforcedPolicy.includes("style-src-attr 'none'"), "CSP must block inline style attributes");
+  assert.ok(!enforcedPolicy.includes("unsafe-inline"), "CSP must not allow inline styles");
+  assert.equal(healthHeaders.headers.get("content-security-policy-report-only"), null, "CSP must be enforced, not report-only");
 
   const cspReport = await fetch(base + "/api/csp-report", {
     method: "POST",
