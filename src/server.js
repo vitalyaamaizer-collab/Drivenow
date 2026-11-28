@@ -38,7 +38,7 @@ function tenantIsolationBlockedResponse(res,blockers){
 app.set("trust proxy",1);
 app.use(helmet({
  contentSecurityPolicy:{
-  reportOnly:true,
+  reportOnly:false,
   directives:{
    defaultSrc:["'self'"],
    baseUri:["'self'"],
