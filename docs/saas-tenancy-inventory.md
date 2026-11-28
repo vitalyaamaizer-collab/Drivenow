@@ -229,3 +229,12 @@
 - `app_settings` не мигрируется до классификации ключей: платформенные секреты нельзя переносить в настройки автопроката.
 
 Это только первый этап миграции схемы. Все SELECT/UPDATE/DELETE, JOIN, вложенные ID, публичный каталог, файлы, webhooks, фоновые задачи и backup/export ещё должны получить сквозной tenant scope.
+
+
+## Tenant-scoping progress (feature branch)
+
+Added explicit tenant filters/writes across the main catalog, availability, fleet CRUD/calendar, booking creation/list/review/cancel/extension, customer and admin document workflows, contract signatures, extras/promos, customer CRM, vehicle profile, maintenance/preparation/document alerts, and booking reminder/hold-expiry workers. Public catalog endpoints now resolve the public tenant by trusted hostname mapping. Added `test/tenant-route-scope.test.js` to guard core route scoping.
+
+Seven affected JavaScript files passed syntax parsing and the focused static route-scope assertions passed. Full npm tests and green CI are not established: GitHub Actions runs fail with no step summaries and logs return BlobNotFound.
+
+Remaining blockers include vehicle handover/return events and photos, incidents, full finance/deposits/penalties/refunds, every private file path, audit/export/backup, T-Bank webhooks, remaining workers and notification delivery. `app_settings`, global `users.loyalty_points`, and global profile-document uniqueness still need tenant-aware design. Legacy default tenant_id remains temporarily. Do not merge or onboard a second tenant yet.
