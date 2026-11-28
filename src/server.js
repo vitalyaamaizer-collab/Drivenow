@@ -708,7 +708,7 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  const b=db.prepare("SELECT * FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(Number(req.params.id),req.tenant.tenantId,req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
- const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
+ const paid=db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(req.tenant.tenantId,b.id);
  if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером TopAvto."});
  db.prepare("UPDATE bookings SET status='cancelled' WHERE id=? AND tenant_id=?").run(b.id,req.tenant.tenantId);db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?,?)").run(req.tenant.tenantId,b.id,b.review_status==="pending"?"pending_review":b.status,"cancelled","Отмена по запросу клиента",req.user.id,"customer");releasePromoRedemption(b.id);restoreLoyaltyForBooking(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
 });
@@ -1119,17 +1119,17 @@ app.post("/api/admin/booking-reminders/run",auth,operationsAccess,(req,res)=>{
 app.post("/api/payments/tbank/notification",(req,res)=>{
  const payload=req.body||{};
  if(!verifyTbankNotification(payload))return res.status(403).type("text/plain").send("Invalid token");
- const payment=db.prepare("SELECT * FROM payments WHERE provider='tbank' AND provider_session_id=?").get(String(payload.PaymentId||""));
+ const payment=db.prepare("SELECT * FROM payments WHERE provider='tbank' AND provider_session_id=? AND tenant_id IN (SELECT id FROM tenants WHERE status IN ('active','trial'))").get(String(payload.PaymentId||""));
  if(!payment)return res.status(404).type("text/plain").send("Payment not found");
  if(Number(payload.Amount)!==payment.amount*100)return res.status(400).type("text/plain").send("Amount mismatch");
  const status=String(payload.Status||"");
  if(payload.Success===true&&status==="CONFIRMED"&&payment.status!=="paid"){
-  db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=?").run(payment.id);
+  db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").run(payment.id,payment.tenant_id);
   awardLoyaltyForBooking(payment.booking_id);
   notify(payment.user_id,"Оплата получена","Бронирование №"+payment.booking_id+" оплачено через Т-Банк.");
   notifyAdmin("TopAvto: получена оплата по бронированию №"+payment.booking_id+" — "+payment.amount+" ₽.");
  }else if(payload.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(status)&&payment.status==="pending"){
-  db.prepare("UPDATE payments SET status='failed' WHERE id=?").run(payment.id);
+  db.prepare("UPDATE payments SET status='failed' WHERE id=? AND tenant_id=?").run(payment.id,payment.tenant_id);
   notify(payment.user_id,"Платёж не прошёл","Попробуйте оплатить бронирование №"+payment.booking_id+" ещё раз.");
  }
  return res.status(200).type("text/plain").send("OK");
@@ -1279,7 +1279,7 @@ app.get("/api/admin/calendar",auth,operationsAccess,(req,res)=>{
  const from=String(req.query.from||new Date().toISOString().slice(0,10));
  const to=String(req.query.to||from.slice(0,7)+"-31");
  if(!/^\d{4}-\d{2}-\d{2}$/.test(from)||!/^\d{4}-\d{2}-\d{2}$/.test(to))return res.status(400).json({error:"Укажите даты в формате YYYY-MM-DD"});
- const rows=db.prepare(`SELECT b.id bookingId,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.status,b.customer_name customerName,b.customer_phone customerPhone,b.total_price totalPrice,COALESCE((SELECT status FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1),'unpaid') paymentStatus FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.status<>'cancelled' AND b.start_date<=? AND b.end_date>=? ORDER BY b.start_date,c.name`).all(to,from);
+ const rows=db.prepare(`SELECT b.id bookingId,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.status,b.customer_name customerName,b.customer_phone customerPhone,b.total_price totalPrice,COALESCE((SELECT status FROM payments p WHERE p.tenant_id=b.tenant_id AND p.booking_id=b.id ORDER BY p.id DESC LIMIT 1),'unpaid') paymentStatus FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.status<>'cancelled' AND b.start_date<=? AND b.end_date>=? ORDER BY b.start_date,c.name`).all(req.tenant.tenantId,to,from);
  res.json({from,to,items:rows});
 });
 app.get("/api/admin/vehicles/:id/condition-history",auth,operationsAccess,(req,res)=>{
@@ -1771,17 +1771,17 @@ app.post("/api/admin/expenses",auth,financeAccess,(req,res)=>{
  const expenseId=Number(r.lastInsertRowid);writeAudit(req,"expense.create","vehicle_expense",expenseId,{carId:p.data.carId,category:p.data.category,expenseDate:p.data.expenseDate,amount:p.data.amount});
  res.status(201).json({id:expenseId});
 });
-const fleetUtilizationForPeriod=(from,to)=>{
+const fleetUtilizationForPeriod=(from,to,tenantId)=>{
  const endExclusive=new Date(to+"T00:00:00Z");endExclusive.setUTCDate(endExclusive.getUTCDate()+1);
  const toExclusive=endExclusive.toISOString().slice(0,10),periodDays=diff(from,toExclusive);
- const rows=db.prepare("SELECT car_id carId,COALESCE(SUM(MAX(0,julianday(MIN(end_date,?))-julianday(MAX(start_date,?)))),0) bookedDays FROM bookings WHERE tenant_id=? AND status IN ('confirmed','completed') AND (review_status='approved' OR review_status IS NULL) AND start_date<? AND end_date>? GROUP BY car_id").all(toExclusive,from,req.tenant.tenantId,toExclusive,from);
+ const rows=db.prepare("SELECT car_id carId,COALESCE(SUM(MAX(0,julianday(MIN(end_date,?))-julianday(MAX(start_date,?)))),0) bookedDays FROM bookings WHERE tenant_id=? AND status IN ('confirmed','completed') AND (review_status='approved' OR review_status IS NULL) AND start_date<? AND end_date>? GROUP BY car_id").all(toExclusive,from,tenantId,toExclusive,from);
  return {periodDays,bookedByCar:new Map(rows.map(row=>[row.carId,Math.round(Number(row.bookedDays||0))]))};
 };
 app.get("/api/admin/fleet-profitability",auth,financeAccess,(req,res)=>{
  const from=String(req.query.from||new Date(new Date().getFullYear(),new Date().getMonth(),1).toISOString().slice(0,10));
  const to=String(req.query.to||new Date().toISOString().slice(0,10));
  if(!isDateOnly(from)||!isDateOnly(to)||from>to)return res.status(400).json({error:"Укажите корректный период"});
- const utilization=fleetUtilizationForPeriod(from,to);
+ const utilization=fleetUtilizationForPeriod(from,to,req.tenant.tenantId);
  const rows=db.prepare(`
   SELECT c.id carId,c.name carName,
    COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.car_id=c.id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
