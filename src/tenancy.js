@@ -123,10 +123,9 @@ export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TE
       throw new TenantContextError("TENANT_ROUTING_MISCONFIGURED", 503, "Настройки адресов автопрокатов временно недоступны");
     }
     const normalized = Object.fromEntries(
-      Object.entries(domainMap).map(([domain, slug]) => [
-        String(domain).trim().toLowerCase().replace(/\.$/, ""),
-        String(slug).trim().toLowerCase()
-      ])
+      Object.entries(domainMap)
+        .map(([domain, slug]) => [normalizeTenantHostname(domain), String(slug).trim().toLowerCase()])
+        .filter(([domain]) => !!domain)
     );
     const slug = normalized[host];
     if (!slug) {
