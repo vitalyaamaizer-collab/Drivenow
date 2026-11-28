@@ -21,6 +21,7 @@ import { resolveTenantContext, resolvePublicTenant, normalizeTenantHostname, has
 import { getTenantIsolationBlockers } from "./tenant-readiness.js";
 import { getTenantTelegramConfig } from "./tenant-notifications.js";
 import { createPrivateFileResolver } from "./private-file.js";
+import { csvCell } from "./csv.js";
 import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } from "./tbank.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
@@ -550,11 +551,7 @@ app.get("/api/admin/audit/export",auth,admin,(req,res)=>{
  const {where,values}=buildAuditWhere(p.data);
  const scopedWhere=(where?" AND ":" WHERE ")+"a.tenant_id=?";
  const events=db.prepare("SELECT a.actor_user_id actorUserId,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'') actorName,a.actor_role actorRole,a.action,a.entity_type entityType,a.entity_id entityId,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a"+where+scopedWhere+" ORDER BY a.id DESC LIMIT 5000").all(...values,req.tenant.tenantId);
- const cell=value=>{
-  let text=String(value??"");
-  if(/^\s*[=+\-@]/.test(text))text="'"+text;
-  return '"'+text.replace(/"/g,'""')+'"';
- };
+ const cell=csvCell;
  const lines=[["Дата","ID сотрудника","Сотрудник","Роль","Действие","Тип объекта","ID объекта","Детали"],...events.map(e=>[e.createdAt,e.actorUserId,e.actorName,e.actorRole,e.action,e.entityType,e.entityId,e.detailsJson||"{}"])]
   .map(row=>row.map(cell).join(";"));
  res.setHeader("Content-Type","text/csv; charset=utf-8");
@@ -2086,13 +2083,8 @@ const financePeriod=(req)=>{
  if(!isDateOnly(from)||!isDateOnly(to)||from>to)throw Object.assign(new Error("Укажите корректный период"),{status:400});
  return {from,to};
 };
-const financeCsvCell=value=>{
- let s=value===null||value===undefined?"":String(value);
- if(typeof value==="string"&&(/^[=+\-@]/.test(s)||s.startsWith("\t")||s.startsWith("\r")))s="'"+s;
- return '"'+s.replace(/"/g,'""')+'"';
-};
 const sendFinanceCsv=(res,type,period,headers,rows)=>{
- const body="\uFEFF"+[headers,...rows].map(row=>row.map(financeCsvCell).join(";")).join("\r\n");
+ const body="\uFEFF"+[headers,...rows].map(row=>row.map(csvCell).join(";")).join("\r\n");
  res.set({"Content-Type":"text/csv; charset=utf-8","Content-Disposition":'attachment; filename="topavto-'+type+'-'+period.from+'-'+period.to+'.csv"',"Cache-Control":"no-store"});
  res.send(body);
 };
