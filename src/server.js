@@ -692,6 +692,10 @@ app.post("/api/auth/register",(req,res)=>{
   if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});
   throw error;
  }
+ if(publicTenant.slug!=="topavto" && tenantRegistryCount()>1){
+  const blockers=secondTenantIsolationBlockers();
+  if(blockers.length)return tenantIsolationBlockedResponse(res,blockers);
+ }
  try{const createCustomer=db.transaction(()=>{
   const id=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash) VALUES(?,?,?,?,?)").run(p.data.name,email,phone,phone,bcrypt.hashSync(p.data.password,12)).lastInsertRowid);
   db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'customer','active')").run(publicTenant.id,id);
