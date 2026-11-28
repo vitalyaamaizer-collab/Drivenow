@@ -456,6 +456,9 @@ test("second-tenant onboarding and access require a clean isolation preflight", 
   assert.match(server, /TENANT_ISOLATION_PREFLIGHT_SKIP_FOR_TESTS/);
   const create = section('app.post("/api/platform/tenants"', 'app.patch("/api/platform/tenants/:id/plan"');
   assert.match(create, /secondTenantIsolationBlockers/);
+  const registration = section('app.post("/api/auth/register"', 'app.post("/api/auth/login"');
+  assert.match(registration, /publicTenant\.slug!=="topavto"/);
+  assert.match(registration, /secondTenantIsolationBlockers/);
   const auth = section("function auth(", "const hasFullStaffAccess");
   assert.match(auth, /req\.tenant\.tenantSlug!=="topavto"/);
   assert.match(auth, /secondTenantIsolationBlockers/);
