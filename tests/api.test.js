@@ -214,7 +214,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     headers: authHeaders,
     body: forgedPdf
   });
-  assert.equal(forgedUpload.status, 400, "server must reject files with a forged PDF MIME type and extension");
+  assert.equal(forgedUpload.status, 400, "server must reject files with a forged PDF MIME type and extension: "+await forgedUpload.clone().text());
   const profileDocsAfterForgery = await call("/api/profile/documents", { headers: authHeaders });
   assert.equal(profileDocsAfterForgery.body.documents.length, 0, "rejected uploads must not be saved");
 
