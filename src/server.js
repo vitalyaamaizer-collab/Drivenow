@@ -328,8 +328,13 @@ app.post("/api/admin/staff",auth,admin,(req,res)=>{
  }).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль (не менее 12 символов) и тип аккаунта"});
  if(db.prepare("SELECT id FROM users WHERE email=?").get(p.data.email))return res.status(409).json({error:"Пользователь с таким email уже существует"});
- const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role,staff_position,must_change_password) VALUES(?,?,?,?, 'customer', 'manager', ?, 1)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
- const staffId=Number(r.lastInsertRowid);writeAudit(req,"staff.create","staff",staffId,{staffRole:p.data.staffRole});
+ const createStaff=db.transaction(()=>{
+  const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role,staff_position,must_change_password) VALUES(?,?,?,?, 'customer', 'manager', ?, 1)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
+  const id=Number(r.lastInsertRowid);
+  db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,?,'active')").run(req.tenant.tenantId,id,p.data.staffRole);
+  return id;
+ });
+ const staffId=createStaff();writeAudit(req,"staff.create","staff",staffId,{staffRole:p.data.staffRole,tenantId:req.tenant.tenantId});
  res.status(201).json({staff:{id:staffId,name:p.data.name,email:p.data.email,phone:p.data.phone,staffRole:p.data.staffRole}});
 });
 app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
@@ -420,7 +425,14 @@ app.post("/api/auth/register",(req,res)=>{
  const phone=normalizeRuPhone(p.data.phone);if(!phone)return res.status(400).json({error:"Введите российский номер в формате +7 900 000-00-00"});
  if(db.prepare("SELECT id FROM users WHERE phone_e164=?").get(phone))return res.status(409).json({error:"Этот номер уже зарегистрирован. Войдите в аккаунт"});
  const email="phone."+phone.slice(1)+"@phone.topavto.local";
- try{const id=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash) VALUES(?,?,?,?,?)").run(p.data.name,email,phone,phone,bcrypt.hashSync(p.data.password,12)).lastInsertRowid);const row=db.prepare("SELECT * FROM users WHERE id=?").get(id);const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:false,isActive:true};const token=sign(user,"30d");setSessionCookie(res,token,true,false);res.status(201).json({user});}catch(error){if(String(error.message).includes("UNIQUE"))return res.status(409).json({error:"Этот номер уже зарегистрирован"});throw error;}
+ const tenantSlug=String(req.get("x-topavto-tenant")||"topavto").trim();
+ const publicTenant=db.prepare("SELECT id FROM tenants WHERE slug=? AND status IN ('active','trial')").get(tenantSlug);
+ if(!publicTenant)return res.status(404).json({error:"Автопрокат не найден или временно недоступен"});
+ try{const createCustomer=db.transaction(()=>{
+  const id=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash) VALUES(?,?,?,?,?)").run(p.data.name,email,phone,phone,bcrypt.hashSync(p.data.password,12)).lastInsertRowid);
+  db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'customer','active')").run(publicTenant.id,id);
+  return id;
+ });const id=createCustomer();const row=db.prepare("SELECT * FROM users WHERE id=?").get(id);const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tokenVersion:row.token_version||0,mustChangePassword:false,isActive:true};const token=sign(user,"30d");setSessionCookie(res,token,true,false);res.status(201).json({user});}catch(error){if(String(error.message).includes("UNIQUE"))return res.status(409).json({error:"Этот номер уже зарегистрирован"});throw error;}
 });
 app.post("/api/auth/login",(req,res)=>{
  const phone=normalizeRuPhone(req.body?.phone);
