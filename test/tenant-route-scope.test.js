@@ -227,3 +227,18 @@ test("password change selects session cookie from tenant membership role", () =>
   assert.match(route, /setSessionCookie\(res,token,true,\["owner","manager"\]\.includes\(req\.user\.tenantRole\)\)/);
   assert.doesNotMatch(route, /req\.user\.staffRole/);
 });
+
+
+test("existing global accounts can be linked as tenant-local staff without changing global roles", () => {
+  const link = section('app.post("/api/admin/staff/link"', 'app.patch("/api/admin/staff/:id/role"');
+  assert.match(link, /SELECT id,name,email,phone,role,is_active FROM users WHERE email=/);
+  assert.match(link, /target.role!=="customer"\|\|!target.is_active/);
+  assert.match(link, /tenant_memberships WHERE tenant_id=\? AND user_id=\?/);
+  assert.match(link, /INSERT INTO tenant_memberships\(tenant_id,user_id,tenant_role,status\)/);
+  assert.doesNotMatch(link, /UPDATE users|INSERT INTO users/);
+  const role = section('app.patch("/api/admin/staff/:id/role"', 'app.patch("/api/admin/staff/:id/status"');
+  const status = section('app.patch("/api/admin/staff/:id/status"', 'const normalizeRuPhone=');
+  assert.doesNotMatch(role + status, /u.staff_role IS NOT NULL/);
+  assert.match(role, /UPDATE tenant_memberships SET tenant_role=\? WHERE tenant_id=\?/);
+  assert.match(status, /UPDATE tenant_memberships SET status=\? WHERE tenant_id=\?/);
+});
