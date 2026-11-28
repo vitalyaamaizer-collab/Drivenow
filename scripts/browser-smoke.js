@@ -211,6 +211,8 @@ try {
   const operatorHash=bcrypt.hashSync(operatorPassword,10);
   const operatorId=Number(testDb.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'customer')").run("Platform Operator",operatorEmail,operatorHash).lastInsertRowid);
   assert.equal(testDb.prepare("SELECT COUNT(*) count FROM tenant_memberships WHERE user_id=?").get(operatorId).count,0);
+  const ownerEmail=testDb.prepare("SELECT email FROM users WHERE name=? AND role='customer' ORDER BY id DESC").get("Browser Test Client")?.email;
+  assert.ok(ownerEmail,"browser-created customer must exist as a tenant owner candidate");
   testDb.prepare("INSERT INTO platform_admins(user_id,status) VALUES(?,'active')").run(operatorId);
   testDb.close();
 
@@ -231,7 +233,7 @@ try {
   assert.equal(tenantCreate,401,"platform session must not authenticate tenant admin endpoints");
   await platform.locator("#tenantName").fill("Browser Test Rental");
   await platform.locator("#tenantSlug").fill("browser-rent");
-  await platform.locator("#ownerEmail").fill("browser-client@example.test");
+  await platform.locator("#ownerEmail").fill(ownerEmail);
   await platform.locator("#planCode").selectOption("starter");
   await platform.locator("#createButton").click();
   await platform.locator("#tenantRows").getByText("Browser Test Rental").waitFor({timeout:10000});
