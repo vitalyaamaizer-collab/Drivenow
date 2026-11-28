@@ -547,7 +547,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   for(const item of p.data.extras){if(!db.prepare("SELECT id FROM extra_services WHERE id=? AND tenant_id=? AND active=1").get(item.serviceId,req.tenant.tenantId))throw new Error("EXTRA_INVALID");}
   const overlap=db.prepare("SELECT id FROM bookings WHERE tenant_id=? AND car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(req.tenant.tenantId,carId,endDate,startDate);
   if(overlap)throw new Error("CAR_DATE_CONFLICT");
-  const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.tenant_id=? AND b.car_id=? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(req.tenant.tenantId,carId,startDate);
+  const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.tenant_id=? AND b.car_id=? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.tenant_id=b.tenant_id AND e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(req.tenant.tenantId,carId,startDate);
   if(outstandingReturn)throw new Error("CAR_NOT_RETURNED:"+outstandingReturn.id);
   const maintenanceConflict=db.prepare("SELECT id FROM vehicle_maintenance WHERE tenant_id=? AND car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) LIMIT 1").get(req.tenant.tenantId,carId,endDate,startDate);
   if(maintenanceConflict)throw new Error("CAR_MAINTENANCE_CONFLICT");
@@ -1151,7 +1151,7 @@ app.post("/api/profile/documents",auth,(req,res)=>upload.single("document")(req,
  if(!["passport","driver_license"].includes(type)){fs.unlinkSync(req.file.path);return res.status(400).json({error:"Укажите тип документа"});}
  const old=db.prepare("SELECT stored_name FROM profile_documents WHERE tenant_id=? AND user_id=? AND document_type=?").get(req.tenant.tenantId,req.user.id,type);
  db.prepare(`INSERT INTO profile_documents(tenant_id,user_id,document_type,original_name,stored_name,mime_type)
- VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,document_type) DO UPDATE SET
+ VALUES(?,?,?,?,?,?) ON CONFLICT(tenant_id,user_id,document_type) DO UPDATE SET
  original_name=excluded.original_name,stored_name=excluded.stored_name,mime_type=excluded.mime_type,created_at=CURRENT_TIMESTAMP`)
  .run(req.tenant.tenantId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype);
  writeAudit(req,"document.profile.upload","profile_document",type,{documentType:type,mimeType:req.file.mimetype,sizeBytes:req.file.size});
@@ -1628,14 +1628,14 @@ app.patch("/api/admin/incidents/:id/status",auth,financeAccess,(req,res)=>{
  res.json({ok:true,status:p.data.status});
 });
 app.get("/api/admin/inspections/:id/photo",auth,operationsAccess,(req,res)=>{
- const e=db.prepare("SELECT photo_name FROM vehicle_events WHERE id=?").get(Number(req.params.id));
+ const e=db.prepare("SELECT photo_name FROM vehicle_events WHERE id=? AND tenant_id=?").get(Number(req.params.id),req.tenant.tenantId);
  if(!e?.photo_name)return res.status(404).json({error:"Фото не найдено"});const f=path.join(privateDir,e.photo_name);
  if(!fs.existsSync(f))return res.status(404).json({error:"Файл не найден"});res.setHeader("Cache-Control","private, no-store");res.setHeader("X-Content-Type-Options","nosniff");res.type(path.extname(f).toLowerCase()===".png"?"png":"jpeg");res.sendFile(f);
 });
 app.post("/api/admin/bookings/:id/penalties",auth,financeAccess,(req,res)=>{
  const p=z.object({reason:z.string().trim().min(3).max(300),amount:z.number().int().positive().max(1000000)}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Укажите причину и сумму штрафа"});const id=Number(req.params.id),b=db.prepare("SELECT user_id FROM bookings WHERE id=?").get(id);
- if(!b)return res.status(404).json({error:"Бронирование не найдено"});const r=db.prepare("INSERT INTO penalties(booking_id,reason,amount) VALUES(?,?,?)").run(id,p.data.reason,p.data.amount);
+ if(!p.success)return res.status(400).json({error:"Укажите причину и сумму штрафа"});const id=Number(req.params.id),b=db.prepare("SELECT user_id FROM bookings WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
+ if(!b)return res.status(404).json({error:"Бронирование не найдено"});const r=db.prepare("INSERT INTO penalties(tenant_id,booking_id,reason,amount) VALUES(?,?,?,?)").run(req.tenant.tenantId,id,p.data.reason,p.data.amount);
  notify(b.user_id,"Дополнительный платёж",`По бронированию №${id} добавлено начисление: ${p.data.reason}. Сумма: ${p.data.amount}.`,req.tenant.tenantId);
  notifyAdmin("По бронированию №"+id+" добавлено дополнительное начисление "+p.data.amount+" ₽.",req.tenant.tenantId);const penaltyId=Number(r.lastInsertRowid);writeAudit(req,"penalty.create","penalty",penaltyId,{bookingId:id,amount:p.data.amount});res.status(201).json({id:penaltyId});
 });
