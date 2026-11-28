@@ -787,19 +787,19 @@ app.get("/api/admin/fleet-calendar",auth,admin,(req,res)=>{
  const bookingArgs=carId?[to,from,carId]:[to,from];
  const bookings=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.status,b.review_status reviewStatus,b.customer_name customerName
   FROM bookings b JOIN cars c ON c.id=b.car_id
-  WHERE b.start_date<=? AND b.end_date>=? AND b.status IN ('confirmed','completed') AND b.review_status='approved'${carFilter}
+  WHERE b.tenant_id=? AND b.start_date<=? AND b.end_date>=? AND b.status IN ('confirmed','completed') AND b.review_status='approved'${carFilter}
   ORDER BY b.start_date,b.car_id`).all(...bookingArgs);
  const pendingArgs=carId?[to,from,carId]:[to,from];
  const pending=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.customer_name customerName
   FROM bookings b JOIN cars c ON c.id=b.car_id
-  WHERE b.start_date<=? AND b.end_date>=? AND b.status='confirmed' AND b.review_status='pending' AND b.created_at>datetime('now','-4 hours')${carFilter}
+  WHERE b.tenant_id=? AND b.start_date<=? AND b.end_date>=? AND b.status='confirmed' AND b.review_status='pending' AND b.created_at>datetime('now','-4 hours')${carFilter}
   ORDER BY b.start_date,b.car_id`).all(...pendingArgs);
  const maintenanceArgs=carId?[to,from,carId]:[to,from];
  const maintenance=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date startDate,COALESCE(m.end_date,m.due_date) endDate
   FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id
-  WHERE m.status='planned' AND m.blocks_booking=1 AND m.due_date<=? AND COALESCE(m.end_date,m.due_date)>=?${carId?" AND m.car_id=?":""}
+  WHERE m.tenant_id=? AND m.status='planned' AND m.blocks_booking=1 AND m.due_date<=? AND COALESCE(m.end_date,m.due_date)>=?${carId?" AND m.car_id=?":""}
   ORDER BY m.due_date,m.car_id`).all(...maintenanceArgs);
- const cars=db.prepare("SELECT id,name FROM cars WHERE active=1"+(carId?" AND id=?":"")+" ORDER BY name").all(...(carId?[carId]:[]));
+ const cars=db.prepare("SELECT id,name FROM cars WHERE tenant_id=? AND active=1"+(carId?" AND id=?":"")+" ORDER BY name").all(...(carId?[carId]:[]));
  res.json({from,to,cars,bookings,pending,maintenance,summary:{confirmed:bookings.length,pending:pending.length,maintenance:maintenance.length}});
 });
 app.get("/api/admin/bookings",auth,admin,(req,res)=>{
@@ -807,7 +807,7 @@ app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  const rows=db.prepare(`SELECT b.*,c.name car_name,u.email user_email,
   (SELECT s.signed_at FROM contract_signatures s WHERE s.booking_id=b.id) contractSignedAt,
   (SELECT s.signer_name FROM contract_signatures s WHERE s.booking_id=b.id) contractSignerName
-  FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id ORDER BY b.created_at DESC`).all();
+  FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id JOIN users u ON u.id=b.user_id WHERE b.tenant_id=? ORDER BY b.created_at DESC`).all();
  res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email,contractSignedAt:b.contractSignedAt||null,contractSignerName:b.contractSignerName||null,extras:getBookingExtras(b.id)}))});
 });
 app.get("/api/admin/bookings/:id/history",auth,admin,(req,res)=>{
