@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ensureTenantColumns, ensureTenantScopedProfileDocumentUniqueness } from "./tenant-schema.js";
+import { ensureTenantColumns, ensureTenantScopedProfileDocumentUniqueness, ensureTenantScopedCatalogCodes } from "./tenant-schema.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dbFile = path.resolve(process.env.DATABASE_FILE || path.join(here, "../data/drivenow.sqlite"));
@@ -803,6 +803,8 @@ ensureTenantColumns(db, topAvtoTenant.id);
 ensureTenantScopedProfileDocumentUniqueness(db);
 // Reinstall tenant ownership/FK guards on the rebuilt profile_documents table.
 ensureTenantColumns(db, topAvtoTenant.id, ["profile_documents"]);
+ensureTenantScopedCatalogCodes(db);
+ensureTenantColumns(db, topAvtoTenant.id, ["promo_codes", "extra_services"]);
 
 db.prepare("INSERT OR IGNORE INTO tenant_settings(tenant_id,key,value) SELECT tenant_id,'loyalty_earn_percent',CAST(earn_percent AS TEXT) FROM loyalty_settings WHERE tenant_id=?").run(topAvtoTenant.id);
 db.prepare("INSERT OR IGNORE INTO tenant_settings(tenant_id,key,value) SELECT tenant_id,'loyalty_max_redeem_percent',CAST(max_redeem_percent AS TEXT) FROM loyalty_settings WHERE tenant_id=?").run(topAvtoTenant.id);
