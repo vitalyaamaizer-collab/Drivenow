@@ -415,7 +415,7 @@ const carOut=c=>({id:c.id,name:c.name,year:c.year,class:c.class,pricePerDay:c.pr
 const rentalRateFor=(car,days)=>days>=14?(car.price_14_plus||car.price_7_13||car.price_per_day):days>=7?(car.price_7_13||car.price_per_day):car.price_per_day;
 const longRentalSavings=(car,days,rate)=>Math.max(0,days*(car.price_per_day-rate));
 const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.start_date,endDate:b.end_date,days:b.days,pricePerDay:b.price_per_day,discountAmount:b.discount_amount||0,longRentalDiscount:b.long_rental_discount||0,loyaltyPointsUsed:b.loyalty_points_used||0,loyaltyDiscount:b.loyalty_discount||0,promoCode:b.promo_code||null,extrasTotal:b.extras_total||0,totalPrice:b.total_price,status:b.status,reviewStatus:b.review_status||"approved",rejectionReason:b.rejection_reason||"",holdExpiresAt:b.review_status==="pending"&&b.status==="confirmed"&&b.created_at?new Date(new Date(String(b.created_at).replace(" ","T")+"Z").getTime()+4*60*60*1000).toISOString():null,customerName:b.customer_name,customerPhone:b.customer_phone,createdAt:b.created_at});
-const getBookingExtras=bookingId=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE booking_id=?").all(bookingId);
+const getBookingExtras=(bookingId,tenantId)=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE tenant_id=? AND booking_id=?").all(tenantId,bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
 const staffLogin=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
@@ -601,10 +601,10 @@ app.post("/api/bookings",auth,(req,res)=>{
  }
 });
 const extensionQuote=booking=>{
- const car=db.prepare("SELECT * FROM cars WHERE id=?").get(booking.car_id);
+ const car=db.prepare("SELECT * FROM cars WHERE id=? AND tenant_id=?").get(booking.car_id,booking.tenant_id);
  const days=diff(booking.start_date,booking.end_date),rate=rentalRateFor(car,days);
  const longDiscount=longRentalSavings(car,days,rate);
- const extras=db.prepare("SELECT price_type,price_each,quantity FROM booking_extras WHERE booking_id=?").all(booking.id);
+ const extras=db.prepare("SELECT price_type,price_each,quantity FROM booking_extras WHERE tenant_id=? AND booking_id=?").all(booking.tenant_id,booking.id);
  const extrasTotal=extras.reduce((sum,item)=>sum+(item.price_type==="daily"?item.price_each*days:item.price_each)*item.quantity,0);
  const calculated=Math.max(booking.total_price,days*rate-longDiscount-(booking.discount_amount||0)-(booking.loyalty_discount||0)+extrasTotal);
  return {days,rate,longDiscount,extrasTotal,totalPrice:calculated,additionalAmount:Math.max(0,calculated-booking.total_price)};
@@ -694,7 +694,7 @@ app.get("/api/bookings",auth,(req,res)=>{
   (SELECT s.signed_at FROM contract_signatures s WHERE s.booking_id=b.id) contractSignedAt,
   (SELECT s.signer_name FROM contract_signatures s WHERE s.booking_id=b.id) contractSignerName
  FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.user_id=? ORDER BY b.created_at DESC`).all(req.tenant.tenantId,req.user.id);
- res.json({bookings:rows.map(b=>({...bookingOut(b),cancellationRequestStatus:b.cancellationRequestStatus||null,contractSignedAt:b.contractSignedAt||null,contractSignerName:b.contractSignerName||null,extras:getBookingExtras(b.id)}))});
+ res.json({bookings:rows.map(b=>({...bookingOut(b),cancellationRequestStatus:b.cancellationRequestStatus||null,contractSignedAt:b.contractSignedAt||null,contractSignerName:b.contractSignerName||null,extras:getBookingExtras(b.id,b.tenant_id)}))});
 });
 app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  const b=db.prepare("SELECT * FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(Number(req.params.id),req.tenant.tenantId,req.user.id);
