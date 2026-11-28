@@ -149,7 +149,9 @@ app.get("/api/admin/loyalty/settings",auth,admin,(req,res)=>res.json({settings:g
 app.put("/api/admin/loyalty/settings",auth,admin,(req,res)=>{
  const p=z.object({earnPercent:z.number().int().min(0).max(20),maxRedeemPercent:z.number().int().min(0).max(50)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Кэшбэк должен быть 0–20%, списание — 0–50%"});
- db.prepare("UPDATE loyalty_settings SET earn_percent=?,max_redeem_percent=?,updated_at=CURRENT_TIMESTAMP WHERE id=1 AND tenant_id=?").run(p.data.earnPercent,p.data.maxRedeemPercent,req.tenant.tenantId);
+ const updateSetting=db.prepare("INSERT INTO tenant_settings(tenant_id,key,value) VALUES(?,?,?) ON CONFLICT(tenant_id,key) DO UPDATE SET value=excluded.value");
+ updateSetting.run(req.tenant.tenantId,"loyalty_earn_percent",String(p.data.earnPercent));
+ updateSetting.run(req.tenant.tenantId,"loyalty_max_redeem_percent",String(p.data.maxRedeemPercent));
  writeAudit(req,"loyalty.settings.update","loyalty_settings","1",p.data);
  res.json({ok:true,settings:getLoyaltySettings(req.tenant.tenantId)});
 });
@@ -382,7 +384,11 @@ const releasePromoRedemption=db.transaction(bookingId=>{
  db.prepare("DELETE FROM promo_redemptions WHERE tenant_id=? AND booking_id=?").run(tenantId,bookingId);
  db.prepare("UPDATE promo_codes SET used_count=MAX(0,used_count-1) WHERE tenant_id=? AND id=?").run(tenantId,redemption.promo_code_id);
 });
-const getLoyaltySettings=tenantId=>db.prepare("SELECT earn_percent earnPercent,max_redeem_percent maxRedeemPercent FROM loyalty_settings WHERE tenant_id=? AND id=1").get(tenantId)||{earnPercent:0,maxRedeemPercent:0};
+const getLoyaltySettings=tenantId=>{
+ const rows=db.prepare("SELECT key,value FROM tenant_settings WHERE tenant_id=? AND key IN ('loyalty_earn_percent','loyalty_max_redeem_percent')").all(tenantId);
+ const values=Object.fromEntries(rows.map(row=>[row.key,Number(row.value)||0]));
+ return {earnPercent:values.loyalty_earn_percent||0,maxRedeemPercent:values.loyalty_max_redeem_percent||0};
+};
 const requireApprovedDocuments=tenantId=>db.prepare("SELECT value FROM tenant_settings WHERE tenant_id=? AND key='require_approved_documents'").get(tenantId)?.value==="true";
 const missingApprovedDocuments=(bookingId,tenantId)=>{
  const rows=db.prepare("SELECT document_type documentType,status FROM documents WHERE tenant_id=? AND booking_id=?").all(tenantId,bookingId);
