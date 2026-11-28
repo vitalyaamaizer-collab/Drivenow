@@ -24,6 +24,7 @@ try {
   );
   const tenantRegistryExists = tableNames.has("tenants");
   const triggerNames = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().map(row => row.name));
+  const tenantOwned = new Set(tenantTables);
   const tenant = tenantRegistryExists
     ? db.prepare("SELECT id,slug,status FROM tenants WHERE slug='topavto'").get()
     : null;
@@ -33,6 +34,19 @@ try {
     }
     const columns = db.pragma(`table_info(${table})`);
     const hasTenantGuards = triggerNames.has(`trg_${table}_tenant_insert`) && triggerNames.has(`trg_${table}_tenant_update`);
+    const relationGroups = new Map();
+    for (const fk of db.pragma(`foreign_key_list(${table})`)) {
+      if (!tenantOwned.has(fk.table) && fk.table !== "users") continue;
+      const group = relationGroups.get(fk.id) || [];
+      group.push(fk);
+      relationGroups.set(fk.id, group);
+    }
+    const missingTenantRelationGuards = [];
+    for (const foreignKeyId of relationGroups.keys()) {
+      const base = `trg_${table}_tenant_fk_${foreignKeyId}`;
+      if (!triggerNames.has(`${base}_insert`)) missingTenantRelationGuards.push(`${base}_insert`);
+      if (!triggerNames.has(`${base}_update`)) missingTenantRelationGuards.push(`${base}_update`);
+    }
     const hasTenantId = columns.some(column => column.name === "tenant_id");
     const rowCount = db.prepare(`SELECT COUNT(*) AS count FROM "${table}"`).get().count;
     let nullTenantRows = null;
@@ -43,7 +57,7 @@ try {
         ? db.prepare(`SELECT COUNT(*) AS count FROM "${table}" t LEFT JOIN tenants n ON n.id=t.tenant_id WHERE t.tenant_id IS NOT NULL AND n.id IS NULL`).get().count
         : null;
     }
-    return { table, exists: true, rowCount, hasTenantId, hasTenantGuards, nullTenantRows, invalidTenantRows };
+    return { table, exists: true, rowCount, hasTenantId, hasTenantGuards, missingTenantRelationGuards, nullTenantRows, invalidTenantRows };
   });
   const usersWithoutMembership = tableNames.has("users") && tableNames.has("tenant_memberships")
     ? db.prepare(`SELECT COUNT(*) AS count FROM users u WHERE NOT EXISTS (SELECT 1 FROM tenant_memberships tm WHERE tm.user_id=u.id)`).get().count
@@ -58,6 +72,9 @@ try {
   const nullTenantRows = results.filter(row => row.hasTenantId && row.nullTenantRows > 0).map(row => ({ table: row.table, count: row.nullTenantRows }));
   const invalidTenantRows = results.filter(row => row.hasTenantId && row.invalidTenantRows > 0).map(row => ({ table: row.table, count: row.invalidTenantRows }));
   const missingTenantGuards = results.filter(row => row.exists && !row.hasTenantGuards).map(row => row.table);
+  const missingTenantRelationGuards = results.flatMap(row =>
+    (row.missingTenantRelationGuards || []).map(trigger => ({ table: row.table, trigger }))
+  );
   const report = {
     database: path.basename(dbFile),
     readOnly: true,
@@ -73,6 +90,7 @@ try {
       nullTenantRows,
       invalidTenantRows,
       missingTenantGuards,
+      missingTenantRelationGuards,
       missingTopAvtoTenant: !tenant,
       usersWithoutMembership: usersWithoutMembership !== null && usersWithoutMembership > 0,
       foreignKeyViolations: foreignKeyViolations > 0
