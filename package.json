@@ -8,7 +8,8 @@
     "dev": "node --watch src/server.js",
     "test": "node --test",
     "restore:backup": "node scripts/restore-backup.js",
-    "verify:data": "node scripts/verify-data.js"
+    "verify:data": "node scripts/verify-data.js",
+    "tenancy:preflight": "node scripts/tenant-migration-preflight.js"
   },
   "engines": {
     "node": ">=20"
