@@ -401,7 +401,7 @@ const restoreLoyaltyForBooking=db.transaction(bookingId=>{
  if(db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return 0;
  const redemption=db.prepare("SELECT user_id userId,points FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='redeem'").get(tenantId,bookingId);
  if(!redemption||db.prepare("SELECT id FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='refund'").get(tenantId,bookingId))return 0;
- const points=Math.abs(redemption.points),membership=db.prepare("SELECT loyalty_points FROM tenant_memberships WHERE tenant_id=? AND user_id=? AND status='active'").get(tenantId,redemption.userId);
+ const points=Math.abs(redemption.points),membership=db.prepare("SELECT loyalty_points FROM tenant_memberships WHERE tenant_id=? AND user_id=?").get(tenantId,redemption.userId);
  if(!membership||points<=0)return 0;
  const balance=membership.loyalty_points+points;
  db.prepare("UPDATE tenant_memberships SET loyalty_points=? WHERE tenant_id=? AND user_id=?").run(balance,tenantId,redemption.userId);
@@ -418,7 +418,7 @@ const awardLoyaltyForBooking=db.transaction(bookingId=>{
  if(!settings.earnPercent)return 0;
  const points=Math.floor(booking.totalPrice*settings.earnPercent/100);
  if(points<=0)return 0;
- const membership=db.prepare("SELECT loyalty_points FROM tenant_memberships WHERE tenant_id=? AND user_id=? AND status='active'").get(tenantId,booking.userId);
+ const membership=db.prepare("SELECT loyalty_points FROM tenant_memberships WHERE tenant_id=? AND user_id=?").get(tenantId,booking.userId);
  if(!membership)return 0;
  const balance=membership.loyalty_points+points;
  db.prepare("UPDATE tenant_memberships SET loyalty_points=? WHERE tenant_id=? AND user_id=?").run(balance,tenantId,booking.userId);
@@ -519,7 +519,7 @@ app.get("/api/cars/:id/availability",publicTenantContext,(req,res)=>{
  res.json({carId,from,to,busy});
 });
 app.get("/api/loyalty",auth,(req,res)=>{
- const user=db.prepare("SELECT loyalty_points loyaltyPoints FROM tenant_memberships WHERE tenant_id=? AND user_id=? AND status='active'").get(req.tenant.tenantId,req.user.id);
+ const user=db.prepare("SELECT loyalty_points loyaltyPoints FROM tenant_memberships WHERE tenant_id=? AND user_id=?").get(req.tenant.tenantId,req.user.id);
  const settings=getLoyaltySettings(req.tenant.tenantId);
  const ledger=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,booking_id bookingId,created_at createdAt FROM loyalty_ledger WHERE tenant_id=? AND user_id=? ORDER BY id DESC LIMIT 50").all(req.tenant.tenantId,req.user.id);
  res.json({balance:user?.loyaltyPoints||0,pointValueRub:1,settings,ledger});
@@ -561,7 +561,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   const promo=promoCode?getActivePromo(promoCode,req.tenant.tenantId):null;
   if(promoCode&&!promo)throw new Error("PROMO_INVALID");
   const pricePerDay=rentalRateFor(car,days),subtotal=days*pricePerDay,longRentalDiscount=longRentalSavings(car,days,pricePerDay),discountAmount=calculatePromoDiscount(promo,subtotal);
-  const loyaltySettings=getLoyaltySettings(req.tenant.tenantId),userPoints=db.prepare("SELECT loyalty_points FROM tenant_memberships WHERE tenant_id=? AND user_id=? AND status='active'").get(req.tenant.tenantId,req.user.id)?.loyalty_points||0;
+  const loyaltySettings=getLoyaltySettings(req.tenant.tenantId),userPoints=db.prepare("SELECT loyalty_points FROM tenant_memberships WHERE tenant_id=? AND user_id=?").get(req.tenant.tenantId,req.user.id)?.loyalty_points||0;
   const maxRedeem=Math.floor(Math.max(0,subtotal-discountAmount)*loyaltySettings.maxRedeemPercent/100),loyaltyPointsUsed=p.data.loyaltyPoints,loyaltyDiscount=loyaltyPointsUsed;
   if(loyaltyPointsUsed>userPoints||loyaltyPointsUsed>maxRedeem)throw new Error("LOYALTY_INVALID");
   const extras=p.data.extras.map(item=>{
