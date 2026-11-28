@@ -112,8 +112,8 @@ export function getTenantIsolationBlockers(db) {
   // tenant-aware implementations and have passed independent review.
   blockers.push(
     "tenant-scoped backup and restore not implemented",
-    "tenant-scoped exports not implemented",
-    "per-tenant notification provider configuration not complete",
+    "tenant-scoped exports require independent isolation audit",
+    "per-tenant notification credentials and delivery verification pending",
     "private file access tenant isolation audit not signed off",
     "background jobs and payment webhooks tenant isolation audit not signed off",
     "full tenant route SQL isolation audit not signed off"
