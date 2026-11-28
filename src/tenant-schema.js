@@ -19,7 +19,9 @@ export const TENANT_OWNED_TABLES = [
 function dropTenantTriggersForRebuild(db) {
   const triggers = db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger'").all();
   for (const trigger of triggers) {
-    if (!String(trigger.name).startsWith("trg_")) continue;
+    const name = String(trigger.name);
+    const isTenantGuard = name.startsWith("trg_tenants_prevent_") || /^trg_[a-z][a-z0-9_]*_tenant_/i.test(name);
+    if (!isTenantGuard) continue;
     // Schema rebuilds can temporarily remove a parent table while SQLite
     // validates triggers on other tables. Drop the complete tenant guard set
     // for the duration of the rebuild, then recreate it from the live schema.
