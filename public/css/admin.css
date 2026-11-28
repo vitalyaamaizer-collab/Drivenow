@@ -304,3 +304,24 @@ img,video,canvas,svg{max-width:100%;height:auto}
 .vehicle-timeline-tools{display:grid;grid-template-columns:minmax(170px,240px) minmax(220px,1fr);gap:10px;margin:12px 0}
 .vehicle-timeline-tools .field{min-width:0;width:100%}
 @media(max-width:560px){.vehicle-timeline-tools{grid-template-columns:minmax(0,1fr)}.vehicle-timeline-tools .field{width:100%}}
+
+/* Navigation hierarchy and tenant workspace entry */
+.nav{display:grid;gap:14px}
+.nav-group{display:grid;gap:4px;min-width:0}
+.nav-group>span{padding:0 12px;color:#7f8ba1;font-size:9px;font-weight:800;letter-spacing:.12em}
+.nav-group button{font-size:13px;padding:10px 12px}
+.side-foot a{display:inline-block;color:#fff;text-decoration:none;font-weight:700;margin-bottom:7px}
+.side-foot a:hover{text-decoration:underline}
+@media(max-width:900px){
+ .nav{display:flex;align-items:flex-start;gap:10px;overflow-x:auto;scrollbar-width:none}
+ .nav::-webkit-scrollbar{display:none}
+ .nav-group{display:flex;flex:0 0 auto;flex-direction:column;gap:3px;padding-right:9px;border-right:1px solid #ffffff20}
+ .nav-group>span{white-space:nowrap;padding:0 8px}
+ .nav-group button{white-space:nowrap;flex:0 0 auto}
+}
+@media(max-width:600px){
+ .nav{gap:7px}
+ .nav-group{padding-right:7px}
+ .nav-group>span{font-size:8px}
+ .nav-group button{font-size:12px;padding:8px 9px}
+}
