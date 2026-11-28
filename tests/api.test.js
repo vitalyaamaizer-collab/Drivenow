@@ -603,7 +603,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const disabledLogin = await call("/api/auth/login", {
     method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
   });
-  assert.equal(disabledLogin.response.status, 401);
+  assert.equal(disabledLogin.response.status, 403);
   const enabledStaff = await call("/api/admin/staff/" + manager.id + "/status", {
     method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({ active: true })
   });
