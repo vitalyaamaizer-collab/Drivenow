@@ -816,7 +816,7 @@ app.get("/api/admin/bookings",auth,admin,(req,res)=>{
   (SELECT s.signed_at FROM contract_signatures s WHERE s.booking_id=b.id) contractSignedAt,
   (SELECT s.signer_name FROM contract_signatures s WHERE s.booking_id=b.id) contractSignerName
   FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id JOIN users u ON u.id=b.user_id WHERE b.tenant_id=? ORDER BY b.created_at DESC`).all(req.tenant.tenantId);
- res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email,contractSignedAt:b.contractSignedAt||null,contractSignerName:b.contractSignerName||null,extras:getBookingExtras(b.id)}))});
+ res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email,contractSignedAt:b.contractSignedAt||null,contractSignerName:b.contractSignerName||null,extras:getBookingExtras(b.id,b.tenant_id)}))});
 });
 app.get("/api/admin/bookings/:id/history",auth,admin,(req,res)=>{
  const id=Number(req.params.id);
@@ -894,13 +894,13 @@ const carSchema=z.object({
 });
 app.get("/api/admin/overview",auth,admin,(req,res)=>{
  const totals=db.prepare(`SELECT COUNT(*) total, SUM(status='confirmed') active, SUM(status='completed') completed, SUM(status='cancelled') cancelled, COALESCE(SUM(CASE WHEN status IN ('confirmed','completed') THEN total_price ELSE 0 END),0) bookedRevenue FROM bookings WHERE tenant_id=?`).get(req.tenant.tenantId);
- const paid=db.prepare("SELECT COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))),0) paidRevenue FROM payments p WHERE p.tenant_id=? AND p.status IN ('paid','refunded')").get(req.tenant.tenantId);
+ const paid=db.prepare("SELECT COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.tenant_id=p.tenant_id AND r.status='processed'),0))),0) paidRevenue FROM payments p WHERE p.tenant_id=? AND p.status IN ('paid','refunded')").get(req.tenant.tenantId);
  const customers=db.prepare("SELECT COUNT(*) count FROM tenant_memberships WHERE tenant_id=? AND tenant_role='customer' AND status='active'").get(req.tenant.tenantId).count;
  const cars=db.prepare("SELECT COUNT(*) total,SUM(active=1) active FROM cars WHERE tenant_id=?").get(req.tenant.tenantId);
  const occupied=db.prepare(`SELECT COALESCE(SUM(MAX(0,julianday(MIN(end_date,date('now','+1 day')))-julianday(MAX(start_date,date('now','-29 days'))))),0) bookedDays FROM bookings WHERE tenant_id=? AND status IN ('confirmed','completed') AND start_date<date('now','+1 day') AND end_date>date('now','-29 days')`).get(req.tenant.tenantId).bookedDays;
  const fleetSize=Number(cars.active||0),utilization=fleetSize?Math.min(100,Math.round(occupied/(fleetSize*30)*100)):0;
  const recent=db.prepare("SELECT b.id,b.start_date startDate,b.end_date endDate,b.total_price totalPrice,b.status,b.customer_name customerName,c.name carName FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? ORDER BY b.created_at DESC LIMIT 6").all(req.tenant.tenantId);
- const monthly=db.prepare(`SELECT strftime('%Y-%m',p.paid_at) month,COUNT(*) bookings,COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))),0) revenue FROM payments p WHERE p.tenant_id=? AND p.status IN ('paid','refunded') AND p.paid_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',p.paid_at) ORDER BY month`).all();
+ const monthly=db.prepare(`SELECT strftime('%Y-%m',p.paid_at) month,COUNT(*) bookings,COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))),0) revenue FROM payments p WHERE p.tenant_id=? AND p.status IN ('paid','refunded') AND p.paid_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',p.paid_at) ORDER BY month`).all(req.tenant.tenantId);
  const today=new Date().toISOString().slice(0,10);
  const operations={
   pendingApprovals:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE tenant_id=? AND status='confirmed' AND review_status='pending'").get(req.tenant.tenantId).count||0),
