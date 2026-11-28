@@ -397,3 +397,19 @@ test("literal inserts into tenant-owned business tables always include tenant_id
     assert.ok(columns.includes("tenant_id"), `INSERT into ${match[1]} must explicitly include tenant_id`);
   }
 });
+
+
+test("platform tenant onboarding can create a one-time owner credential atomically", () => {
+  const create = section('app.post("/api/platform/tenants"', 'app.patch("/api/platform/tenants/:id/plan"');
+  assert.match(create, /ownerName:z\.string\(\)/);
+  assert.match(create, /crypto\.randomBytes\(24\)\.toString\("base64url"\)/);
+  assert.match(create, /bcrypt\.hashSync\(temporaryPassword,12\)/);
+  assert.match(create, /must_change_password\) VALUES\(\?,\?,\?,\'customer\',1,1\)/);
+  assert.match(create, /db\.transaction/);
+  assert.match(create, /temporaryPassword:created\.temporaryPassword/);
+  assert.doesNotMatch(create, /writePlatformAudit\([^;]*temporaryPassword/);
+  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  assert.match(page, /id="ownerName"/);
+  assert.match(page, /id="credentialNotice"/);
+  assert.match(page, /temporaryPassword/);
+});
