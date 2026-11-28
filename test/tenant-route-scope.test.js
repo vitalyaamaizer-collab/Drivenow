@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const server = fs.readFileSync(path.join(here, "../src/server.js"), "utf8");
+const adminClient = fs.readFileSync(path.join(here, "../public/js/admin.js"), "utf8");
+const operationsClient = fs.readFileSync(path.join(here, "../public/js/operations.js"), "utf8");
 
 function section(start, end) {
   const from = server.indexOf(start);
@@ -145,4 +147,18 @@ test("private document and inspection file lookups resolve through tenant-owned 
   assert.match(photoRoute, /vehicle_event_photos WHERE id=\? AND tenant_id=\? AND vehicle_event_id=\?/);
   const incidentPhoto = section('app.get("/api/admin/incidents/:id/photo"', 'app.patch("/api/admin/incidents/:id/repair-status"');
   assert.match(incidentPhoto, /vehicle_incidents WHERE id=\? AND tenant_id=\?/);
+});
+
+
+test("staff authorization and portals use the selected tenant membership role", () => {
+  const authRoute = section("function auth(req,res,next)", "const hasFullStaffAccess=");
+  assert.match(authRoute, /u\.tenantRole=req\.tenant\.tenantRole/);
+  assert.match(authRoute, /u\.tenantId=req\.tenant\.tenantId/);
+  const login = section('app.post("/api/auth/login"', 'app.post("/api/auth/logout"');
+  assert.match(login, /resolveTenantContext\(db,row\.id,req\.get\("x-topavto-tenant"\)\|\|" "\)/);
+  assert.match(login, /!\["owner","manager"\]\.includes\(tenant\.tenantRole\)/);
+  assert.match(login, /tenantRole:tenant\.tenantRole/);
+  assert.match(adminClient, /session\.user\.tenantRole/);
+  assert.match(adminClient, /d\.user\.tenantRole/);
+  assert.match(operationsClient, /d\.user\.tenantRole==='owner'\?'manager':d\.user\.tenantRole/);
 });
