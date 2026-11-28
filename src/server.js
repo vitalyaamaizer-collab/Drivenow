@@ -1068,14 +1068,14 @@ const dispatchBookingReminders=()=>{
   {type:"return_tomorrow",date:tomorrow,title:"Завтра возврат автомобиля",query:"b.end_date=? AND b.status='confirmed'"},
   {type:"return_overdue",date:today,title:"Просрочка возврата автомобиля",query:"b.end_date<? AND b.status='confirmed'"}
  ];
- const insert=db.prepare("INSERT OR IGNORE INTO booking_reminders(booking_id,reminder_type,target_date) VALUES(?,?,?)");
- const rows=db.prepare("SELECT b.id,b.user_id userId,b.start_date startDate,b.end_date endDate,c.name carName FROM bookings b JOIN cars c ON c.id=b.car_id WHERE "+categories.map(x=>"("+x.query+" AND COALESCE(b.review_status,'approved')='approved')").join(" OR ")+" ORDER BY b.id").all(tomorrow,tomorrow,today);
+ const insert=db.prepare("INSERT OR IGNORE INTO booking_reminders(tenant_id,booking_id,reminder_type,target_date) VALUES(?,?,?,?)");
+ const rows=db.prepare("SELECT b.id,b.tenant_id tenantId,b.user_id userId,b.start_date startDate,b.end_date endDate,c.name carName FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? AND "+categories.map(x=>"("+x.query+" AND COALESCE(b.review_status,'approved')='approved')").join(" OR ")+" ORDER BY b.id").all(req.tenant.tenantId,tomorrow,tomorrow,today);
  let sent=0;
  for(const row of rows){
   for(const item of categories){
    const matches=item.type==="pickup_tomorrow"?row.startDate===tomorrow:item.type==="return_tomorrow"?row.endDate===tomorrow:row.endDate<today;
    if(!matches)continue;
-   const created=insert.run(row.id,item.type,item.date);
+   const created=insert.run(row.tenantId,row.id,item.type,item.date);
    if(!created.changes)continue;
    const detail=item.type==="pickup_tomorrow"?"Дата получения: "+row.startDate+".":item.type==="return_tomorrow"?"Плановая дата возврата: "+row.endDate+".":"Плановая дата возврата была "+row.endDate+". Свяжитесь с TopAvto, чтобы согласовать возврат.";
    notify(row.userId,item.title,"Автомобиль "+row.carName+", бронирование №"+row.id+". "+detail);
@@ -1094,15 +1094,15 @@ const notifyAdmin=(message)=>{
 };
 // A document-review request reserves the selected car for four hours only.
 const expirePendingBookingHolds=()=>{
- const expired=db.prepare("SELECT id,user_id userId FROM bookings WHERE status='confirmed' AND review_status='pending' AND created_at<=datetime('now','-4 hours')").all();
+ const expired=db.prepare("SELECT id,tenant_id tenantId,user_id userId FROM bookings WHERE status='confirmed' AND review_status='pending' AND created_at<=datetime('now','-4 hours')").all();
  let count=0;
  for(const row of expired){
-  const changed=db.prepare("UPDATE bookings SET status='cancelled' WHERE id=? AND status='confirmed' AND review_status='pending' AND created_at<=datetime('now','-4 hours')").run(row.id);
+  const changed=db.prepare("UPDATE bookings SET status='cancelled' WHERE id=? AND tenant_id=? AND status='confirmed' AND review_status='pending' AND created_at<=datetime('now','-4 hours')").run(row.id,row.tenantId);
   if(!changed.changes)continue;
-  db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,NULL,?)").run(row.id,"pending_review","cancelled","Истёк четырёхчасовой срок временного резерва","system");
+  db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?, ?,NULL,?)").run(row.tenantId,row.id,"pending_review","cancelled","Истёк четырёхчасовой срок временного резерва","system");
   releasePromoRedemption(row.id);
   restoreLoyaltyForBooking(row.id);
-  notify(row.userId,"Временный резерв снят","Прошло 4 часа с момента отправки заявки №"+row.id+". Автомобиль освобождён. Вы можете оформить новую заявку, если он ещё доступен.");
+  notify(row.userId,"Временный резерв снят","Прошло 4 часа с момента отправки заявки №"+row.id+". Автомобиль освобождён. Вы можете оформить новую заявку, если он ещё доступен.",row.tenantId);
   count++;
  }
  return count;
