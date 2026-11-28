@@ -16,6 +16,6 @@ const duplicates=[...byPhone.entries()].filter(([,ids])=>ids.length>1);
 const missing=users.filter(user=>!user.phone_e164||!normalize(user.phone_e164));
 const staff=db.prepare("SELECT COUNT(DISTINCT u.id) count FROM users u JOIN tenant_memberships m ON m.user_id=u.id WHERE u.is_active=1 AND m.status='active' AND m.tenant_role IN ('owner','manager')").get().count;
 const operators=db.prepare("SELECT COUNT(*) count FROM users u JOIN platform_admins p ON p.user_id=u.id WHERE u.is_active=1 AND p.status='active'").get().count;
-const report={activeAccounts:users.length,activeStaffAccounts:staff,activePlatformOperators:operators,accountsReady:users.length-missing.length,accountsMissingUniquePhone:missing.length,duplicatePhoneGroups:duplicates.length,missingAccountIds:missing.map(user=>user.id),duplicateGroups:duplicates.map(([phone,ids])=>({phone,accountIds:ids}))};
+const report={activeAccounts:users.length,activeStaffAccounts:staff,activePlatformOperators:operators,accountsReady:users.length-missing.length,accountsMissingUniquePhone:missing.length,duplicatePhoneGroups:duplicates.length,missingAccountIds:missing.map(user=>user.id),duplicateGroups:duplicates.map(([,ids])=>({accountIds:ids}))};
 console.log(JSON.stringify(report,null,2));
 if(missing.length||duplicates.length){console.error("Phone-auth rollout blocked: assign a unique E.164 phone to every active account before enabling phone-only login.");process.exitCode=1;}
