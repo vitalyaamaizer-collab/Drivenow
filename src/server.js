@@ -1955,8 +1955,8 @@ app.get("/api/admin/cars/:id/profile",auth,fleetReadAccess,(req,res)=>{
 app.get("/api/admin/cars/:id/documents",auth,fleetReadAccess,(req,res)=>{
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный автомобиль"});
- if(!db.prepare("SELECT id FROM cars WHERE id=?").get(id))return res.status(404).json({error:"Автомобиль не найден"});
- const documents=db.prepare("SELECT id,car_id carId,document_type documentType,document_number documentNumber,issuer,issued_on issuedOn,expires_on expiresOn,notes,status,created_at createdAt FROM vehicle_documents WHERE car_id=? ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END,expires_on").all(id).map(vehicleDocumentOut);
+ if(!db.prepare("SELECT id FROM cars WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId))return res.status(404).json({error:"Автомобиль не найден"});
+ const documents=db.prepare("SELECT id,car_id carId,document_type documentType,document_number documentNumber,issuer,issued_on issuedOn,expires_on expiresOn,notes,status,created_at createdAt FROM vehicle_documents WHERE tenant_id=? AND car_id=? ORDER BY CASE status WHEN 'active' THEN 0 ELSE 1 END,expires_on").all(req.tenant.tenantId,id).map(vehicleDocumentOut);
  res.json({documents});
 });
 app.post("/api/admin/cars/:id/documents",auth,fleetAccess,(req,res)=>{
@@ -2014,7 +2014,7 @@ app.get("/api/admin/preparation",auth,fleetAccess,(req,res)=>{
 app.put("/api/admin/cars/:id/preparation",auth,fleetAccess,(req,res)=>{
  const carId=Number(req.params.id);
  if(!Number.isSafeInteger(carId)||carId<1)return res.status(400).json({error:"Некорректный автомобиль"});
- if(!db.prepare("SELECT id FROM cars WHERE id=? AND active=1").get(carId))return res.status(404).json({error:"Активный автомобиль не найден"});
+ if(!db.prepare("SELECT id FROM cars WHERE id=? AND tenant_id=? AND active=1").get(carId,req.tenant.tenantId))return res.status(404).json({error:"Активный автомобиль не найден"});
  const checklistSchema=z.object({washed:z.boolean(),fuelled:z.boolean(),tires:z.boolean(),lights:z.boolean(),fluids:z.boolean(),documents:z.boolean(),equipment:z.boolean(),interior:z.boolean()}).strict();
  const p=z.object({checklist:checklistSchema,notes:z.string().trim().max(1000).optional().default("")}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Отметьте все пункты чек-листа корректно"});
