@@ -52,10 +52,17 @@ test("ignores suspended memberships and tenants", () => {
 });
 
 
-const fakeTenantDb = tenants => ({
+const fakeTenantDb = (tenants, domains = []) => ({
   prepare(sql) {
     return {
-      get: slug => tenants.find(tenant => tenant.slug === slug),
+      get: value => {
+        if (sql.includes("tenant_domains")) {
+          const domain = domains.find(item => item.hostname.toLowerCase() === String(value).toLowerCase() && item.status === "active");
+          const tenant = domain && tenants.find(item => item.id === domain.tenant_id && ["active","trial"].includes(item.status));
+          return tenant || undefined;
+        }
+        return tenants.find(tenant => tenant.slug === value);
+      },
       all: () => tenants
     };
   }
@@ -172,4 +179,40 @@ test("resolves a tenant only through an active verified domain record", () => {
   };
   const context = resolvePublicTenant(fakeDb, "RENT.EXAMPLE.RU");
   assert.equal(context.tenantSlug, "rental-two");
+});
+
+
+test("normalizes valid internationalized hostnames and rejects URL fragments, ports and IPs", () => {
+  assert.equal(normalizeTenantHostname(" WWW.Example.COM. "), "www.example.com");
+  assert.equal(normalizeTenantHostname("аренда.рф"), "xn--80aak4a0bb.xn--p1ai");
+  for (const invalid of ["", "localhost", "https://example.com", "example.com/path", "example.com:443", "127.0.0.1", "*.example.com"]) {
+    assert.equal(normalizeTenantHostname(invalid), "", "should reject "+invalid);
+  }
+});
+
+test("validates a DNS TXT proof even when DNS splits the value into chunks", () => {
+  assert.equal(hasTenantDomainTxtProof([["topavto-", "token-123"]], "topavto-token-123"), true);
+  assert.equal(hasTenantDomainTxtProof([["wrong-token"]], "topavto-token-123"), false);
+  assert.equal(hasTenantDomainTxtProof([], "topavto-token-123"), false);
+});
+
+test("verified tenant domains take precedence over the legacy environment map", () => {
+  const tenants = [
+    { id: 1, slug: "topavto", name: "TopAvto", status: "active" },
+    { id: 2, slug: "rental-two", name: "Rental Two", status: "trial" }
+  ];
+  const db = fakeTenantDb(tenants, [{tenant_id:2,hostname:"rent.example.ru",status:"active"}]);
+  const tenant = resolvePublicTenant(db, "RENT.EXAMPLE.RU.", JSON.stringify({"topavto.example.ru":"topavto"}));
+  assert.equal(tenant.slug, "rental-two");
+});
+
+test("pending and suspended-tenant domains are not routable", () => {
+  const tenants = [
+    { id: 1, slug: "topavto", name: "TopAvto", status: "active" },
+    { id: 2, slug: "rental-two", name: "Rental Two", status: "suspended" }
+  ];
+  const pendingDb = fakeTenantDb(tenants, [{tenant_id:1,hostname:"pending.example.ru",status:"pending"}]);
+  assert.throws(() => resolvePublicTenant(pendingDb, "pending.example.ru", ""), error => error instanceof TenantContextError && error.status === 503);
+  const suspendedDb = fakeTenantDb(tenants, [{tenant_id:2,hostname:"suspended.example.ru",status:"active"}]);
+  assert.throws(() => resolvePublicTenant(suspendedDb, "suspended.example.ru", ""), error => error instanceof TenantContextError && error.status === 503);
 });
