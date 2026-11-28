@@ -364,3 +364,15 @@ test("tenant preflight blocks compatibility tenant_id defaults before second ten
   assert.match(preflight, /tenantIdDefaultsForMultipleTenants: tenantCount > 1/);
   assert.match(preflight, /tenantIdColumn\?\.dflt_value/);
 });
+
+
+test("private uploads reject stored filenames that escape the private directory", () => {
+  const guard = section("const privateFilePath=", "const upload=multer(");
+  assert.match(guard, /name\.includes\("\/"\)/);
+  assert.match(guard, /name\.includes\("\\\\"\)/);
+  assert.match(guard, /path\.resolve\(privateDir,name\)/);
+  const documents = section('app.get("/api/admin/documents/:id/file"', 'app.patch("/api/admin/documents/:id/review"');
+  assert.match(documents, /privateFilePath\(d\.stored_name\)/);
+  const inspections = section('app.get("/api/admin/vehicle-events/:eventId/photos/:photoId"', 'app.get("/api/admin/bookings/:id/inspection-act/');
+  assert.match(inspections, /privateFilePath\(storedName\)/);
+});
