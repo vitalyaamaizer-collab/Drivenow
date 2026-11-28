@@ -1979,7 +1979,7 @@ app.post("/api/admin/cars/:id/documents",auth,fleetAccess,(req,res)=>{
   notes:z.string().trim().max(500).optional().default("")
  }).safeParse(req.body);
  if(!p.success||(p.data.issuedOn&&!isDateOnly(p.data.issuedOn))||(p.data.expiresOn&&!isDateOnly(p.data.expiresOn))||(p.data.issuedOn&&p.data.expiresOn&&p.data.expiresOn<p.data.issuedOn))return res.status(400).json({error:"Проверьте тип документа, номер и даты"});
- const d=p.data,r=db.prepare("INSERT INTO vehicle_documents(tenant_id,car_id,document_type,document_number,issuer,issued_on,expires_on,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?)").run(carId,d.documentType,d.documentNumber,d.issuer,d.issuedOn,d.expiresOn,d.notes,req.user.id);
+ const d=p.data,r=db.prepare("INSERT INTO vehicle_documents(tenant_id,car_id,document_type,document_number,issuer,issued_on,expires_on,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?)").run(req.tenant.tenantId,carId,d.documentType,d.documentNumber,d.issuer,d.issuedOn,d.expiresOn,d.notes,req.user.id);
  const id=Number(r.lastInsertRowid);writeAudit(req,"vehicle_document.create","vehicle_document",id,{carId,documentType:d.documentType,expiresOn:d.expiresOn});
  res.status(201).json({id});
 });
@@ -1996,11 +1996,11 @@ app.get("/api/admin/vehicle-documents/alerts",auth,fleetAccess,(req,res)=>{
  const today=new Date().toISOString().slice(0,10),untilDate=new Date(today+"T00:00:00Z");
  untilDate.setUTCDate(untilDate.getUTCDate()+withinDays);const until=untilDate.toISOString().slice(0,10);
  const rows=db.prepare(`SELECT d.id,d.car_id carId,c.name carName,d.document_type documentType,d.document_number documentNumber,d.expires_on expiresOn
- FROM vehicle_documents d JOIN cars c ON c.id=d.car_id WHERE d.status='active' AND d.expires_on IS NOT NULL AND d.expires_on<=? ORDER BY d.expires_on,d.id`).all(until);
+ FROM vehicle_documents d JOIN cars c ON c.id=d.car_id AND c.tenant_id=d.tenant_id WHERE d.tenant_id=? AND d.status='active' AND d.expires_on IS NOT NULL AND d.expires_on<=? ORDER BY d.expires_on,d.id`).all(req.tenant.tenantId,until);
  const alerts=rows.map(row=>({...row,daysUntil:diff(today,row.expiresOn),alertType:row.expiresOn<today?"overdue":diff(today,row.expiresOn)<=7?"due_7":"due_30"}));
  const recipients=db.prepare("SELECT user_id id FROM tenant_memberships WHERE tenant_id=? AND status='active' AND tenant_role IN ('owner','manager')").all(req.tenant.tenantId);
  const insertAlert=db.prepare("INSERT OR IGNORE INTO vehicle_document_alerts(tenant_id,vehicle_document_id,user_id,alert_type) VALUES(?,?,?,?)");
- const insertNotification=db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)");
+ const insertNotification=db.prepare("INSERT INTO notifications(tenant_id,user_id,title,body) VALUES(?,?,?,?)");
  for(const alert of alerts)for(const recipient of recipients){const inserted=insertAlert.run(req.tenant.tenantId,alert.id,recipient.id,alert.alertType);if(inserted.changes){const title=alert.alertType==="overdue"?"Истёк документ автомобиля":alert.alertType==="due_7"?"Документ автомобиля истекает через 7 дней":"Скоро истекает документ автомобиля";const timing=alert.daysUntil<0?"Истёк "+Math.abs(alert.daysUntil)+" дн. назад":"Осталось "+alert.daysUntil+" дн.";insertNotification.run(req.tenant.tenantId,recipient.id,title,alert.carName+": "+alert.documentType+". "+timing+". Дата окончания: "+alert.expiresOn+".");}}
  res.json({today,withinDays,alerts,counts:{overdue:alerts.filter(x=>x.alertType==="overdue").length,dueSoon:alerts.filter(x=>x.alertType!=="overdue").length}});
 });
@@ -2013,8 +2013,8 @@ app.patch("/api/admin/cars/:id/restore",auth,admin,(req,res)=>{
 });
 app.get("/api/admin/preparation",auth,fleetAccess,(req,res)=>{
  const rows=db.prepare(`SELECT c.id carId,c.name carName,c.active,COALESCE(p.checklist_json,'{}') checklistJson,COALESCE(p.notes,'') notes,p.updated_at updatedAt,u.name updatedBy
- FROM cars c LEFT JOIN vehicle_preparation_checks p ON p.car_id=c.id LEFT JOIN users u ON u.id=p.updated_by
- WHERE c.active=1 ORDER BY c.name`).all();
+ FROM cars c LEFT JOIN vehicle_preparation_checks p ON p.car_id=c.id AND p.tenant_id=c.tenant_id LEFT JOIN users u ON u.id=p.updated_by
+ WHERE c.tenant_id=? AND c.active=1 ORDER BY c.name`).all(req.tenant.tenantId);
  const items=rows.map(row=>{let checklist={};try{checklist=JSON.parse(row.checklistJson||'{}')}catch{}return {carId:row.carId,carName:row.carName,checklist,notes:row.notes,updatedAt:row.updatedAt,updatedBy:row.updatedBy,ready:['washed','fuelled','tires','lights','fluids','documents','equipment','interior'].every(key=>checklist[key]===true)}});
  res.json({items});
 });
@@ -2027,14 +2027,14 @@ app.put("/api/admin/cars/:id/preparation",auth,fleetAccess,(req,res)=>{
  if(!p.success)return res.status(400).json({error:"Отметьте все пункты чек-листа корректно"});
  db.prepare(`INSERT INTO vehicle_preparation_checks(tenant_id,car_id,checklist_json,notes,updated_by,updated_at)
  VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)
- ON CONFLICT(car_id) DO UPDATE SET checklist_json=excluded.checklist_json,notes=excluded.notes,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP`)
+ ON CONFLICT(car_id) DO UPDATE SET tenant_id=excluded.tenant_id,checklist_json=excluded.checklist_json,notes=excluded.notes,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP`)
  .run(req.tenant.tenantId,carId,JSON.stringify(p.data.checklist),p.data.notes,req.user.id);
  const ready=Object.values(p.data.checklist).every(Boolean);
  writeAudit(req,"vehicle.preparation.update","car",carId,{ready,completedItems:Object.values(p.data.checklist).filter(Boolean).length});
- res.json({ok:true,ready,updatedAt:db.prepare("SELECT updated_at updatedAt FROM vehicle_preparation_checks WHERE car_id=?").get(carId).updatedAt});
+ res.json({ok:true,ready,updatedAt:db.prepare("SELECT updated_at updatedAt FROM vehicle_preparation_checks WHERE tenant_id=? AND car_id=?").get(req.tenant.tenantId,carId).updatedAt});
 });
 app.get("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
- const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.end_date endDate,m.blocks_booking blocksBooking,m.odometer_km odometerKm,m.completed_odometer_km completedOdometerKm,m.cost,m.status,m.completed_at completedAt,m.created_at createdAt FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id ORDER BY CASE m.status WHEN 'planned' THEN 0 ELSE 1 END,m.due_date ASC,m.created_at DESC`).all().map(x=>({...x,blocksBooking:!!x.blocksBooking}));
+ const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.end_date endDate,m.blocks_booking blocksBooking,m.odometer_km odometerKm,m.completed_odometer_km completedOdometerKm,m.cost,m.status,m.completed_at completedAt,m.created_at createdAt FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id AND c.tenant_id=m.tenant_id WHERE m.tenant_id=? ORDER BY CASE m.status WHEN 'planned' THEN 0 ELSE 1 END,m.due_date ASC,m.created_at DESC`).all(req.tenant.tenantId).map(x=>({...x,blocksBooking:!!x.blocksBooking}));
  res.json({maintenance:rows});
 });
 app.get("/api/admin/maintenance/alerts",auth,fleetAccess,(req,res)=>{
@@ -2047,9 +2047,9 @@ app.get("/api/admin/maintenance/alerts",auth,fleetAccess,(req,res)=>{
  const until=untilDate.toISOString().slice(0,10);
  const rows=db.prepare(`SELECT m.id,m.car_id carId,c.name carName,m.maintenance_type type,m.description,m.due_date dueDate,m.end_date endDate,m.odometer_km odometerKm,m.blocks_booking blocksBooking,
   COALESCE((SELECT COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) FROM vehicle_events e WHERE e.car_id=m.car_id ORDER BY e.id DESC LIMIT 1),0) currentOdometerKm
-  FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id
-  WHERE m.status='planned' AND (m.due_date<=? OR (m.odometer_km IS NOT NULL AND m.odometer_km<=COALESCE((SELECT COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) FROM vehicle_events e WHERE e.car_id=m.car_id ORDER BY e.id DESC LIMIT 1),0)+?))
-  ORDER BY m.due_date ASC,m.id ASC`).all(until,withinKm);
+  FROM vehicle_maintenance m JOIN cars c ON c.id=m.car_id AND c.tenant_id=m.tenant_id
+  WHERE m.tenant_id=? AND m.status='planned' AND (m.due_date<=? OR (m.odometer_km IS NOT NULL AND m.odometer_km<=COALESCE((SELECT COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) FROM vehicle_events e WHERE e.car_id=m.car_id ORDER BY e.id DESC LIMIT 1),0)+?))
+  ORDER BY m.due_date ASC,m.id ASC`).all(req.tenant.tenantId,until,withinKm);
  const alerts=rows.map(row=>{
   const daysUntil=diff(today,row.dueDate),remainingKm=row.odometerKm==null?null:row.odometerKm-row.currentOdometerKm;
   const mileageOverdue=remainingKm!==null&&remainingKm<=0;
