@@ -356,3 +356,11 @@ test("platform audit history is separate from tenant audit data", () => {
   assert.match(page, /Журнал действий платформы/);
   assert.match(page, /api\("\/audit\?limit=100"\)/);
 });
+
+
+test("tenant preflight blocks compatibility tenant_id defaults before second tenant", () => {
+  const preflight = fs.readFileSync(path.join(here, "../scripts/tenant-migration-preflight.js"), "utf8");
+  assert.match(preflight, /activeOrTrialTenantCount/);
+  assert.match(preflight, /tenantIdDefaultsForMultipleTenants: tenantCount > 1/);
+  assert.match(preflight, /tenantIdColumn\?\.dflt_value/);
+});
