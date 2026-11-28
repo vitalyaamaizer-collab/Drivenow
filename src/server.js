@@ -90,6 +90,12 @@ function setSessionCookie(res,token,remember=false,staff=false){
  if(remember)options.maxAge=30*24*60*60*1000;
  res.cookie(staff?"drivenow_staff_session":"drivenow_customer_session",token,options);
 }
+function tenantSelectorForRequest(req){
+ const explicit=String(req.get("x-topavto-tenant")||"").trim();
+ if(explicit)return explicit;
+ if(String(process.env.TENANT_DOMAIN_MAP||"").trim())return resolvePublicTenant(db,req.hostname).slug;
+ return "";
+}
 function auth(req,res,next){
  const staffPortal=req.get("x-topavto-portal")==="staff";
  const token=cookieValue(req,staffPortal?"drivenow_staff_session":"drivenow_customer_session")||cookieValue(req,"drivenow_admin_session");
@@ -105,7 +111,7 @@ function auth(req,res,next){
   u.mustChangePassword=!!u.mustChangePassword;
   try {
    // The optional selector only chooses among verified memberships; it never grants access.
-   req.tenant=resolveTenantContext(db,u.id,req.get("x-topavto-tenant")||"");
+   req.tenant=resolveTenantContext(db,u.id,tenantSelectorForRequest(req));
    u.tenantId=req.tenant.tenantId;
    u.tenantSlug=req.tenant.tenantSlug;
    u.tenantName=req.tenant.tenantName;
@@ -464,7 +470,7 @@ app.post("/api/auth/register",(req,res)=>{
 });
 app.post("/api/auth/login",(req,res)=>{
  const phone=normalizeRuPhone(req.body?.phone);
- if(phone){const p=z.object({phone:z.string().min(10).max(30),password:z.string().min(1).max(100),remember:z.boolean().optional().default(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите номер телефона и пароль"});const row=db.prepare("SELECT * FROM users WHERE phone_e164=?").get(phone);if(!row||row.role!=="customer"||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});let tenant;try{tenant=resolveTenantContext(db,row.id,req.get("x-topavto-tenant")||"");}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:tenant.tenantId,tenantSlug:tenant.tenantSlug,tenantName:tenant.tenantName,tenantRole:tenant.tenantRole,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const token=sign(user,p.data.remember?"30d":"7d");setSessionCookie(res,token,p.data.remember,false);return res.json({user});}
+ if(phone){const p=z.object({phone:z.string().min(10).max(30),password:z.string().min(1).max(100),remember:z.boolean().optional().default(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите номер телефона и пароль"});const row=db.prepare("SELECT * FROM users WHERE phone_e164=?").get(phone);if(!row||row.role!=="customer"||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});let tenant;try{tenant=resolveTenantContext(db,row.id,tenantSelectorForRequest(req));}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:tenant.tenantId,tenantSlug:tenant.tenantSlug,tenantName:tenant.tenantName,tenantRole:tenant.tenantRole,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const token=sign(user,p.data.remember?"30d":"7d");setSessionCookie(res,token,p.data.remember,false);return res.json({user});}
  const p=staffLogin.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите рабочий email и пароль"});const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);if(!row||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверные учётные данные"});let tenant;try{tenant=resolveTenantContext(db,row.id,req.get("x-topavto-tenant")||"");}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}if(!["owner","manager"].includes(tenant.tenantRole))return res.status(403).json({error:"У этой организации нет рабочего доступа"});const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:tenant.tenantId,tenantSlug:tenant.tenantSlug,tenantName:tenant.tenantName,tenantRole:tenant.tenantRole,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const remember=p.data.remember,token=sign(user,remember?"30d":"7d");setSessionCookie(res,token,remember,true);res.json({user});});
 app.post("/api/auth/logout",auth,(req,res)=>{
  db.prepare("UPDATE users SET token_version=token_version+1 WHERE id=?").run(req.user.id);
