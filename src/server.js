@@ -382,7 +382,7 @@ const releasePromoRedemption=db.transaction(bookingId=>{
  db.prepare("UPDATE promo_codes SET used_count=MAX(0,used_count-1) WHERE tenant_id=? AND id=?").run(tenantId,redemption.promo_code_id);
 });
 const getLoyaltySettings=tenantId=>db.prepare("SELECT earn_percent earnPercent,max_redeem_percent maxRedeemPercent FROM loyalty_settings WHERE tenant_id=? AND id=1").get(tenantId)||{earnPercent:0,maxRedeemPercent:0};
-const requireApprovedDocuments=()=>db.prepare("SELECT value FROM app_settings WHERE key='require_approved_documents'").get()?.value==="true";
+const requireApprovedDocuments=tenantId=>db.prepare("SELECT value FROM tenant_settings WHERE tenant_id=? AND key='require_approved_documents'").get(tenantId)?.value==="true";
 const missingApprovedDocuments=(bookingId,tenantId)=>{
  const rows=db.prepare("SELECT document_type documentType,status FROM documents WHERE tenant_id=? AND booking_id=?").all(tenantId,bookingId);
  return ["passport","driver_license"].filter(type=>!rows.some(doc=>doc.documentType===type&&doc.status==="approved"));
@@ -1189,12 +1189,12 @@ app.get("/api/bookings/:id/documents",auth,(req,res)=>{
  const docs=db.prepare("SELECT id,document_type documentType,status,review_note reviewNote,created_at createdAt FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=? ORDER BY id DESC").all(req.tenant.tenantId,b.id,req.user.id);res.json({documents:docs});
 });
 app.get("/api/admin/settings/document-verification",auth,admin,(req,res)=>{
- res.json({requireApprovedDocuments:requireApprovedDocuments()});
+ res.json({requireApprovedDocuments:requireApprovedDocuments(req.tenant.tenantId)});
 });
 app.put("/api/admin/settings/document-verification",auth,admin,(req,res)=>{
  const p=z.object({required:z.boolean()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите режим проверки документов"});
- db.prepare("INSERT INTO app_settings(key,value) VALUES('require_approved_documents',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(p.data.required?"true":"false");
+ db.prepare("INSERT INTO tenant_settings(tenant_id,key,value) VALUES(?,'require_approved_documents',?) ON CONFLICT(tenant_id,key) DO UPDATE SET value=excluded.value").run(req.tenant.tenantId,p.data.required?"true":"false");
  writeAudit(req,"documents.requirement.update","settings","document-verification",{required:p.data.required});
  res.json({ok:true,requireApprovedDocuments:p.data.required});
 });
@@ -1216,7 +1216,7 @@ app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
  const b=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.id=? AND b.tenant_id=? AND b.user_id=?").get(bookingId,req.tenant.tenantId,req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  if(b.status!=="confirmed"||b.review_status!=="approved")return res.status(409).json({error:"Оплата станет доступна после проверки документов и подтверждения бронирования администратором"});
- if(requireApprovedDocuments()){const missing=missingApprovedDocuments(bookingId,req.tenant.tenantId);if(missing.length)return res.status(409).json({error:"Перед оплатой дождитесь проверки паспорта и водительского удостоверения",missingDocuments:missing});}
+ if(requireApprovedDocuments(req.tenant.tenantId)){const missing=missingApprovedDocuments(bookingId,req.tenant.tenantId);if(missing.length)return res.status(409).json({error:"Перед оплатой дождитесь проверки паспорта и водительского удостоверения",missingDocuments:missing});}
  const paid=db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(req.tenant.tenantId,bookingId);
  if(paid)return res.status(409).json({error:"Это бронирование уже оплачено"});
  if(!tbankConfigured())return res.status(503).json({error:"Оплата Т-Банком пока не настроена. Добавьте ключи тестового терминала в Render."});
@@ -1481,7 +1481,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
  const handover=db.prepare("SELECT id FROM vehicle_events WHERE tenant_id=? AND booking_id=? AND event_type='handover'").get(req.tenant.tenantId,id);
  if(p.data.eventType==="return"&&!handover){cleanup();return res.status(409).json({error:"Сначала зарегистрируйте выдачу автомобиля"});}
  if(p.data.eventType==="handover"&&b.status!=="confirmed"){cleanup();return res.status(409).json({error:"Выдавать можно только подтверждённое бронирование"});}
- if(p.data.eventType==="handover"&&requireApprovedDocuments()){const missing=missingApprovedDocuments(id,req.tenant.tenantId);if(missing.length){cleanup();return res.status(409).json({error:"Выдача запрещена: паспорт и водительское удостоверение ещё не одобрены",missingDocuments:missing});}}
+ if(p.data.eventType==="handover"&&requireApprovedDocuments(req.tenant.tenantId)){const missing=missingApprovedDocuments(id,req.tenant.tenantId);if(missing.length){cleanup();return res.status(409).json({error:"Выдача запрещена: паспорт и водительское удостоверение ещё не одобрены",missingDocuments:missing});}}
  try{
   const save=db.transaction(()=>{
    const previous=db.prepare("SELECT COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.tenant_id=e.tenant_id AND oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km) odometer_km FROM vehicle_events e WHERE e.tenant_id=? AND e.car_id=? ORDER BY e.id DESC LIMIT 1").get(req.tenant.tenantId,b.car_id);
