@@ -45,8 +45,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   await new Promise((resolve,reject)=>tbankServer.listen(tbankPort,"127.0.0.1",resolve).once("error",reject));
   const base = `http://127.0.0.1:${port}`;
-  const tenantHost = `topavto.example.test:${port}`;
-  const tenantOrigin = `http://${tenantHost}`;
+  const tenantHost = new URL(base).host;
+  const tenantOrigin = base;
   const backupEncryptionKey = crypto.randomBytes(32).toString("base64");
   const backupJobToken = crypto.randomBytes(32).toString("hex");
   const server = spawn(process.execPath, ["src/server.js"], {
