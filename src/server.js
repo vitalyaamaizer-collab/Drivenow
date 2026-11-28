@@ -1290,11 +1290,19 @@ app.post("/api/admin/customers/:id/offer",auth,admin,(req,res)=>{
 });
 // Stage 5: secure document workflow, payment status, contracts and notifications
 const privateDir=path.resolve(process.env.PRIVATE_UPLOADS_DIR||path.join(here,"../private_uploads"));fs.mkdirSync(privateDir,{recursive:true});
+const privateDirReal=fs.realpathSync(privateDir);
 const privateFilePath=storedName=>{
  const name=String(storedName||"");
  if(!name||name==="."||name===".."||name.includes("/")||name.includes("\\")||name.includes("\0"))return null;
  const resolved=path.resolve(privateDir,name);
- return resolved.startsWith(privateDir+path.sep)?resolved:null;
+ if(!resolved.startsWith(privateDir+path.sep))return null;
+ try{
+  const stat=fs.lstatSync(resolved);
+  if(stat.isSymbolicLink()||!stat.isFile())return null;
+  const real=fs.realpathSync(resolved);
+  if(!real.startsWith(privateDirReal+path.sep))return null;
+ }catch(error){if(error.code!=="ENOENT")return null;}
+ return resolved;
 };
 const upload=multer({storage:multer.diskStorage({destination:privateDir,filename:(req,file,cb)=>cb(null,crypto.randomUUID()+path.extname(file.originalname).toLowerCase())}),limits:{fileSize:8*1024*1024,files:8},fileFilter:(req,file,cb)=>{
  const ok=["application/pdf","image/jpeg","image/png"].includes(file.mimetype)&&/\.(pdf|jpe?g|png)$/i.test(file.originalname);
