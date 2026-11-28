@@ -158,7 +158,6 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     method: "POST",
     body: JSON.stringify({
       name: "Тестовый клиент",
-      email: "client@example.test",
       password: "customer-password-123",
       phone: "+79990000000"
     })
