@@ -224,7 +224,7 @@
 
 - `src/tenant-schema.js` добавляет `tenant_id NOT NULL` в 32 бизнес-таблицы, сохраняя исходные ID и значения.
 - Для legacy INSERT временно установлен default на tenant TopAvto. После полной переделки всех write paths каждый INSERT обязан передавать `req.tenant.tenantId` явно; только затем можно будет убрать legacy default.
-- INSERT/UPDATE triggers запрещают NULL и неизвестный tenant ID.
+- INSERT/UPDATE triggers запрещают NULL и неизвестный tenant ID; отдельные triggers не позволяют удалить tenant или изменить его ID, пока существуют принадлежащие ему бизнес-записи.
 - `npm run tenancy:preflight` проверяет таблицы, tenant_id, guard triggers, NULL/битые tenant-ссылки, memberships и foreign key violations; режим БД readonly.
 - `app_settings` не мигрируется до классификации ключей: платформенные секреты нельзя переносить в настройки автопроката.
 
