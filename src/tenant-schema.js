@@ -16,6 +16,30 @@ export const TENANT_OWNED_TABLES = [
   "vehicle_document_alerts", "customer_notes"
 ];
 
+function dropTenantTriggersForRebuild(db, rebuiltTables) {
+  const triggers = db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger'").all();
+  for (const trigger of triggers) {
+    if (!String(trigger.name).startsWith("trg_")) continue;
+    const sql = String(trigger.sql || "");
+    const referencesRebuiltTable = rebuiltTables.some(table => sql.includes(table));
+    const tenantRegistryGuard = ["trg_tenants_prevent_delete","trg_tenants_prevent_id_change"].includes(trigger.name);
+    if (referencesRebuiltTable || tenantRegistryGuard) {
+      db.exec(`DROP TRIGGER IF EXISTS "${trigger.name.replace(/"/g, '""')}"`);
+    }
+  }
+}
+
+function restoreTenantTriggers(db) {
+  const hasRegistry = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tenants'").get();
+  if (!hasRegistry) return;
+  const tenantId = db.prepare("SELECT id FROM tenants ORDER BY id LIMIT 1").get()?.id;
+  if (!tenantId) return;
+  const tables = TENANT_OWNED_TABLES.filter(table =>
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)
+  );
+  if (tables.length) ensureTenantColumns(db, Number(tenantId), tables);
+}
+
 export function ensureTenantColumns(db, tenantId, tables = TENANT_OWNED_TABLES) {
   if (!Number.isSafeInteger(Number(tenantId)) || Number(tenantId) <= 0) {
     throw new Error("A valid TopAvto tenant ID is required for tenant schema migration");
@@ -166,6 +190,7 @@ export function ensureTenantScopedProfileDocumentUniqueness(db) {
   });
   if (!legacyUnique || tenantUnique) return;
 
+  dropTenantTriggersForRebuild(db, ["profile_documents"]);
   const migrate = db.transaction(() => {
     db.exec(`
       CREATE TABLE profile_documents_tenant_new (
@@ -189,7 +214,11 @@ export function ensureTenantScopedProfileDocumentUniqueness(db) {
         ON profile_documents(tenant_id,user_id);
     `);
   });
-  migrate();
+  try {
+    migrate();
+  } finally {
+    restoreTenantTriggers(db);
+  }
 }
 
 
@@ -259,12 +288,14 @@ export function ensureTenantScopedCatalogCodes(db) {
 
   db.pragma("foreign_keys = OFF");
   try {
+    dropTenantTriggersForRebuild(db, needsRebuild);
     const migrate = db.transaction(() => {
       for (const table of needsRebuild) db.exec(definitions[table]);
     });
     migrate();
   } finally {
     db.pragma("foreign_keys = ON");
+    restoreTenantTriggers(db);
   }
   const violations = db.pragma("foreign_key_check");
   if (violations.length) {
