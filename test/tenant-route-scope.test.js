@@ -101,6 +101,8 @@ test("profile documents, loyalty and sensitive file routes are tenant-local", ()
   const loyalty = section('app.get("/api/loyalty"', 'app.get("/api/extras"');
   assert.match(loyalty, /tenant_memberships WHERE tenant_id=\?/);
   assert.match(server, /UPDATE tenant_memberships SET loyalty_points/);
+  assert.match(server, /const getLoyaltySettings=tenantId=>/);
+  assert.match(server, /tenant_settings WHERE tenant_id=\\?/);
   const legacyPhoto = section('app.get("/api/admin/inspections/:id/photo"', 'app.post("/api/admin/bookings/:id/penalties"');
   assert.match(legacyPhoto, /vehicle_events WHERE id=\? AND tenant_id=\?/);
   const penalty = section('app.post("/api/admin/bookings/:id/penalties"', 'app.get("/api/admin/finance-summary"');
