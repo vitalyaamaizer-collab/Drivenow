@@ -101,7 +101,7 @@ export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TE
       throw new TenantContextError("TENANT_NOT_FOUND", 404, "Автопрокат по этому адресу не найден");
     }
     const tenant = db.prepare("SELECT id,slug,name,status FROM tenants WHERE slug=? AND status IN ('active','trial')").get(slug);
-    if (!tenant) {
+    if (!tenant || !["active", "trial"].includes(tenant.status)) {
       throw new TenantContextError("TENANT_NOT_FOUND", 404, "Автопрокат по этому адресу не найден");
     }
     return tenant;
@@ -109,7 +109,7 @@ export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TE
 
   // Safe legacy mode: only one public tenant exists, so host spoofing cannot
   // select a different organization. Multi-tenant signup fails closed.
-  const tenants = db.prepare("SELECT id,slug,name,status FROM tenants WHERE status IN ('active','trial') ORDER BY id").all();.filter(tenant => ["active", "trial"].includes(tenant.status))
+  const tenants = db.prepare("SELECT id,slug,name,status FROM tenants WHERE status IN ('active','trial') ORDER BY id").all().filter(tenant => ["active", "trial"].includes(tenant.status));
   if (tenants.length === 1) return tenants[0];
   throw new TenantContextError(
     "TENANT_DOMAIN_MAPPING_REQUIRED",
