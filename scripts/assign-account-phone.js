@@ -24,7 +24,7 @@ if (!user || !user.is_active) {
   console.error("An active account with this user ID was not found.");
   process.exit(1);
 }
-const existing = db.prepare("SELECT id FROM users WHERE phone_e164=? AND id<>?").get(phone,userId);
+const existing = db.prepare("SELECT id,phone,phone_e164 FROM users WHERE id<>?").all(userId).find(row => normalizePhone(row.phone_e164 || row.phone) === phone);
 if (existing) {
   console.error("This phone number is already assigned to another account. Accounts will not be merged.");
   process.exit(1);
