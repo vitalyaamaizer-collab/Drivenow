@@ -720,7 +720,7 @@ app.post("/api/bookings/:id/cancellation-request",auth,(req,res)=>{
  if(booking.status!=="confirmed")return res.status(409).json({error:"Это бронирование уже нельзя отменить"});
  const today=new Date().toISOString().slice(0,10);
  if(booking.start_date<today)return res.status(409).json({error:"Запрос на отмену доступен до даты начала аренды"});
- const payment=db.prepare("SELECT id,status FROM payments WHERE booking_id=? AND status IN ('paid','refunded') ORDER BY id DESC LIMIT 1").get(req.tenant.tenantId,booking.id);
+ const payment=db.prepare("SELECT id,status FROM payments WHERE tenant_id=? AND booking_id=? AND status IN ('paid','refunded') ORDER BY id DESC LIMIT 1").get(req.tenant.tenantId,booking.id);
  if(!payment)return res.status(409).json({error:"Для неоплаченного бронирования используйте обычную отмену"});
  try{
   const result=db.prepare("INSERT INTO booking_cancellation_requests(tenant_id,booking_id,user_id,reason) VALUES(?,?,?,?)").run(req.tenant.tenantId,booking.id,req.user.id,p.data.reason);
@@ -739,7 +739,7 @@ app.get("/api/admin/cancellation-requests",auth,financeAccess,(req,res)=>{
   u.name customerName,u.email customerEmail,c.name carName,
   p.id paymentId,p.amount paymentAmount,p.status paymentStatus
  FROM booking_cancellation_requests r JOIN bookings b ON b.id=r.booking_id AND b.tenant_id=r.tenant_id JOIN users u ON u.id=r.user_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id LEFT JOIN payments p ON p.id=(SELECT p2.id FROM payments p2 WHERE p2.tenant_id=b.tenant_id AND p2.booking_id=b.id ORDER BY p2.id DESC LIMIT 1)
- ORDER BY r.created_at DESC,r.id DESC LIMIT 300`).all(req.tenant.tenantId);
+ WHERE r.tenant_id=? ORDER BY r.created_at DESC,r.id DESC LIMIT 300`).all(req.tenant.tenantId);
  res.json({requests});
 });
 app.patch("/api/admin/cancellation-requests/:id/status",auth,financeAccess,(req,res)=>{
