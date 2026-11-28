@@ -12,11 +12,12 @@ import fs from "node:fs";
 import os from "node:os";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
+import { resolveTxt } from "node:dns/promises";
 import multer from "multer";
 import Database from "better-sqlite3";
 import { encryptBackupFile } from "./backup-crypto.js";
 import { db } from "./db.js";
-import { resolveTenantContext, resolvePublicTenant, TenantContextError } from "./tenancy.js";
+import { resolveTenantContext, resolvePublicTenant, normalizeTenantHostname, hasTenantDomainTxtProof, TenantContextError } from "./tenancy.js";
 import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } from "./tbank.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
@@ -217,6 +218,59 @@ app.get("/api/platform/audit",platformAuth,platformAdmin,(req,res)=>{
  if(!p.success)return res.status(400).json({error:"Некорректный лимит журнала"});
  const events=db.prepare("SELECT l.id,l.actor_type actorType,l.action,l.entity_type entityType,l.entity_id entityId,l.details_json detailsJson,l.created_at createdAt,u.name actorName,u.email actorEmail FROM platform_audit_logs l LEFT JOIN users u ON u.id=l.actor_user_id ORDER BY l.id DESC LIMIT ?").all(p.data.limit);
  res.json({events:events.map(event=>({...event,details:(()=>{try{return JSON.parse(event.detailsJson)}catch{return {}}})()}))});
+});
+app.get("/api/platform/domains",platformAuth,platformAdmin,(req,res)=>{
+ const domains=db.prepare("SELECT d.id,d.tenant_id tenantId,t.name tenantName,t.slug tenantSlug,d.hostname,d.verification_token verificationToken,d.status,d.created_at createdAt,d.verified_at verifiedAt FROM tenant_domains d JOIN tenants t ON t.id=d.tenant_id ORDER BY d.id DESC").all();
+ res.json({domains:domains.map(domain=>({...domain,txtRecordName:"_topavto-verification."+domain.hostname}))});
+});
+app.post("/api/platform/tenants/:id/domains",platformAuth,platformAdmin,(req,res)=>{
+ const tenantId=Number(req.params.id),p=z.object({hostname:z.string().trim().min(1).max(253)}).safeParse(req.body);
+ if(!Number.isSafeInteger(tenantId)||tenantId<=0||!p.success)return res.status(400).json({error:"Укажите корректную организацию и домен"});
+ const hostname=normalizeTenantHostname(p.data.hostname);
+ if(!hostname)return res.status(400).json({error:"Введите домен без протокола, пути и порта, например rent.example.ru"});
+ const tenant=db.prepare("SELECT id,slug,status FROM tenants WHERE id=?").get(tenantId);
+ if(!tenant)return res.status(404).json({error:"Организация не найдена"});
+ if(String(process.env.TENANT_DOMAIN_MAP||"").trim()){
+  let map;
+  try{map=JSON.parse(process.env.TENANT_DOMAIN_MAP)}catch{return res.status(503).json({error:"Сначала исправьте TENANT_DOMAIN_MAP на сервере"})}
+  const configured=Object.entries(map||{}).find(([domain])=>normalizeTenantHostname(domain)===hostname);
+  if(configured)return res.status(409).json({error:"Этот домен уже задан в TENANT_DOMAIN_MAP. Удалите старую запись перед подключением через кабинет"});
+ }
+ const token=crypto.randomBytes(24).toString("hex");
+ try{
+  const result=db.prepare("INSERT INTO tenant_domains(tenant_id,hostname,verification_token,status) VALUES(?,?,?,'pending')").run(tenantId,hostname,token);
+  const id=Number(result.lastInsertRowid);
+  writePlatformAudit(req,"platform.domain.add","tenant_domain",id,{tenantId,hostname});
+  res.status(201).json({domain:{id,tenantId,hostname,status:"pending",verificationToken:token,txtRecordName:"_topavto-verification."+hostname}});
+ }catch(error){
+  if(String(error.code||"").includes("CONSTRAINT"))return res.status(409).json({error:"Этот домен уже подключён или ожидает проверки"});
+  throw error;
+ }
+});
+app.post("/api/platform/domains/:id/verify",platformAuth,platformAdmin,async(req,res)=>{
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({error:"Некорректный идентификатор домена"});
+ const domain=db.prepare("SELECT id,tenant_id tenantId,hostname,verification_token verificationToken,status FROM tenant_domains WHERE id=?").get(id);
+ if(!domain)return res.status(404).json({error:"Домен не найден"});
+ if(domain.status==="active")return res.json({ok:true,id,status:"active"});
+ let records;
+ try{records=await resolveTxt("_topavto-verification."+domain.hostname)}catch(error){
+  const missing=["ENODATA","ENOTFOUND"].includes(error.code);
+  return res.status(missing?400:503).json({error:missing?"TXT-запись пока не найдена. Проверьте DNS и повторите проверку позже":"DNS-проверка временно недоступна. Повторите попытку позже"});
+ }
+ if(!hasTenantDomainTxtProof(records,domain.verificationToken))return res.status(400).json({error:"TXT-запись найдена, но код подтверждения не совпадает"});
+ db.prepare("UPDATE tenant_domains SET status='active',verified_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").run(id);
+ writePlatformAudit(req,"platform.domain.verify","tenant_domain",id,{tenantId:domain.tenantId,hostname:domain.hostname});
+ res.json({ok:true,id,status:"active",hostname:domain.hostname});
+});
+app.delete("/api/platform/domains/:id",platformAuth,platformAdmin,(req,res)=>{
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({error:"Некорректный идентификатор домена"});
+ const domain=db.prepare("SELECT id,tenant_id tenantId,hostname,status FROM tenant_domains WHERE id=?").get(id);
+ if(!domain)return res.status(404).json({error:"Домен не найден"});
+ db.prepare("DELETE FROM tenant_domains WHERE id=?").run(id);
+ writePlatformAudit(req,"platform.domain.remove","tenant_domain",id,{tenantId:domain.tenantId,hostname:domain.hostname,status:domain.status});
+ res.json({ok:true,id});
 });
 app.get("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  const tenants=db.prepare("SELECT t.id,t.name,t.slug,t.status,t.plan_code planCode,t.created_at createdAt,(SELECT COUNT(*) FROM tenant_memberships m WHERE m.tenant_id=t.id AND m.status='active') activeMembers FROM tenants t ORDER BY t.id").all();
