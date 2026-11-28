@@ -122,6 +122,7 @@ if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD) {
   throw new Error("ADMIN_PHONE must be a valid E.164 or supported Russian phone number.");
  }
  const found = db.prepare("SELECT id,role,phone_e164 FROM users WHERE email=?").get(adminEmail);
+ if (!found && !adminPhone) throw new Error("ADMIN_PHONE is required when creating the protected administrator account.");
  if (found && found.role !== "admin") {
   throw new Error("ADMIN_EMAIL belongs to a non-admin account. Choose a dedicated administrator contact email.");
  }
