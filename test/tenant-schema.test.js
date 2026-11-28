@@ -162,6 +162,7 @@ test("catalog codes become unique per tenant and child foreign keys survive", ()
   try {
     db.pragma("foreign_keys = ON");
     db.exec(`
+      CREATE TABLE tenants(id INTEGER PRIMARY KEY); INSERT INTO tenants VALUES(7),(8);
       CREATE TABLE promo_codes(
         id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE COLLATE NOCASE,
         discount_type TEXT NOT NULL, discount_value INTEGER NOT NULL, max_uses INTEGER,
@@ -169,20 +170,22 @@ test("catalog codes become unique per tenant and child foreign keys survive", ()
         active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         tenant_id INTEGER NOT NULL
       );
-      CREATE TABLE promo_redemptions(id INTEGER PRIMARY KEY, promo_code_id INTEGER NOT NULL REFERENCES promo_codes(id));
+      CREATE TABLE promo_redemptions(id INTEGER PRIMARY KEY, promo_code_id INTEGER NOT NULL REFERENCES promo_codes(id), tenant_id INTEGER NOT NULL);
       CREATE TABLE extra_services(
         id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE COLLATE NOCASE,
         name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', price_type TEXT NOT NULL,
         price INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1,
         created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, tenant_id INTEGER NOT NULL
       );
-      CREATE TABLE booking_extras(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL REFERENCES extra_services(id));
+      CREATE TABLE booking_extras(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL REFERENCES extra_services(id), tenant_id INTEGER NOT NULL);
       INSERT INTO promo_codes(id,code,discount_type,discount_value,tenant_id) VALUES(3,'WELCOME','fixed',500,7);
-      INSERT INTO promo_redemptions(id,promo_code_id) VALUES(30,3);
+      INSERT INTO promo_redemptions(id,promo_code_id,tenant_id) VALUES(30,3,7);
       INSERT INTO extra_services(id,code,name,price_type,price,tenant_id) VALUES(4,'DELIVERY','Delivery','fixed',300,7);
-      INSERT INTO booking_extras(id,service_id) VALUES(40,4);
+      INSERT INTO booking_extras(id,service_id,tenant_id) VALUES(40,4,7);
     `);
+    ensureTenantColumns(db, 7, ["promo_codes", "promo_redemptions", "extra_services", "booking_extras"]);
     ensureTenantScopedCatalogCodes(db);
+    ensureTenantColumns(db, 7, ["promo_codes", "promo_redemptions", "extra_services", "booking_extras"]);
     db.prepare("INSERT INTO promo_codes(code,discount_type,discount_value,tenant_id) VALUES('welcome','fixed',700,8)").run();
     db.prepare("INSERT INTO extra_services(code,name,price_type,price,tenant_id) VALUES('delivery','Delivery 2','fixed',400,8)").run();
     assert.equal(db.prepare("SELECT COUNT(*) count FROM promo_codes").get().count, 2);
@@ -190,6 +193,8 @@ test("catalog codes become unique per tenant and child foreign keys survive", ()
     assert.equal(db.prepare("SELECT promo_code_id FROM promo_redemptions WHERE id=30").get().promo_code_id, 3);
     assert.equal(db.prepare("SELECT service_id FROM booking_extras WHERE id=40").get().service_id, 4);
     assert.deepEqual(db.pragma("foreign_key_check"), []);
+    assert.throws(() => db.prepare("INSERT INTO promo_redemptions(id,promo_code_id,tenant_id) VALUES(31,3,8)").run(), /Cross-tenant relation is not allowed/);
+    assert.throws(() => db.prepare("INSERT INTO booking_extras(id,service_id,tenant_id) VALUES(41,4,8)").run(), /Cross-tenant relation is not allowed/);
     ensureTenantScopedCatalogCodes(db);
   } finally {
     db.close();
