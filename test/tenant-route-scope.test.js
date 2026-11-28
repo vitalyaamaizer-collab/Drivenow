@@ -155,12 +155,36 @@ test("all emitted notifications carry an explicit tenant identifier", () => {
 });
 
 test("private document and inspection file lookups resolve through tenant-owned rows", () => {
-  const documentRoute = section('app.get("/api/admin/documents"', 'app.patch("/api/admin/documents/:id/review"');
+  const documentList = section('app.get("/api/admin/documents"', 'app.get("/api/admin/documents/:id/file"');
+  assert.match(documentList, /auth,admin/);
+  assert.match(documentList, /d\.tenant_id=\?/);
+  const documentRoute = section('app.get("/api/admin/documents/:id/file"', 'app.patch("/api/admin/documents/:id/review"');
+  assert.match(documentRoute, /auth,admin/);
   assert.match(documentRoute, /documents WHERE id=\? AND tenant_id=\?/);
+  assert.match(documentRoute, /Cache-Control.*private, no-store/);
   const photoRoute = section('app.get("/api/admin/vehicle-events/:eventId/photos/:photoId"', 'app.get("/api/admin/bookings/:id/inspection-act/:eventType"');
+  assert.match(photoRoute, /auth,operationsAccess/);
+  assert.match(photoRoute, /vehicle_events WHERE id=\? AND tenant_id=\?/);
   assert.match(photoRoute, /vehicle_event_photos WHERE id=\? AND tenant_id=\? AND vehicle_event_id=\?/);
   const incidentPhoto = section('app.get("/api/admin/incidents/:id/photo"', 'app.patch("/api/admin/incidents/:id/repair-status"');
+  assert.match(incidentPhoto, /auth,operationsAccess/);
   assert.match(incidentPhoto, /vehicle_incidents WHERE id=\? AND tenant_id=\?/);
+  const legacyPhoto = section('app.get("/api/admin/inspections/:id/photo"', 'app.post("/api/admin/bookings/:id/penalties"');
+  assert.match(legacyPhoto, /auth,operationsAccess/);
+  assert.match(legacyPhoto, /vehicle_events WHERE id=\? AND tenant_id=\?/);
+  assert.match(server, /const privateDir=path\.resolve\(process\.env\.PRIVATE_UPLOADS_DIR\|\|path\.join\(here,"\.\.\/private_uploads"\)\)/);
+  assert.match(server, /app\.use\(express\.static\(path\.resolve\(here,"\.\.\/public"\)\)\)/);
+  assert.doesNotMatch(server, /express\.static\(privateDir/);
+});
+
+test("expired booking holds update and notify only through each row's tenant", () => {
+  const worker = section("const expirePendingBookingHolds=", "expirePendingBookingHolds();");
+  assert.match(worker, /SELECT id,tenant_id tenantId,user_id userId FROM bookings/);
+  assert.match(worker, /UPDATE bookings SET status='cancelled' WHERE id=\? AND tenant_id=\?/);
+  assert.match(worker, /booking_status_history\(tenant_id,booking_id/);
+  assert.match(worker, /releasePromoRedemption\(row\.id,row\.tenantId\)/);
+  assert.match(worker, /restoreLoyaltyForBooking\(row\.id,row\.tenantId\)/);
+  assert.match(worker, /notify\(row\.userId,[\s\S]*row\.tenantId\)/);
 });
 
 
