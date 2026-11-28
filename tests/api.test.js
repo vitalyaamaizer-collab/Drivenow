@@ -1413,6 +1413,11 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(auditActions.includes("document.booking.upload"));
   assert.ok(auditActions.includes("document.booking.attach"));
   assert.equal(auditActions.includes("backup.encrypted.create"), false, "platform-wide backup is not a tenant audit event");
+  const platformAuditDb=new Database(path.join(directory,"test.sqlite"),{readonly:true});
+  const platformBackupAudit=platformAuditDb.prepare("SELECT actor_type,action,entity_type FROM platform_audit_logs WHERE action='backup.encrypted.create' ORDER BY id DESC LIMIT 1").get();
+  assert.ok(platformBackupAudit,"platform-wide backup must be recorded in the platform audit log");
+  assert.deepEqual(platformBackupAudit,{actor_type:"service",action:"backup.encrypted.create",entity_type:"backup"});
+  platformAuditDb.close();
   assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
   assert.equal(JSON.stringify(auditLog.body.events).includes("owner@example.test"), false);
   assert.equal((await call("/api/admin/audit", { headers: authHeaders })).response.status, 403);
