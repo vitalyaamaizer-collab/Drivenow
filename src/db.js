@@ -790,8 +790,11 @@ db.prepare(`
   'active'
  FROM users
 `).run(topAvtoTenant.id);
-// Transfer the legacy global balance into the original TopAvto membership only.
-db.prepare("UPDATE tenant_memberships SET loyalty_points=COALESCE((SELECT loyalty_points FROM users WHERE users.id=tenant_memberships.user_id),0) WHERE tenant_id=?").run(topAvtoTenant.id);
+// Transfer legacy global balances exactly once; never overwrite tenant balances on later startups.
+if (!db.prepare("SELECT value FROM app_settings WHERE key='tenant_loyalty_v1'").get()) {
+ db.prepare("UPDATE tenant_memberships SET loyalty_points=COALESCE((SELECT loyalty_points FROM users WHERE users.id=tenant_memberships.user_id),0) WHERE tenant_id=?").run(topAvtoTenant.id);
+ db.prepare("INSERT INTO app_settings(key,value) VALUES('tenant_loyalty_v1','done')").run();
+}
 
 // Add tenant ownership to all existing business tables. This migration is
 // additive, preserves every primary key, and defaults legacy writes to the
