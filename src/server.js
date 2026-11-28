@@ -384,8 +384,8 @@ const getActivePromo=(code,tenantId)=>{
 };
 const calculatePromoDiscount=(promo,subtotal)=>!promo?0:Math.min(subtotal,promo.discount_type==="percent"?Math.round(subtotal*promo.discount_value/100):promo.discount_value);
 const getLongRentalDiscount=()=>0; // Legacy percentage rules are retained for data compatibility but no longer affect prices.
-const releasePromoRedemption=db.transaction(bookingId=>{
- const booking=db.prepare("SELECT tenant_id FROM bookings WHERE id=?").get(bookingId);
+const releasePromoRedemption=db.transaction((bookingId,tenantId)=>{
+ const booking=db.prepare("SELECT tenant_id FROM bookings WHERE id=? AND tenant_id=?").get(bookingId,tenantId);
  if(!booking)return;
  const tenantId=booking.tenant_id;
  if(db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return;
@@ -404,8 +404,8 @@ const missingApprovedDocuments=(bookingId,tenantId)=>{
  const rows=db.prepare("SELECT document_type documentType,status FROM documents WHERE tenant_id=? AND booking_id=?").all(tenantId,bookingId);
  return ["passport","driver_license"].filter(type=>!rows.some(doc=>doc.documentType===type&&doc.status==="approved"));
 };
-const restoreLoyaltyForBooking=db.transaction(bookingId=>{
- const booking=db.prepare("SELECT tenant_id FROM bookings WHERE id=?").get(bookingId);
+const restoreLoyaltyForBooking=db.transaction((bookingId,tenantId)=>{
+ const booking=db.prepare("SELECT tenant_id FROM bookings WHERE id=? AND tenant_id=?").get(bookingId,tenantId);
  if(!booking)return 0;
  const tenantId=booking.tenant_id;
  if(db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return 0;
@@ -418,8 +418,8 @@ const restoreLoyaltyForBooking=db.transaction(bookingId=>{
  db.prepare("INSERT INTO loyalty_ledger(tenant_id,user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,?,'refund',?,?,?)").run(tenantId,redemption.userId,bookingId,points,balance,points);
  return points;
 });
-const awardLoyaltyForBooking=db.transaction(bookingId=>{
- const booking=db.prepare("SELECT id,tenant_id,user_id userId,status,total_price totalPrice FROM bookings WHERE id=?").get(bookingId);
+const awardLoyaltyForBooking=db.transaction((bookingId,tenantId)=>{
+ const booking=db.prepare("SELECT id,tenant_id,user_id userId,status,total_price totalPrice FROM bookings WHERE id=? AND tenant_id=?").get(bookingId,tenantId);
  if(!booking||booking.status!=="completed")return 0;
  const tenantId=booking.tenant_id;
  if(!db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return 0;
@@ -729,7 +729,7 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
  const paid=db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(req.tenant.tenantId,b.id);
  if(paid)return res.status(409).json({error:"Бронирование уже оплачено. Для отмены и возврата свяжитесь с менеджером TopAvto."});
- db.prepare("UPDATE bookings SET status='cancelled' WHERE id=? AND tenant_id=?").run(b.id,req.tenant.tenantId);db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?,?)").run(req.tenant.tenantId,b.id,b.review_status==="pending"?"pending_review":b.status,"cancelled","Отмена по запросу клиента",req.user.id,"customer");releasePromoRedemption(b.id);restoreLoyaltyForBooking(b.id);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
+ db.prepare("UPDATE bookings SET status='cancelled' WHERE id=? AND tenant_id=?").run(b.id,req.tenant.tenantId);db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?,?)").run(req.tenant.tenantId,b.id,b.review_status==="pending"?"pending_review":b.status,"cancelled","Отмена по запросу клиента",req.user.id,"customer");releasePromoRedemption(b.id,req.tenant.tenantId);restoreLoyaltyForBooking(b.id,req.tenant.tenantId);writeAudit(req,"booking.cancel","booking",b.id,{});res.json({ok:true,status:"cancelled"});
 });
 app.post("/api/bookings/:id/cancellation-request",auth,(req,res)=>{
  const p=z.object({reason:z.string().trim().min(3).max(500)}).safeParse(req.body);
@@ -787,8 +787,8 @@ app.patch("/api/admin/cancellation-requests/:id/status",auth,financeAccess,(req,
       refundRequestId=Number(result.lastInsertRowid);
      }
     }else{
-     releasePromoRedemption(booking.id);
-     restoreLoyaltyForBooking(booking.id);
+     releasePromoRedemption(booking.id,req.tenant.tenantId);
+     restoreLoyaltyForBooking(booking.id,req.tenant.tenantId);
     }
    })();
   }catch(error){throw error}
@@ -867,7 +867,7 @@ app.post("/api/admin/bookings/:id/reject",auth,admin,(req,res)=>{
  if(current.status!=="confirmed"||current.review_status!=="pending")return res.status(409).json({error:"Отказать можно только по заявке, ожидающей проверки"});
  const update=db.prepare("UPDATE bookings SET status='cancelled',review_status='rejected',rejection_reason=? WHERE id=? AND tenant_id=? AND status='confirmed' AND review_status='pending'").run(p.data.reason,id,req.tenant.tenantId);
  if(!update.changes)return res.status(409).json({error:"Заявка уже обработана"});
- releasePromoRedemption(id);restoreLoyaltyForBooking(id);
+ releasePromoRedemption(id,req.tenant.tenantId);restoreLoyaltyForBooking(id,req.tenant.tenantId);
  db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?,?)").run(req.tenant.tenantId,id,"pending_review","rejected",p.data.reason,req.user.id,"admin");
  writeAudit(req,"booking.reject","booking",id,{reason:p.data.reason});
  notify(current.user_id,"Заявка отклонена","Заявка №"+id+" не подтверждена. Причина: "+p.data.reason+" Если хотите, выберите другой автомобиль и оформите новую заявку.",req.tenant.tenantId);
@@ -894,8 +894,8 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
   db.prepare("UPDATE bookings SET status=? WHERE id=? AND tenant_id=?").run(p.data.status,id,req.tenant.tenantId);
  }
  db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?,?)").run(req.tenant.tenantId,id,current.review_status==="pending"?"pending_review":current.status,p.data.status,"Статус изменён администратором",req.user.id,"admin");
- if(p.data.status==="cancelled"){releasePromoRedemption(id);restoreLoyaltyForBooking(id);}
- if(p.data.status==="completed")awardLoyaltyForBooking(id);
+ if(p.data.status==="cancelled"){releasePromoRedemption(id,req.tenant.tenantId);restoreLoyaltyForBooking(id,req.tenant.tenantId);}
+ if(p.data.status==="completed")awardLoyaltyForBooking(id,req.tenant.tenantId);
  writeAudit(req,"booking.status.update","booking",id,{status:p.data.status});
  if(p.data.status==="confirmed")notify(current.user_id,"Бронирование подтверждено","Документы проверены. Бронирование №"+id+" подтверждено администратором.",req.tenant.tenantId);
  if(p.data.status==="cancelled")notify(current.user_id,"Бронирование отменено","Бронирование №"+id+" отменено администратором.",req.tenant.tenantId);
@@ -1119,8 +1119,8 @@ const expirePendingBookingHolds=()=>{
   const changed=db.prepare("UPDATE bookings SET status='cancelled' WHERE id=? AND tenant_id=? AND status='confirmed' AND review_status='pending' AND created_at<=datetime('now','-4 hours')").run(row.id,row.tenantId);
   if(!changed.changes)continue;
   db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,NULL,?)").run(row.tenantId,row.id,"pending_review","cancelled","Истёк четырёхчасовой срок временного резерва","system");
-  releasePromoRedemption(row.id);
-  restoreLoyaltyForBooking(row.id);
+  releasePromoRedemption(row.id,row.tenantId);
+  restoreLoyaltyForBooking(row.id,row.tenantId);
   notify(row.userId,"Временный резерв снят","Прошло 4 часа с момента отправки заявки №"+row.id+". Автомобиль освобождён. Вы можете оформить новую заявку, если он ещё доступен.",row.tenantId);
   count++;
  }
@@ -1146,7 +1146,7 @@ app.post("/api/payments/tbank/notification",(req,res)=>{
  const status=String(payload.Status||"");
  if(payload.Success===true&&status==="CONFIRMED"&&payment.status!=="paid"){
   db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").run(payment.id,payment.tenant_id);
-  awardLoyaltyForBooking(payment.booking_id);
+  awardLoyaltyForBooking(payment.booking_id,payment.tenant_id);
   notify(payment.user_id,"Оплата получена","Бронирование №"+payment.booking_id+" оплачено через Т-Банк.",payment.tenant_id);
   notifyAdmin("Получена оплата по бронированию №"+payment.booking_id+" — "+payment.amount+" ₽.",payment.tenant_id);
  }else if(payload.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(status)&&payment.status==="pending"){
@@ -1754,7 +1754,7 @@ app.patch("/api/admin/refunds/:id/status",auth,financeAccess,(req,res)=>{
     if(totals.refunded>=payment.amount){
      db.prepare("UPDATE payments SET status='refunded' WHERE id=? AND tenant_id=? AND status='paid'").run(refund.payment_id,req.tenant.tenantId);
      const bookingId=db.prepare("SELECT booking_id bookingId FROM payments WHERE id=? AND tenant_id=?").get(refund.payment_id,req.tenant.tenantId)?.bookingId;
-     if(bookingId){releasePromoRedemption(bookingId);restoreLoyaltyForBooking(bookingId);}
+     if(bookingId){releasePromoRedemption(bookingId,req.tenant.tenantId);restoreLoyaltyForBooking(bookingId,req.tenant.tenantId);}
     }
    }
   })();
