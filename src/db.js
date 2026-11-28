@@ -724,7 +724,8 @@ db.exec(`
 
 
 // SaaS foundation: create tenant registry and attach all existing accounts to TopAvto.
-// This is additive only. Business tables and existing IDs/data are intentionally untouched.
+// Existing business values and primary keys are preserved; tenant ownership columns
+// are added in a separate additive migration after memberships are backfilled.
 db.exec(`
  CREATE TABLE IF NOT EXISTS tenants (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
