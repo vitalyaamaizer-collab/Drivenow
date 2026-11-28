@@ -610,7 +610,14 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const disabledLogin = await call("/api/auth/login", {
     method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
   });
-  assert.equal(disabledLogin.response.status, 403);
+  const disabledDiagnosticDb = new Database(path.join(directory, "test.sqlite"), { readonly: true });
+  const disabledDiagnostic = {
+    user: disabledDiagnosticDb.prepare("SELECT id,role,is_active,token_version FROM users WHERE email=?").get("manager@example.test"),
+    membership: disabledDiagnosticDb.prepare("SELECT tenant_id,tenant_role,status FROM tenant_memberships WHERE user_id=(SELECT id FROM users WHERE email=?)").get("manager@example.test"),
+    response: disabledLogin.body
+  };
+  disabledDiagnosticDb.close();
+  assert.equal(disabledLogin.response.status, 403, "Disabled tenant membership must deny login: " + JSON.stringify(disabledDiagnostic));
   const enabledStaff = await call("/api/admin/staff/" + manager.id + "/status", {
     method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({ active: true })
   });
