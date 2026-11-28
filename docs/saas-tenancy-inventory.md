@@ -276,3 +276,8 @@ Remaining blockers include vehicle handover/return events and photos, incidents,
 - The customer booking list now correlates the latest cancellation-request status to the booking's tenant (`cr.tenant_id=b.tenant_id`) as well as booking ID. This prevents a same-ID child row in another tenant from influencing the displayed status.
 - Re-audited the cancellation request flow: create, admin list, review lookup/update, linked booking, payment lookup and refund reservation are all constrained to the active tenant.
 - Added a source-level regression assertion to the customer booking-list scope test. Runtime integration/CI verification remains outstanding.
+
+
+### Notification delivery boundary
+- The shared notification helper now requires an explicit tenant ID; it no longer guesses a tenant from the recipient's membership count. The INSERT succeeds only when the recipient has an active membership in that exact tenant. All current call sites pass the tenant ID from the authenticated request, tenant-owned booking/payment, or tenant-aware background job.
+- Customer notification list/read endpoints remain filtered by `(tenant_id,user_id)`. Vehicle-document and maintenance alerts select active owner/manager memberships from the current tenant before inserting tenant-tagged notifications.
