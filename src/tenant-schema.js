@@ -191,3 +191,83 @@ export function ensureTenantScopedProfileDocumentUniqueness(db) {
   });
   migrate();
 }
+
+
+/**
+ * Make catalog codes unique inside an organization, not across the whole SaaS.
+ * Rebuilds the two parent tables without changing IDs; child foreign-key
+ * definitions keep their stable table names. FK enforcement is paused only
+ * around this transactional schema rebuild and checked immediately after.
+ */
+export function ensureTenantScopedCatalogCodes(db) {
+  const definitions = {
+    promo_codes: `
+      CREATE TABLE promo_codes_tenant_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL COLLATE NOCASE,
+        discount_type TEXT NOT NULL CHECK(discount_type IN ('percent','fixed')),
+        discount_value INTEGER NOT NULL CHECK(discount_value>0),
+        max_uses INTEGER,
+        used_count INTEGER NOT NULL DEFAULT 0,
+        starts_at TEXT,
+        ends_at TEXT,
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        tenant_id INTEGER NOT NULL,
+        UNIQUE(tenant_id,code)
+      );
+      INSERT INTO promo_codes_tenant_new
+        (id,code,discount_type,discount_value,max_uses,used_count,starts_at,ends_at,active,created_at,tenant_id)
+      SELECT id,code,discount_type,discount_value,max_uses,used_count,starts_at,ends_at,active,created_at,tenant_id
+      FROM promo_codes;
+      DROP TABLE promo_codes;
+      ALTER TABLE promo_codes_tenant_new RENAME TO promo_codes;
+    `,
+    extra_services: `
+      CREATE TABLE extra_services_tenant_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL COLLATE NOCASE,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        price_type TEXT NOT NULL CHECK(price_type IN ('daily','fixed')),
+        price INTEGER NOT NULL CHECK(price>=0),
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        tenant_id INTEGER NOT NULL,
+        UNIQUE(tenant_id,code)
+      );
+      INSERT INTO extra_services_tenant_new
+        (id,code,name,description,price_type,price,active,created_at,tenant_id)
+      SELECT id,code,name,description,price_type,price,active,created_at,tenant_id
+      FROM extra_services;
+      DROP TABLE extra_services;
+      ALTER TABLE extra_services_tenant_new RENAME TO extra_services;
+    `
+  };
+
+  const needsRebuild = [];
+  for (const table of Object.keys(definitions)) {
+    const indexes = db.prepare(`PRAGMA index_list("${table}")`).all();
+    const legacy = indexes.some(index => {
+      if (!index.unique || !String(index.name).startsWith("sqlite_autoindex")) return false;
+      const fields = db.prepare(`PRAGMA index_info("${index.name}")`).all().map(row => row.name);
+      return fields.join(",") === "code";
+    });
+    if (legacy) needsRebuild.push(table);
+  }
+  if (!needsRebuild.length) return;
+
+  db.pragma("foreign_keys = OFF");
+  try {
+    const migrate = db.transaction(() => {
+      for (const table of needsRebuild) db.exec(definitions[table]);
+    });
+    migrate();
+  } finally {
+    db.pragma("foreign_keys = ON");
+  }
+  const violations = db.pragma("foreign_key_check");
+  if (violations.length) {
+    throw new Error("Tenant catalog migration left foreign-key violations");
+  }
+}
