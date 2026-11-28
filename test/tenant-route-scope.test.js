@@ -182,3 +182,14 @@ test("booking return-event existence checks are tenant-correlated", () => {
   assert.match(server, /FROM vehicle_events e WHERE e\.tenant_id=b\.tenant_id AND e\.booking_id=b\.id/);
   assert.match(server, /FROM vehicle_events e WHERE e\.tenant_id=outstanding\.tenant_id AND e\.booking_id=outstanding\.id/);
 });
+
+test("booking promo and loyalty helpers require the tenant context", () => {
+  assert.match(server, /releasePromoRedemption=db\.transaction\(\(bookingId,tenantId\)=>\{/);
+  assert.match(server, /restoreLoyaltyForBooking=db\.transaction\(\(bookingId,tenantId\)=>\{/);
+  assert.match(server, /awardLoyaltyForBooking=db\.transaction\(\(bookingId,tenantId\)=>\{/);
+  assert.match(server, /FROM bookings WHERE id=\? AND tenant_id=\?["']\)\.get\(bookingId,tenantId\)/);
+  assert.doesNotMatch(server, /releasePromoRedemption\((?:b\.id|booking\.id|id|row\.id|bookingId)\);/);
+  assert.doesNotMatch(server, /restoreLoyaltyForBooking\((?:b\.id|booking\.id|id|row\.id|bookingId)\);/);
+  assert.doesNotMatch(server, /awardLoyaltyForBooking\((?:id|payment\.booking_id)\);/);
+  assert.match(server, /awardLoyaltyForBooking\(payment\.booking_id,payment\.tenant_id\)/);
+});
