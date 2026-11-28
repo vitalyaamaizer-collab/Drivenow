@@ -761,6 +761,13 @@ db.prepare(`
 `).run();
 const topAvtoTenant = db.prepare("SELECT id FROM tenants WHERE slug='topavto'").get();
 if (!topAvtoTenant) throw new Error("Не удалось создать организацию TopAvto");
+
+const membershipColumns = new Set(db.pragma("table_info(tenant_memberships)").map(column => column.name));
+if (!membershipColumns.has("loyalty_points")) {
+ db.exec("ALTER TABLE tenant_memberships ADD COLUMN loyalty_points INTEGER NOT NULL DEFAULT 0 CHECK(loyalty_points>=0)");
+ db.prepare("UPDATE tenant_memberships SET loyalty_points=COALESCE((SELECT loyalty_points FROM users WHERE users.id=tenant_memberships.user_id),0) WHERE tenant_id=?").run(topAvtoTenant.id);
+}
+
 db.prepare(`
  INSERT OR IGNORE INTO tenant_memberships(tenant_id,user_id,tenant_role,status)
  SELECT ?, id,
