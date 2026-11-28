@@ -209,3 +209,8 @@ Source-level regression tests проверяют, что platform login и middl
 ### Отдельный журнал платформы
 
 Добавлена platform-owned таблица `platform_audit_logs`, не связанная с `tenant_id`. В ней фиксируются вход/выход оператора, смена его пароля, подключение организации, изменение её статуса и тарифной метки, а также служебное создание резервной копии. В журнал не записываются пароли, документы клиентов или содержимое файлов. Кабинет оператора показывает последние 100 событий через защищённый `GET /api/platform/audit`. События общеплатформенного backup не смешиваются с tenant audit log.
+
+
+### Gate before enabling a second organization
+
+The current single-tenant compatibility migration adds `tenant_id` with a TopAvto default so legacy inserts cannot silently create unowned rows during the transition. That default is not acceptable once a second organization is active: an unscoped insert could otherwise land in TopAvto. The read-only `npm run tenancy:preflight` now reports every tenant-owned table's `tenant_id` default and raises a blocker if more than one active/trial tenant exists while any such default remains. Before activating a second organization, remove these defaults in a reviewed migration and confirm that all write paths pass an explicit tenant ID.
