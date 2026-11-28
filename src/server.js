@@ -1289,29 +1289,29 @@ app.get("/api/admin/vehicles/:id/condition-history",auth,operationsAccess,(req,r
  if(!Number.isSafeInteger(carId)||carId<1)return res.status(400).json({error:"Некорректный автомобиль"});
  const car=db.prepare("SELECT id,name,year,class,active FROM cars WHERE id=? AND tenant_id=?").get(carId,req.tenant.tenantId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
- const events=db.prepare(`SELECT e.id,e.booking_id bookingId,e.event_type eventType,e.odometer_km originalOdometerKm,COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.vehicle_event_id=e.id ORDER BY c.id DESC LIMIT 1),e.odometer_km) odometerKm,e.fuel_level fuelLevel,e.condition_notes conditionNotes,e.damage_marks_json damageMarksJson,e.inventory_json inventoryJson,e.signed_by signedBy,e.created_at createdAt,b.customer_name customerName
-  FROM vehicle_events e JOIN bookings b ON b.id=e.booking_id WHERE e.car_id=? ORDER BY e.created_at DESC,e.id DESC`).all(carId).map(e=>({
+ const events=db.prepare(`SELECT e.id,e.booking_id bookingId,e.event_type eventType,e.odometer_km originalOdometerKm,COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.tenant_id=e.tenant_id AND c.vehicle_event_id=e.id ORDER BY c.id DESC LIMIT 1),e.odometer_km) odometerKm,e.fuel_level fuelLevel,e.condition_notes conditionNotes,e.damage_marks_json damageMarksJson,e.inventory_json inventoryJson,e.signed_by signedBy,e.created_at createdAt,b.customer_name customerName
+  FROM vehicle_events e JOIN bookings b ON b.id=e.booking_id AND b.tenant_id=e.tenant_id WHERE e.tenant_id=? AND e.car_id=? ORDER BY e.created_at DESC,e.id DESC`).all(req.tenant.tenantId,carId).map(e=>({
   ...e,type:"inspection",occurredAt:e.createdAt,
-  corrections:db.prepare("SELECT c.id,c.odometer_km odometerKm,c.reason,c.created_at createdAt,u.name correctedBy FROM vehicle_event_odometer_corrections c JOIN users u ON u.id=c.corrected_by WHERE c.vehicle_event_id=? ORDER BY c.id DESC LIMIT 10").all(e.id),
-  photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(e.id),
-  legacyPhoto:!!db.prepare("SELECT photo_name FROM vehicle_events WHERE id=? AND photo_name IS NOT NULL").get(e.id)
+  corrections:db.prepare("SELECT c.id,c.odometer_km odometerKm,c.reason,c.created_at createdAt,u.name correctedBy FROM vehicle_event_odometer_corrections c JOIN users u ON u.id=c.corrected_by WHERE c.tenant_id=? AND c.vehicle_event_id=? ORDER BY c.id DESC LIMIT 10").all(req.tenant.tenantId,e.id),
+  photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE tenant_id=? AND vehicle_event_id=? ORDER BY id").all(req.tenant.tenantId,e.id),
+  legacyPhoto:!!db.prepare("SELECT photo_name FROM vehicle_events WHERE id=? AND tenant_id=? AND photo_name IS NOT NULL").get(e.id,req.tenant.tenantId)
  }));
  const incidents=db.prepare(`SELECT i.id,i.booking_id bookingId,i.incident_type incidentType,i.description,i.incident_date incidentDate,i.amount,i.charge_customer chargeCustomer,i.status,i.repair_cost repairCost,i.repair_description repairDescription,i.repair_status repairStatus,i.repair_completed_at repairCompletedAt,i.photo_stored_name photoName,i.created_at createdAt,b.customer_name customerName
-  FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id WHERE i.car_id=? ORDER BY COALESCE(i.incident_date,i.created_at) DESC,i.id DESC`).all(carId).map(i=>({
+  FROM vehicle_incidents i JOIN bookings b ON b.id=i.booking_id AND b.tenant_id=i.tenant_id WHERE i.tenant_id=? AND i.car_id=? ORDER BY COALESCE(i.incident_date,i.created_at) DESC,i.id DESC`).all(req.tenant.tenantId,carId).map(i=>({
   id:i.id,bookingId:i.bookingId,type:"incident",incidentType:i.incidentType,description:i.description,amount:i.amount,
   chargeCustomer:!!i.chargeCustomer,status:i.status,repairCost:i.repairCost,repairDescription:i.repairDescription,repairStatus:i.repairStatus,repairCompletedAt:i.repairCompletedAt,
   photoAvailable:!!i.photoName,customerName:i.customerName,occurredAt:i.incidentDate||i.createdAt,createdAt:i.createdAt
  }));
  const maintenance=db.prepare(`SELECT id,maintenance_type maintenanceType,description,due_date dueDate,end_date endDate,odometer_km odometerKm,completed_odometer_km completedOdometerKm,cost,status,completed_at completedAt,created_at createdAt
-  FROM vehicle_maintenance WHERE car_id=? ORDER BY COALESCE(completed_at,due_date) DESC,id DESC`).all(carId).map(m=>({
+  FROM vehicle_maintenance WHERE tenant_id=? AND car_id=? ORDER BY COALESCE(completed_at,due_date) DESC,id DESC`).all(req.tenant.tenantId,carId).map(m=>({
   ...m,type:"maintenance",occurredAt:m.completedAt||m.dueDate
  }));
  const expenses=db.prepare(`SELECT id,category,expense_date expenseDate,amount,description,created_at createdAt
-  FROM vehicle_expenses WHERE car_id=? ORDER BY expense_date DESC,id DESC`).all(carId).map(e=>({
+  FROM vehicle_expenses WHERE tenant_id=? AND car_id=? ORDER BY expense_date DESC,id DESC`).all(req.tenant.tenantId,carId).map(e=>({
   ...e,type:"expense",occurredAt:e.expenseDate
  }));
  const history=[...events,...incidents,...maintenance,...expenses].sort((a,b)=>String(b.occurredAt).localeCompare(String(a.occurredAt))||Number(b.id)-Number(a.id));
- const latestEvent=db.prepare("SELECT id,COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.vehicle_event_id=vehicle_events.id ORDER BY c.id DESC LIMIT 1),odometer_km) odometerKm FROM vehicle_events WHERE car_id=? ORDER BY id DESC LIMIT 1").get(carId);
+ const latestEvent=db.prepare("SELECT id,COALESCE((SELECT c.odometer_km FROM vehicle_event_odometer_corrections c WHERE c.tenant_id=vehicle_events.tenant_id AND c.vehicle_event_id=vehicle_events.id ORDER BY c.id DESC LIMIT 1),odometer_km) odometerKm FROM vehicle_events WHERE tenant_id=? AND car_id=? ORDER BY id DESC LIMIT 1").get(req.tenant.tenantId,carId);
  const currentOdometer=latestEvent?.odometerKm??null,latestOdometerEventId=latestEvent?.id??null;
  res.setHeader("Cache-Control","private, no-store");
  res.json({car:{...car,active:!!car.active},currentOdometer,latestOdometerEventId,counts:{inspections:events.length,incidents:incidents.length,maintenance:maintenance.length,expenses:expenses.length},history});
