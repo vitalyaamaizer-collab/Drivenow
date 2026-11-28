@@ -369,6 +369,22 @@ app.patch("/api/platform/tenants/:id/status",platformAuth,platformAdmin,(req,res
  writePlatformAudit(req,"platform.tenant.status.update","tenant",id,{status:p.data.status});
  res.json({ok:true,id,status:p.data.status});
 });
+app.get("/api/business/workspace",auth,admin,(req,res)=>{
+ const tenant=db.prepare("SELECT id,name,slug,status,plan_code,created_at createdAt FROM tenants WHERE id=?").get(req.tenant.tenantId);
+ if(!tenant)return res.status(404).json({error:"Организация не найдена"});
+ const tenantId=req.tenant.tenantId;
+ const team=db.prepare("SELECT COUNT(*) count FROM tenant_memberships WHERE tenant_id=? AND tenant_role IN ('owner','manager') AND status='active'").get(tenantId).count;
+ const customers=db.prepare("SELECT COUNT(*) count FROM tenant_memberships WHERE tenant_id=? AND tenant_role='customer' AND status='active'").get(tenantId).count;
+ const cars=db.prepare("SELECT COUNT(*) total,SUM(active=1) active FROM cars WHERE tenant_id=?").get(tenantId);
+ const bookings=db.prepare("SELECT COUNT(*) total,SUM(status='pending_review') pending,SUM(status='confirmed') confirmed FROM bookings WHERE tenant_id=?").get(tenantId);
+ const domains=db.prepare("SELECT hostname,status,created_at createdAt,verified_at verifiedAt FROM tenant_domains WHERE tenant_id=? ORDER BY id DESC").all(tenantId);
+ res.json({
+  organization:{...tenant,planCode:tenant.plan_code,createdAt:tenant.createdAt},
+  account:{id:req.user.id,name:req.user.name,email:req.user.email,phone:req.user.phone,role:req.tenant.tenantRole},
+  metrics:{team,customers,cars:{total:Number(cars.total||0),active:Number(cars.active||0)},bookings:{total:Number(bookings.total||0),pending:Number(bookings.pending||0),confirmed:Number(bookings.confirmed||0)}},
+  domains
+ });
+});
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
 app.get("/api/admin/loyalty/settings",auth,admin,(req,res)=>res.json({settings:getLoyaltySettings(req.tenant.tenantId)}));
 app.put("/api/admin/loyalty/settings",auth,admin,(req,res)=>{
