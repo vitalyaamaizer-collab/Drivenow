@@ -100,12 +100,17 @@ export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TE
   }
 
   // A domain becomes routable only after an operator has verified its DNS TXT proof.
-  const verifiedDomain = db.prepare(`
-    SELECT t.id,t.slug,t.name,t.status
+  const registeredDomain = db.prepare(`
+    SELECT t.id,t.slug,t.name,t.status,d.status AS domainStatus
     FROM tenant_domains d JOIN tenants t ON t.id=d.tenant_id
-    WHERE d.hostname=? COLLATE NOCASE AND d.status='active' AND t.status IN ('active','trial')
+    WHERE d.hostname=? COLLATE NOCASE
   `).get(host);
-  if (verifiedDomain) return publicTenantContext(verifiedDomain);
+  if (registeredDomain) {
+    if (registeredDomain.domainStatus !== "active" || !["active","trial"].includes(registeredDomain.status)) {
+      throw new TenantContextError("TENANT_DOMAIN_NOT_ACTIVE",503,"Адрес автопроката ещё не подтверждён или временно отключён");
+    }
+    return publicTenantContext(registeredDomain);
+  }
 
   let domainMap = {};
   if (String(domainMapJson || "").trim()) {
