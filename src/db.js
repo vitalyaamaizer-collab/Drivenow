@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureTenantColumns } from "./tenant-schema.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dbFile = path.resolve(process.env.DATABASE_FILE || path.join(here, "../data/drivenow.sqlite"));
@@ -771,3 +772,9 @@ db.prepare(`
   'active'
  FROM users
 `).run(topAvtoTenant.id);
+
+// Add tenant ownership to all existing business tables. This migration is
+// additive, preserves every primary key, and defaults legacy writes to the
+// sole TopAvto tenant until all route SQL is tenant-scoped.
+ensureTenantColumns(db, topAvtoTenant.id);
+
