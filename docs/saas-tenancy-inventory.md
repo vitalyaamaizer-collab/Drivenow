@@ -89,3 +89,127 @@
 ## Целевой порядок включения второго клиента
 
 Второго клиента можно создавать только после завершения пунктов выше. Пока доступна лишь внутренняя заготовка tenant registry и проверенного контекста; SaaS onboarding, биллинг и изоляция данных ещё не готовы.
+
+
+## Реестр маршрутов (118 объявлений в src/server.js)
+
+Каждый маршрут ниже требует классификации как platform-wide, tenant-scoped или public tenant discovery. Для tenant-scoped маршрутов необходимо проверить чтение, запись, связанные ID и файлы.
+
+- L46: `app.post("/api/csp-report",cspReportLimiter,express.raw({type:["application/csp-report","application/reports+json"],limit:"8kb"}),(req,res)=>{`
+- L146: `app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));`
+- L147: `app.get("/api/admin/loyalty/settings",auth,admin,(req,res)=>res.json({settings:getLoyaltySettings()}));`
+- L148: `app.put("/api/admin/loyalty/settings",auth,admin,(req,res)=>{`
+- L155: `app.get("/api/admin/extras",auth,admin,(req,res)=>{`
+- L159: `app.post("/api/admin/extras",auth,admin,(req,res)=>{`
+- L175: `app.patch("/api/admin/extras/:id",auth,admin,(req,res)=>{`
+- L183: `app.get("/api/admin/promos",auth,admin,(req,res)=>{`
+- L187: `app.post("/api/admin/promos",auth,admin,(req,res)=>{`
+- L204: `app.patch("/api/admin/promos/:id",auth,admin,(req,res)=>{`
+- L270: `app.get("/api/admin/backup",auth,admin,rateLimit({windowMs:60*60*1000,limit:2,standardHeaders:"draft-7"}),createEncryptedBackup);`
+- L271: `app.get("/api/internal/backup",backupJobAuth,rateLimit({windowMs:60*60*1000,limit:2,standardHeaders:"draft-7"}),createEncryptedBackup);`
+- L292: `app.get("/api/admin/audit",auth,admin,(req,res)=>{`
+- L300: `app.get("/api/admin/audit/export",auth,admin,(req,res)=>{`
+- L316: `app.get("/api/admin/staff",auth,admin,(req,res)=>{`
+- L321: `app.post("/api/admin/staff",auth,admin,(req,res)=>{`
+- L340: `app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{`
+- L349: `app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{`
+- L420: `app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));`
+- L423: `app.post("/api/auth/register",(req,res)=>{`
+- L438: `app.post("/api/auth/login",(req,res)=>{`
+- L442: `app.post("/api/auth/logout",auth,(req,res)=>{`
+- L450: `app.get("/api/auth/me",auth,(req,res)=>res.json({user:req.user}));`
+- L451: `app.post("/api/auth/change-password",auth,(req,res)=>{`
+- L464: `app.patch("/api/profile",auth,(req,res)=>{`
+- L472: `app.get("/api/cars",(req,res)=>{`
+- L478: `app.get("/api/cars/:id/availability",(req,res)=>{`
+- L498: `app.get("/api/loyalty",auth,(req,res)=>{`
+- L504: `app.get("/api/extras",(_,res)=>{`
+- L508: `app.post("/api/promos/validate",auth,(req,res)=>{`
+- L520: `app.post("/api/bookings",auth,(req,res)=>{`
+- L606: `app.post("/api/bookings/:id/extensions",auth,(req,res)=>{`
+- L631: `app.get("/api/bookings/:id/extensions",auth,(req,res)=>{`
+- L637: `app.get("/api/admin/extension-requests",auth,admin,(req,res)=>{`
+- L644: `app.patch("/api/admin/extension-requests/:id",auth,admin,(req,res)=>{`
+- L676: `app.get("/api/bookings/:id/history",auth,(req,res)=>{`
+- L684: `app.get("/api/bookings",auth,(req,res)=>{`
+- L693: `app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{`
+- L701: `app.post("/api/bookings/:id/cancellation-request",auth,(req,res)=>{`
+- L722: `app.get("/api/admin/cancellation-requests",auth,financeAccess,(req,res)=>{`
+- L732: `app.patch("/api/admin/cancellation-requests/:id/status",auth,financeAccess,(req,res)=>{`
+- L773: `app.get("/api/admin/fleet-calendar",auth,admin,(req,res)=>{`
+- L799: `app.get("/api/admin/bookings",auth,admin,(req,res)=>{`
+- L807: `app.get("/api/admin/bookings/:id/history",auth,admin,(req,res)=>{`
+- L815: `app.get("/api/admin/bookings/:id/alternatives",auth,admin,(req,res)=>{`
+- L830: `app.post("/api/admin/bookings/:id/reject",auth,admin,(req,res)=>{`
+- L844: `app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{`
+- L881: `app.get("/api/admin/overview",auth,admin,(req,res)=>{`
+- L904: `app.get("/api/admin/cars",auth,fleetReadAccess,(_,res)=>res.json({cars:db.prepare("SELECT * FROM cars ORDER BY id DESC").all().map(c=>({...carOut(c),active:!!c.active}))}));`
+- L905: `app.post("/api/admin/cars",auth,admin,(req,res)=>{`
+- L913: `app.put("/api/admin/cars/:id",auth,admin,(req,res)=>{`
+- L923: `app.delete("/api/admin/cars/:id",auth,admin,(req,res)=>{`
+- L932: `app.get("/api/admin/customers",auth,admin,(req,res)=>{`
+- L951: `app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{`
+- L987: `app.post("/api/admin/customers/:id/notes",auth,admin,(req,res)=>{`
+- L998: `app.post("/api/admin/customers/:id/offer",auth,admin,(req,res)=>{`
+- L1095: `app.post("/api/admin/booking-reminders/run",auth,operationsAccess,(req,res)=>{`
+- L1100: `app.post("/api/payments/tbank/notification",(req,res)=>{`
+- L1119: `app.get("/api/profile/documents",auth,(req,res)=>{`
+- L1123: `app.post("/api/profile/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{`
+- L1139: `app.delete("/api/profile/documents/:type",auth,(req,res)=>{`
+- L1149: `app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{`
+- L1164: `app.get("/api/bookings/:id/documents",auth,(req,res)=>{`
+- L1168: `app.get("/api/admin/settings/document-verification",auth,admin,(req,res)=>{`
+- L1171: `app.put("/api/admin/settings/document-verification",auth,admin,(req,res)=>{`
+- L1178: `app.get("/api/admin/documents",auth,admin,(req,res)=>res.json({documents:db.prepare("SELECT d.id,d.booking_id bookingId,d.user_id userId,d.document_type documentType,d.original_name originalName,d.status,d.review_note reviewNote,d.created_at createdAt,u.name customerName,u.email,b.start_date startDate,b.end_date endDate FROM documents d JOIN users u ON u.id=d.user_id JOIN bookings b ON b.id=d.booking_id ORDER BY d.created_at DESC").all()}));`
+- L1179: `app.get("/api/admin/documents/:id/file",auth,admin,(req,res)=>{`
+- L1184: `app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{`
+- L1191: `app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{`
+- L1229: `app.get("/api/bookings/:id/payment",auth,async(req,res)=>{`
+- L1248: `app.get("/api/bookings/:id/contract",auth,(req,res)=>{`
+- L1254: `app.get("/api/notifications",auth,(req,res)=>res.json({notifications:db.prepare("SELECT id,title,body,read_at readAt,created_at createdAt FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50").all(req.user.id)}));`
+- L1255: `app.patch("/api/notifications/:id/read",auth,(req,res)=>{const r=db.prepare("UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?").run(Number(req.params.id),req.user.id);res.json({ok:!!r.changes});});`
+- L1259: `app.get("/api/admin/calendar",auth,operationsAccess,(req,res)=>{`
+- L1266: `app.get("/api/admin/vehicles/:id/condition-history",auth,operationsAccess,(req,res)=>{`
+- L1298: `app.post("/api/admin/vehicle-events/:eventId/odometer-corrections",auth,operationsAccess,(req,res)=>{`
+- L1322: `app.get("/api/admin/alerts",auth,admin,(req,res)=>{`
+- L1352: `app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{`
+- L1359: `app.get("/api/admin/vehicle-events/:eventId/photos/:photoId",auth,operationsAccess,(req,res)=>{`
+- L1368: `app.get("/api/admin/bookings/:id/inspection-act/:eventType",auth,operationsAccess,(req,res)=>{`
+- L1394: `app.get("/api/admin/bookings/:id/inspection-comparison",auth,operationsAccess,(req,res)=>{`
+- L1434: `app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>upload.array("photos",8)(req,res,err=>{`
+- L1480: `app.get("/api/admin/incidents",auth,operationsAccess,(req,res)=>{`
+- L1484: `app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>upload.single("photo")(req,res,err=>{`
+- L1528: `app.get("/api/admin/incidents/:id/photo",auth,operationsAccess,(req,res)=>{`
+- L1535: `app.patch("/api/admin/incidents/:id/repair-status",auth,operationsAccess,(req,res)=>{`
+- L1597: `app.patch("/api/admin/incidents/:id/status",auth,financeAccess,(req,res)=>{`
+- L1607: `app.get("/api/admin/inspections/:id/photo",auth,operationsAccess,(req,res)=>{`
+- L1612: `app.post("/api/admin/bookings/:id/penalties",auth,financeAccess,(req,res)=>{`
+- L1619: `app.get("/api/admin/finance-summary",auth,financeAccess,(req,res)=>{`
+- L1633: `app.get("/api/admin/deposits",auth,financeAccess,(req,res)=>{`
+- L1637: `app.post("/api/admin/bookings/:id/deposit",auth,financeAccess,(req,res)=>{`
+- L1651: `app.patch("/api/admin/deposits/:id/status",auth,financeAccess,(req,res)=>{`
+- L1667: `app.get("/api/admin/payments",auth,financeAccess,(req,res)=>{`
+- L1674: `app.get("/api/admin/refunds",auth,financeAccess,(req,res)=>{`
+- L1683: `app.post("/api/admin/payments/:id/refunds",auth,financeAccess,(req,res)=>{`
+- L1697: `app.patch("/api/admin/refunds/:id/status",auth,financeAccess,(req,res)=>{`
+- L1727: `app.get("/api/admin/penalties",auth,financeAccess,(req,res)=>res.json({penalties:db.prepare('SELECT p.*,b.user_id userId,b.customer_name customerName,c.name carName FROM penalties p JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id ORDER BY p.created_at DESC').all()}));`
+- L1728: `app.patch("/api/admin/penalties/:id/status",auth,financeAccess,(req,res)=>{`
+- L1732: `app.get("/api/admin/expenses",auth,financeAccess,(req,res)=>{`
+- L1739: `app.post("/api/admin/expenses",auth,financeAccess,(req,res)=>{`
+- L1760: `app.get("/api/admin/fleet-profitability",auth,financeAccess,(req,res)=>{`
+- L1800: `app.get("/api/admin/finance-reconciliation",auth,financeAccess,(req,res)=>{`
+- L1837: `app.get("/api/admin/finance-export/:type",auth,financeAccess,(req,res)=>{`
+- L1910: `app.get("/api/admin/cars/:id/profile",auth,fleetReadAccess,(req,res)=>{`
+- L1941: `app.get("/api/admin/cars/:id/documents",auth,fleetReadAccess,(req,res)=>{`
+- L1948: `app.post("/api/admin/cars/:id/documents",auth,fleetAccess,(req,res)=>{`
+- L1965: `app.patch("/api/admin/vehicle-documents/:id/archive",auth,fleetAccess,(req,res)=>{`
+- L1972: `app.get("/api/admin/vehicle-documents/alerts",auth,fleetAccess,(req,res)=>{`
+- L1986: `app.patch("/api/admin/cars/:id/restore",auth,admin,(req,res)=>{`
+- L1993: `app.get("/api/admin/preparation",auth,fleetAccess,(req,res)=>{`
+- L2000: `app.put("/api/admin/cars/:id/preparation",auth,fleetAccess,(req,res)=>{`
+- L2015: `app.get("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{`
+- L2019: `app.get("/api/admin/maintenance/alerts",auth,fleetAccess,(req,res)=>{`
+- L2056: `app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{`
+- L2080: `app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{`
+- L2099: `app.post("/api/bookings/:id/signature",auth,(req,res)=>{`
+- L2106: `app.get("/api/admin/signatures",auth,operationsAccess,(_,res)=>res.json({signatures:db.prepare("SELECT s.booking_id bookingId,s.signer_name signerName,s.signed_at signedAt,u.email,b.start_date startDate,b.end_date endDate FROM contract_signatures s JOIN users u ON u.id=s.user_id JOIN bookings b ON b.id=s.booking_id ORDER BY s.signed_at DESC").all()}));`
