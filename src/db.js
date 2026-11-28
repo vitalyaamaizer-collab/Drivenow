@@ -804,3 +804,7 @@ ensureTenantScopedProfileDocumentUniqueness(db);
 // Reinstall tenant ownership/FK guards on the rebuilt profile_documents table.
 ensureTenantColumns(db, topAvtoTenant.id, ["profile_documents"]);
 
+db.prepare("INSERT OR IGNORE INTO tenant_settings(tenant_id,key,value) SELECT tenant_id,'loyalty_earn_percent',CAST(earn_percent AS TEXT) FROM loyalty_settings WHERE tenant_id=?").run(topAvtoTenant.id);
+db.prepare("INSERT OR IGNORE INTO tenant_settings(tenant_id,key,value) SELECT tenant_id,'loyalty_max_redeem_percent',CAST(max_redeem_percent AS TEXT) FROM loyalty_settings WHERE tenant_id=?").run(topAvtoTenant.id);
+
+
