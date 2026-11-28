@@ -198,13 +198,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
 
   const cars = await call("/api/cars");
   assert.equal(cars.response.status, 200);
-  const diagnosticDb = new Database(path.join(directory, "test.sqlite"), { readonly: true });
-  const catalogDiagnostic = {
-    tenants: diagnosticDb.prepare("SELECT id,slug,status FROM tenants").all(),
-    cars: diagnosticDb.prepare("SELECT id,name,tenant_id,active FROM cars ORDER BY id").all()
-  };
-  diagnosticDb.close();
-  assert.ok(cars.body.cars.length > 0, "Public catalog empty: " + JSON.stringify(catalogDiagnostic));
+  assert.ok(cars.body.cars.length > 0);
   const carId = cars.body.cars[0].id;
   const startDate = dateOffset(10);
   const endDate = dateOffset(13);
@@ -610,14 +604,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const disabledLogin = await call("/api/auth/login", {
     method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
   });
-  const disabledDiagnosticDb = new Database(path.join(directory, "test.sqlite"), { readonly: true });
-  const disabledDiagnostic = {
-    user: disabledDiagnosticDb.prepare("SELECT id,role,is_active,token_version FROM users WHERE email=?").get("manager@example.test"),
-    membership: disabledDiagnosticDb.prepare("SELECT tenant_id,tenant_role,status FROM tenant_memberships WHERE user_id=(SELECT id FROM users WHERE email=?)").get("manager@example.test"),
-    response: disabledLogin.body
-  };
-  disabledDiagnosticDb.close();
-  assert.equal(disabledLogin.response.status, 403, "Disabled tenant membership must deny login: " + JSON.stringify(disabledDiagnostic));
+  assert.equal(disabledLogin.response.status, 403);
   const enabledStaff = await call("/api/admin/staff/" + manager.id + "/status", {
     method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({ active: true })
   });
@@ -1425,7 +1412,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(auditActions.includes("document.profile.upload"));
   assert.ok(auditActions.includes("document.booking.upload"));
   assert.ok(auditActions.includes("document.booking.attach"));
-  assert.ok(auditActions.includes("backup.encrypted.create"));
+  assert.equal(auditActions.includes("backup.encrypted.create"), false, "platform-wide backup is not a tenant audit event");
   assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
   assert.equal(JSON.stringify(auditLog.body.events).includes("owner@example.test"), false);
   assert.equal((await call("/api/admin/audit", { headers: authHeaders })).response.status, 403);
