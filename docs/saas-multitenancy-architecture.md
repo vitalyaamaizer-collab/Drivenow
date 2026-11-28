@@ -174,7 +174,7 @@ Read-only `tenancy:preflight` дополнительно проверяет на
 
 - Добавлен отдельный `POST /api/platform/auth/login`, который проверяет email/пароль и активную запись `platform_admins`, не вызывая `resolveTenantContext` и не требуя членства в автопрокате.
 - Выдаётся отдельная HttpOnly cookie `drivenow_platform_session` с путём `/api/platform`, SameSite Strict и сроком 8 часов. JWT содержит назначение `scope=platform`; middleware проверяет scope, активность пользователя, token_version и текущий статус platform_admin на каждом запросе.
-- `GET /api/platform/auth/me` и `POST /api/platform/auth/logout` работают через отдельный platform middleware. Все tenant-management endpoints переведены с общего tenant auth на platform-only auth.
+- `GET /api/platform/auth/me`, `POST /api/platform/auth/logout` и `POST /api/platform/auth/change-password` работают через отдельный platform middleware. Оператор с временным паролем может сменить его без tenant membership; до смены пароля middleware запрещает ему управлять организациями. Все tenant-management endpoints переведены с общего tenant auth на platform-only auth.
 - Cookie добавлена в проверку CSRF для небезопасных API-запросов.
 - Первый оператор назначается только локальной/серверной командой `npm run platform:grant-admin -- <email> --confirm`. Скрипт разрешает назначение только существующему активному обычному аккаунту, не создаёт пользователей и не предоставляет публичного API для повышения полномочий.
 - Команду следует выполнять только авторизованному оператору на сервере с доступом к БД. Не передавать её обычным tenant-владельцам и не включать автоматический bootstrap через публичные env-переменные.
