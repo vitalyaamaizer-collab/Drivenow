@@ -230,14 +230,14 @@ The current single-tenant compatibility migration adds `tenant_id` with a TopAvt
 - оператор размещает TXT-запись `_topavto-verification.<домен>` со значением из кабинета;
 - сервер проверяет TXT через DNS resolver и активирует домен только при точном совпадении challenge;
 - pending-домен и домен организации в статусе suspended не маршрутизируют публичные запросы;
-- удаление домена немедленно прекращает его маршрутизацию;
+- отключение домена сохраняет tombstone со статусом `disabled`, чтобы legacy single-tenant fallback не включил его снова; повторное подключение выдаёт новый challenge;
 - verified DB domains имеют приоритет над legacy `TENANT_DOMAIN_MAP`; если hostname уже задан в переменной окружения, добавление через кабинет блокируется, чтобы исключить конфликт конфигурации.
 
 API оператора:
 - `GET /api/platform/domains` — список доменов и инструкции TXT;
 - `POST /api/platform/tenants/:id/domains` — создать pending-домен;
 - `POST /api/platform/domains/:id/verify` — проверить DNS TXT и активировать;
-- `DELETE /api/platform/domains/:id` — отключить домен.
+- `DELETE /api/platform/domains/:id` — отключить домен без физического удаления записи.
 
 DNS-записи маршрутизации и TLS-сертификат по-прежнему настраиваются у DNS-провайдера/хостинга. TXT-проверка доказывает контроль над доменом, но не заменяет A/AAAA/CNAME и TLS-настройку. Никакие DNS-записи или серверные конфигурации автоматически не меняются. Старый `TENANT_DOMAIN_MAP` остаётся временным способом маршрутизации уже настроенных hostname.
 
