@@ -57,9 +57,9 @@ const fakeTenantDb = (tenants, domains = []) => ({
     return {
       get: value => {
         if (sql.includes("tenant_domains")) {
-          const domain = domains.find(item => item.hostname.toLowerCase() === String(value).toLowerCase() && item.status === "active");
-          const tenant = domain && tenants.find(item => item.id === domain.tenant_id && ["active","trial"].includes(item.status));
-          return tenant || undefined;
+          const domain = domains.find(item => item.hostname.toLowerCase() === String(value).toLowerCase());
+          const tenant = domain && tenants.find(item => item.id === domain.tenant_id);
+          return tenant ? {...tenant,domainStatus:domain.status} : undefined;
         }
         return tenants.find(tenant => tenant.slug === value);
       },
@@ -184,7 +184,7 @@ test("resolves a tenant only through an active verified domain record", () => {
 
 test("normalizes valid internationalized hostnames and rejects URL fragments, ports and IPs", () => {
   assert.equal(normalizeTenantHostname(" WWW.Example.COM. "), "www.example.com");
-  assert.equal(normalizeTenantHostname("аренда.рф"), "xn--80aak4a0bb.xn--p1ai");
+  assert.equal(normalizeTenantHostname("аренда.рф"), "xn--80aald4bq.xn--p1ai");
   for (const invalid of ["", "localhost", "https://example.com", "example.com/path", "example.com:443", "127.0.0.1", "*.example.com"]) {
     assert.equal(normalizeTenantHostname(invalid), "", "should reject "+invalid);
   }
