@@ -64,6 +64,8 @@ const fakeTenantDb = tenants => ({
 test("public signup resolves the sole active tenant without reading a tenant header", () => {
   const tenant = { id: 1, slug: "topavto", name: "TopAvto", status: "active" };
   assert.equal(resolvePublicTenant(fakeTenantDb([tenant]), "topavto.example").slug, "topavto");
+  const context = resolvePublicTenant(fakeTenantDb([tenant]), "topavto.example");
+  assert.deepEqual({tenantId:context.tenantId,tenantSlug:context.tenantSlug,tenantName:context.tenantName,tenantStatus:context.tenantStatus},{tenantId:1,tenantSlug:"topavto",tenantName:"TopAvto",tenantStatus:"active"});
 });
 
 test("public signup fails closed when multiple tenants exist without a domain map", () => {
