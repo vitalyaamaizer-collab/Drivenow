@@ -420,7 +420,7 @@ test("custom domain management is isolated behind platform operator authorizatio
   assert.match(add, /platformAuth,platformAdmin/);
   assert.match(add, /normalizeTenantHostname/);
   assert.match(add, /randomBytes\(24\)/);
-  assert.match(add, /status:'pending'/);
+  assert.match(add, /VALUES\(\?,\?,\?,'pending'\)/);
   const verify = section('app.post("/api/platform/domains/:id/verify"', 'app.delete("/api/platform/domains/:id"');
   assert.match(verify, /platformAuth,platformAdmin/);
   assert.match(verify, /resolveTxt/);
