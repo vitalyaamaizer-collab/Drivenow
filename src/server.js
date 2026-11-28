@@ -193,7 +193,7 @@ function platformAuth(req,res,next){
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
   if(p.scope!=="platform")return res.status(401).json({error:"Недействительная сессия оператора"});
-  const user=db.prepare("SELECT id,name,email,role,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE id=?").get(p.sub);
+  const user=db.prepare("SELECT id,name,email,phone,phone_e164,role,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE id=?").get(p.sub);
   if(!user||!user.isActive||(p.tokenVersion??0)!==user.tokenVersion)return res.status(401).json({error:"Сессия оператора недействительна"});
   const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(user.id);
   if(!access)return res.status(403).json({error:"Доступ оператора отозван"});
@@ -201,15 +201,16 @@ function platformAuth(req,res,next){
  }catch{return res.status(401).json({error:"Сессия оператора истекла"});}
 }
 app.post("/api/platform/auth/login",(req,res)=>{
- const p=z.object({email:z.string().trim().email().max(160),password:z.string().min(1).max(100)}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
- const user=db.prepare("SELECT id,name,email,role,password_hash,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE email=? COLLATE NOCASE").get(p.data.email);
+ const phone=normalizePhone(req.body?.phone);
+ const p=z.object({phone:z.string().trim().min(8).max(30),password:z.string().min(1).max(100)}).safeParse(req.body);
+ if(!p.success||!phone)return res.status(400).json({error:"Введите международный номер телефона и пароль"});
+ const user=db.prepare("SELECT id,name,email,phone,phone_e164,role,password_hash,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE phone_e164=?").get(phone);
  if(!user||!user.isActive||!bcrypt.compareSync(p.data.password,user.password_hash))return res.status(401).json({error:"Неверные учётные данные"});
  if(!db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(user.id))return res.status(403).json({error:"У аккаунта нет полномочий оператора платформы"});
  const token=jwt.sign({sub:user.id,scope:"platform",tokenVersion:user.tokenVersion??0},process.env.JWT_SECRET,{expiresIn:"8h",issuer:"drivenow-api"});
  res.cookie("drivenow_platform_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform",maxAge:8*60*60*1000});
  writePlatformAudit({user},"platform.auth.login","user",user.id);
- res.json({user:{id:user.id,name:user.name,email:user.email,role:"platform_admin",mustChangePassword:!!user.mustChangePassword}});
+ res.json({user:{id:user.id,name:user.name,phone:user.phone||user.phone_e164,role:"platform_admin",mustChangePassword:!!user.mustChangePassword}});
 });
 app.post("/api/platform/auth/logout",platformAuth,(req,res)=>{
  writePlatformAudit(req,"platform.auth.logout","user",req.user.id);
@@ -231,7 +232,7 @@ app.post("/api/platform/auth/change-password",platformAuth,(req,res)=>{
  res.cookie("drivenow_platform_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform",maxAge:8*60*60*1000});
  res.json({ok:true});
 });
-app.get("/api/platform/auth/me",platformAuth,(req,res)=>res.json({user:{id:req.user.id,name:req.user.name,email:req.user.email,role:"platform_admin",mustChangePassword:!!req.user.mustChangePassword}}));
+app.get("/api/platform/auth/me",platformAuth,(req,res)=>res.json({user:{id:req.user.id,name:req.user.name,phone:req.user.phone||req.user.phone_e164,role:"platform_admin",mustChangePassword:!!req.user.mustChangePassword}}));
 const platformAdmin=(req,res,next)=>{
  if(req.user.mustChangePassword)return res.status(403).json({error:"Сначала смените временный пароль"});
  const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(req.user.id);
@@ -321,10 +322,11 @@ app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
   name:z.string().trim().min(2).max(120),
   slug:z.string().trim().toLowerCase().regex(/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/),
   ownerName:z.string().trim().min(2).max(80).optional(),
-  ownerEmail:z.string().trim().email().max(160),
+  ownerPhone:z.string().trim().min(8).max(30),
   planCode:z.string().trim().min(2).max(32).regex(/^[a-z0-9_-]+$/).optional().default("starter")
  }).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Проверьте название, адресный идентификатор, email владельца и тариф"});
+ const ownerPhone=p.success?normalizePhone(p.data.ownerPhone):null;
+ if(!p.success||!ownerPhone)return res.status(400).json({error:"Проверьте название, адресный идентификатор, международный номер телефона владельца и тариф"});
  const readinessBlockers=secondTenantIsolationBlockers();
  if(readinessBlockers.length)return tenantIsolationBlockedResponse(res,readinessBlockers);
  const create=db.transaction(()=>{
