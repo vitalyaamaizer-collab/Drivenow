@@ -557,7 +557,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   const extrasTotal=extras.reduce((sum,item)=>sum+item.total,0),totalPrice=subtotal-discountAmount-loyaltyDiscount+extrasTotal;
   const id=Number(db.prepare(`INSERT INTO bookings(tenant_id,user_id,car_id,start_date,end_date,days,price_per_day,total_price,discount_amount,long_rental_discount,loyalty_points_used,loyalty_discount,promo_code,extras_total,customer_name,customer_phone,review_status)
   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending')`).run(req.tenant.tenantId,req.user.id,carId,startDate,endDate,days,pricePerDay,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
-  db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,NULL,?,?,?,?)").run(id,"pending_review","Заявка создана клиентом",req.user.id,req.user.role);
+  db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,NULL,?,?,?,?)").run(req.tenant.tenantId,id,"pending_review","Заявка создана клиентом",req.user.id,req.user.role);
   if(promo){
    const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
    if(!used.changes)throw new Error("PROMO_INVALID");
@@ -569,17 +569,17 @@ app.post("/api/bookings",auth,(req,res)=>{
    const balance=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id).loyalty_points;
    db.prepare("INSERT INTO loyalty_ledger(user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,? ,'redeem',?,?,?)").run(req.user.id,id,-loyaltyPointsUsed,balance,loyaltyDiscount);
   }
-  for(const extra of extras)db.prepare("INSERT INTO booking_extras(booking_id,service_id,service_name,price_type,price_each,quantity,total_price) VALUES(?,?,?,?,?,?,?)").run(id,extra.id,extra.name,extra.price_type,extra.price,extra.quantity,extra.total);
-  const saved=db.prepare("SELECT * FROM profile_documents WHERE tenant_id=? AND user_id=? ORDER BY document_type").all(req.user.id);
+  for(const extra of extras)db.prepare("INSERT INTO booking_extras(tenant_id,booking_id,service_id,service_name,price_type,price_each,quantity,total_price) VALUES(?,?,?,?,?,?,?,?)").run(req.tenant.tenantId,id,extra.id,extra.name,extra.price_type,extra.price,extra.quantity,extra.total);
+  const saved=db.prepare("SELECT * FROM profile_documents WHERE tenant_id=? AND user_id=? ORDER BY document_type").all(req.tenant.tenantId,req.user.id);
   for(const doc of saved){
    const source=path.join(privateDir,doc.stored_name);
    if(!fs.existsSync(source))continue;
    const storedName=crypto.randomUUID()+path.extname(doc.original_name).toLowerCase();
    fs.copyFileSync(source,path.join(privateDir,storedName));copiedFiles.push(storedName);
-   db.prepare("INSERT INTO documents(booking_id,user_id,document_type,original_name,stored_name,mime_type,status) VALUES(?,?,?,?,?,?, 'pending')")
-    .run(id,req.user.id,doc.document_type,doc.original_name,storedName,doc.mime_type);
+   db.prepare("INSERT INTO documents(tenant_id,booking_id,user_id,document_type,original_name,stored_name,mime_type,status) VALUES(?,?,?,?,?,?,?, 'pending')")
+    .run(req.tenant.tenantId,id,req.user.id,doc.document_type,doc.original_name,storedName,doc.mime_type);
   }
-  return {booking:db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=?").get(id),attachedCount:copiedFiles.length};
+  return {booking:db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.id=? AND b.tenant_id=?").get(id,req.tenant.tenantId),attachedCount:copiedFiles.length};
  });
  try{
   const result=tx();
