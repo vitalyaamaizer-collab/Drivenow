@@ -476,3 +476,13 @@ test("second-tenant onboarding and access require a clean isolation preflight", 
   const smoke = fs.readFileSync(path.join(here, "../scripts/browser-smoke.js"), "utf8");
   assert.match(smoke, /TENANT_ISOLATION_PREFLIGHT_SKIP_FOR_TESTS:"true"/);
 });
+
+test("manual reminder dispatch is limited to the invoking tenant while the background worker remains global", () => {
+  const worker = section("const dispatchBookingReminders=", "const notifyAdmin=");
+  assert.match(worker, /const dispatchBookingReminders=\(tenantId=null\)=>/);
+  assert.match(worker, /scopedTenantId===null\?"":" AND b\.tenant_id=\?"/);
+  assert.match(worker, /WHERE \([\s\S]*\)\+"\(scopedTenantId/);
+  const manual = section('app.post("/api/admin/booking-reminders/run"', 'app.post("/api/payments/tbank/notification"');
+  assert.match(manual, /dispatchBookingReminders\(req\.tenant\.tenantId\)/);
+  assert.doesNotMatch(manual, /dispatchBookingReminders\(\)/);
+});
