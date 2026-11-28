@@ -204,7 +204,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const carId = cars.body.cars[0].id;
   const startDate = dateOffset(10);
   const endDate = dateOffset(13);
-  const authHeaders = { Cookie: customerToken, Origin: tenantOrigin, Host: tenantHost };
+  const authHeaders = { Cookie: customerToken, Origin: new URL(base).origin };
 
   const forgedPdf = new FormData();
   forgedPdf.append("document", new Blob(["this is not a PDF"], { type: "application/pdf" }), "passport.pdf");
