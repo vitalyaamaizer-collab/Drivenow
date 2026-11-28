@@ -370,13 +370,16 @@ const getActivePromo=(code,tenantId)=>{
 const calculatePromoDiscount=(promo,subtotal)=>!promo?0:Math.min(subtotal,promo.discount_type==="percent"?Math.round(subtotal*promo.discount_value/100):promo.discount_value);
 const getLongRentalDiscount=()=>0; // Legacy percentage rules are retained for data compatibility but no longer affect prices.
 const releasePromoRedemption=db.transaction(bookingId=>{
- if(db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId))return;
- const redemption=db.prepare("SELECT promo_code_id FROM promo_redemptions WHERE booking_id=?").get(bookingId);
+ const booking=db.prepare("SELECT tenant_id FROM bookings WHERE id=?").get(bookingId);
+ if(!booking)return;
+ const tenantId=booking.tenant_id;
+ if(db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return;
+ const redemption=db.prepare("SELECT promo_code_id FROM promo_redemptions WHERE tenant_id=? AND booking_id=?").get(tenantId,bookingId);
  if(!redemption)return;
- db.prepare("DELETE FROM promo_redemptions WHERE booking_id=?").run(bookingId);
- db.prepare("UPDATE promo_codes SET used_count=MAX(0,used_count-1) WHERE id=?").run(redemption.promo_code_id);
+ db.prepare("DELETE FROM promo_redemptions WHERE tenant_id=? AND booking_id=?").run(tenantId,bookingId);
+ db.prepare("UPDATE promo_codes SET used_count=MAX(0,used_count-1) WHERE tenant_id=? AND id=?").run(tenantId,redemption.promo_code_id);
 });
-const getLoyaltySettings=()=>db.prepare("SELECT earn_percent earnPercent,max_redeem_percent maxRedeemPercent FROM loyalty_settings WHERE id=1").get()||{earnPercent:0,maxRedeemPercent:0};
+const getLoyaltySettings=tenantId=>db.prepare("SELECT earn_percent earnPercent,max_redeem_percent maxRedeemPercent FROM loyalty_settings WHERE tenant_id=? AND id=1").get(tenantId)||{earnPercent:0,maxRedeemPercent:0};
 const requireApprovedDocuments=()=>db.prepare("SELECT value FROM app_settings WHERE key='require_approved_documents'").get()?.value==="true";
 const missingApprovedDocuments=bookingId=>{
  const rows=db.prepare("SELECT document_type documentType,status FROM documents WHERE booking_id=?").all(bookingId);
