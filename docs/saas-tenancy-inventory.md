@@ -257,3 +257,10 @@ Remaining blockers include vehicle handover/return events and photos, incidents,
 - Customer and staff login both use the same trusted hostname/tenant-selector resolver before membership validation; finance refund aggregates explicitly correlate refunds with the parent payment tenant in monthly overview and profitability exports.
 - Booking calendar, overdue-return and alternative-car checks now correlate `vehicle_events` with the parent booking's `tenant_id`; regression tests prohibit event existence checks by booking ID alone.
 - Booking cancellation, expired-hold cleanup, loyalty restoration/earning, and promo-redemption release helpers now require an explicit tenant ID and verify the booking with `(booking_id, tenant_id)` before changing tenant-owned balances or counters; payment webhooks pass the payment tenant explicitly.
+
+
+### Payment/refund tenant boundary audit — T-Bank webhook hardening
+- Admin payment list and refund list are filtered by the current tenant; payment-to-booking and booking-to-car joins require matching tenant IDs.
+- Refund request creation, review, totals, payment status updates, reconciliation, and CSV export use tenant-scoped payment/refund rows. Refund aggregates correlate `payment_refunds.tenant_id` with the parent payment tenant.
+- T-Bank notification now resolves a payment only through its tenant-owned booking, and only transitions a payment from `pending` to `paid` or `failed`. Repeated or late notifications cannot change an already-paid, refunded, or failed payment, and side effects/notifications run only when the guarded update changes a row.
+- A regression assertion covers the webhook join and guarded status transition. This is a static/source-level regression test; full CI and the complete Node test suite remain unverified.
