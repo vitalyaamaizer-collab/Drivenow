@@ -1,0 +1,86 @@
+import Database from "better-sqlite3";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dbFile = path.resolve(process.env.DATABASE_FILE || path.join(here, "../data/drivenow.sqlite"));
+const tenantTables = [
+  "cars", "bookings", "documents", "payments", "notifications",
+  "profile_documents", "vehicle_events", "vehicle_event_photos", "penalties",
+  "contract_signatures", "vehicle_event_odometer_corrections", "vehicle_maintenance",
+  "vehicle_expenses", "booking_status_history", "promo_codes", "promo_redemptions",
+  "extra_services", "booking_extras", "audit_logs", "loyalty_settings",
+  "loyalty_ledger", "vehicle_incidents", "booking_deposits", "payment_refunds",
+  "booking_cancellation_requests", "maintenance_alerts", "booking_reminders",
+  "booking_extension_requests", "vehicle_preparation_checks", "vehicle_documents",
+  "vehicle_document_alerts", "customer_notes"
+];
+
+let db;
+try {
+  db = new Database(dbFile, { readonly: true, fileMustExist: true });
+  const tableNames = new Set(
+    db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name)
+  );
+  const tenantRegistryExists = tableNames.has("tenants");
+  const tenant = tenantRegistryExists
+    ? db.prepare("SELECT id,slug,status FROM tenants WHERE slug='topavto'").get()
+    : null;
+  const results = tenantTables.map(table => {
+    if (!tableNames.has(table)) {
+      return { table, exists: false, rowCount: null, hasTenantId: false, nullTenantRows: null, invalidTenantRows: null };
+    }
+    const columns = db.pragma(`table_info(${table})`);
+    const hasTenantId = columns.some(column => column.name === "tenant_id");
+    const rowCount = db.prepare(`SELECT COUNT(*) AS count FROM "${table}"`).get().count;
+    let nullTenantRows = null;
+    let invalidTenantRows = null;
+    if (hasTenantId) {
+      nullTenantRows = db.prepare(`SELECT COUNT(*) AS count FROM "${table}" WHERE tenant_id IS NULL`).get().count;
+      invalidTenantRows = tenantRegistryExists
+        ? db.prepare(`SELECT COUNT(*) AS count FROM "${table}" t LEFT JOIN tenants n ON n.id=t.tenant_id WHERE t.tenant_id IS NOT NULL AND n.id IS NULL`).get().count
+        : null;
+    }
+    return { table, exists: true, rowCount, hasTenantId, nullTenantRows, invalidTenantRows };
+  });
+  const usersWithoutMembership = tableNames.has("users") && tableNames.has("tenant_memberships")
+    ? db.prepare(`SELECT COUNT(*) AS count FROM users u WHERE NOT EXISTS (SELECT 1 FROM tenant_memberships tm WHERE tm.user_id=u.id)`).get().count
+    : null;
+  const foreignKeyViolations = db.pragma("foreign_key_check").length;
+  const appSettings = tableNames.has("app_settings")
+    ? { exists: true, rowCount: db.prepare("SELECT COUNT(*) AS count FROM app_settings").get().count, hasTenantId: db.pragma("table_info(app_settings)").some(column => column.name === "tenant_id"), note: "Requires key-by-key classification before tenant migration; platform secrets must remain global." }
+    : { exists: false };
+
+  const missingTables = results.filter(row => !row.exists).map(row => row.table);
+  const missingTenantColumns = results.filter(row => row.exists && !row.hasTenantId).map(row => row.table);
+  const nullTenantRows = results.filter(row => row.hasTenantId && row.nullTenantRows > 0).map(row => ({ table: row.table, count: row.nullTenantRows }));
+  const invalidTenantRows = results.filter(row => row.hasTenantId && row.invalidTenantRows > 0).map(row => ({ table: row.table, count: row.invalidTenantRows }));
+  const report = {
+    database: path.basename(dbFile),
+    readOnly: true,
+    tenantRegistryExists,
+    topAvtoTenant: tenant || null,
+    usersWithoutMembership,
+    foreignKeyViolations,
+    tenantTables: results,
+    appSettings,
+    blockers: {
+      missingTables,
+      missingTenantColumns,
+      nullTenantRows,
+      invalidTenantRows,
+      missingTopAvtoTenant: !tenant,
+      usersWithoutMembership: usersWithoutMembership !== null && usersWithoutMembership > 0,
+      foreignKeyViolations: foreignKeyViolations > 0
+    }
+  };
+  console.log(JSON.stringify(report, null, 2));
+  if (Object.values(report.blockers).some(value => Array.isArray(value) ? value.length > 0 : value === true)) {
+    process.exitCode = 2;
+  }
+} catch (error) {
+  console.error(`Tenant preflight failed: ${error.message}`);
+  process.exitCode = 1;
+} finally {
+  db?.close();
+}
