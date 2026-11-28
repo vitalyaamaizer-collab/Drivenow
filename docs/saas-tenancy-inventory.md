@@ -281,3 +281,8 @@ Remaining blockers include vehicle handover/return events and photos, incidents,
 ### Notification delivery boundary
 - The shared notification helper now requires an explicit tenant ID; it no longer guesses a tenant from the recipient's membership count. The INSERT succeeds only when the recipient has an active membership in that exact tenant. All current call sites pass the tenant ID from the authenticated request, tenant-owned booking/payment, or tenant-aware background job.
 - Customer notification list/read endpoints remain filtered by `(tenant_id,user_id)`. Vehicle-document and maintenance alerts select active owner/manager memberships from the current tenant before inserting tenant-tagged notifications.
+
+
+### Staff portal phone authentication
+- Staff portal login accepts the existing phone/password path as well as the legacy email/password path. When phone login resolves an active `owner` or `manager` membership, it issues the staff-session cookie (not the customer-session cookie); customer memberships continue to receive the customer-session cookie. The staff portal login field is text-based and explains both accepted identifiers.
+- The staff portal sends the `X-TopAvto-Portal: staff` selector on authenticated requests, so the correct cookie is read. Membership role remains authoritative; global `users.role` is not used to grant tenant staff permissions.
