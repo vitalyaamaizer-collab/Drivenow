@@ -486,3 +486,9 @@ test("manual reminder dispatch is limited to the invoking tenant while the backg
   assert.match(manual, /dispatchBookingReminders\(req\.tenant\.tenantId\)/);
   assert.doesNotMatch(manual, /dispatchBookingReminders\(\)/);
 });
+
+test("platform tenant status gate covers trial as well as active because both are routable", () => {
+  const statusRoute = section('app.patch("/api/platform/tenants/:id/status"', 'app.get("/api/admin/session"');
+  assert.match(statusRoute, /if\(\["active","trial"\]\.includes\(p\.data\.status\) && tenantRegistryCount\(\)>1\)/);
+  assert.match(statusRoute, /secondTenantIsolationBlockers\(\)/);
+});
