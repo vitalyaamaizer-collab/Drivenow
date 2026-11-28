@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectTenantMembership, TenantContextError } from "../src/tenancy.js";
+import { selectTenantMembership, resolvePublicTenant, TenantContextError } from "../src/tenancy.js";
 
 const membership = (tenantSlug, overrides = {}) => ({
   tenantId: tenantSlug === "topavto" ? 1 : 2,
@@ -48,5 +48,75 @@ test("ignores suspended memberships and tenants", () => {
       membership("suspended-tenant", { tenantStatus: "suspended" })
     ]),
     error => error instanceof TenantContextError && error.status === 403
+  );
+});
+
+
+const fakeTenantDb = tenants => ({
+  prepare(sql) {
+    return {
+      get: slug => tenants.find(tenant => tenant.slug === slug),
+      all: () => tenants
+    };
+  }
+});
+
+test("public signup resolves the sole active tenant without reading a tenant header", () => {
+  const tenant = { id: 1, slug: "topavto", name: "TopAvto", status: "active" };
+  assert.equal(resolvePublicTenant(fakeTenantDb([tenant]), "topavto.example").slug, "topavto");
+});
+
+test("public signup fails closed when multiple tenants exist without a domain map", () => {
+  const db = fakeTenantDb([
+    { id: 1, slug: "topavto", name: "TopAvto", status: "active" },
+    { id: 2, slug: "rental-two", name: "Rental Two", status: "trial" }
+  ]);
+  assert.throws(
+    () => resolvePublicTenant(db, "topavto.example", ""),
+    error => error instanceof TenantContextError &&
+      error.code === "TENANT_DOMAIN_MAPPING_REQUIRED" && error.status === 503
+  );
+});
+
+test("public signup resolves only an explicitly mapped host", () => {
+  const db = fakeTenantDb([
+    { id: 1, slug: "topavto", name: "TopAvto", status: "active" },
+    { id: 2, slug: "rental-two", name: "Rental Two", status: "trial" }
+  ]);
+  const tenant = resolvePublicTenant(
+    db,
+    "WWW.RENTAL-TWO.EXAMPLE.",
+    JSON.stringify({ "www.rental-two.example": "rental-two" })
+  );
+  assert.equal(tenant.slug, "rental-two");
+});
+
+test("public signup rejects hosts missing from the configured domain map", () => {
+  const db = fakeTenantDb([
+    { id: 1, slug: "topavto", name: "TopAvto", status: "active" },
+    { id: 2, slug: "rental-two", name: "Rental Two", status: "trial" }
+  ]);
+  assert.throws(
+    () => resolvePublicTenant(db, "attacker.example", JSON.stringify({ "topavto.example": "topavto" })),
+    error => error instanceof TenantContextError &&
+      error.code === "TENANT_NOT_FOUND" && error.status === 404
+  );
+});
+
+test("public signup never routes to suspended tenants", () => {
+  const db = fakeTenantDb([
+    { id: 1, slug: "topavto", name: "TopAvto", status: "suspended" }
+  ]);
+  assert.throws(
+    () => resolvePublicTenant(db, "topavto.example", JSON.stringify({ "topavto.example": "topavto" })),
+    error => error instanceof TenantContextError && error.status === 404
+  );
+});
+
+test("public signup rejects malformed domain routing configuration", () => {
+  assert.throws(
+    () => resolvePublicTenant(fakeTenantDb([]), "topavto.example", "{broken"),
+    error => error instanceof TenantContextError &&
+      error.code === "TENANT_ROUTING_MISCONFIGURED" && error.status === 503
   );
 });
