@@ -19,7 +19,7 @@ const dir=await mkdtemp(path.join(tmpdir(),"topavto-browser-"));
 const port=await freePort(), base=`http://127.0.0.1:${port}`, databaseFile=path.join(dir,"browser.sqlite");
 const adminEmail="browser-admin@example.test", adminPassword="browser-admin-password-123";
 const server=spawn(process.execPath,["src/server.js"],{cwd:process.cwd(),env:{
-  ...process.env,NODE_ENV:"development",PORT:String(port),AUTH_RATE_LIMIT:"100",
+  ...process.env,NODE_ENV:"development",TENANT_ISOLATION_PREFLIGHT_SKIP_FOR_TESTS:"true",PORT:String(port),AUTH_RATE_LIMIT:"100",
   DATABASE_FILE:databaseFile,PRIVATE_UPLOADS_DIR:path.join(dir,"uploads"),
   JWT_SECRET:"browser-test-secret-that-is-longer-than-thirty-two-characters",
   ADMIN_EMAIL:adminEmail,ADMIN_PASSWORD:adminPassword
