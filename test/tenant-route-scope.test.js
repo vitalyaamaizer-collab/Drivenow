@@ -155,7 +155,7 @@ test("staff authorization and portals use the selected tenant membership role", 
   assert.match(authRoute, /u\.tenantRole=req\.tenant\.tenantRole/);
   assert.match(authRoute, /u\.tenantId=req\.tenant\.tenantId/);
   const login = section('app.post("/api/auth/login"', 'app.post("/api/auth/logout"');
-  assert.match(login, /resolveTenantContext\(db,row\.id,req\.get\("x-topavto-tenant"\)\|\|" "\)/);
+  assert.match(login, /resolveTenantContext\(db,row\.id,req\.get\("x-topavto-tenant"\)\|\|""\)/);
   assert.match(login, /!\["owner","manager"\]\.includes\(tenant\.tenantRole\)/);
   assert.match(login, /tenantRole:tenant\.tenantRole/);
   assert.match(adminClient, /session\.user\.tenantRole/);
