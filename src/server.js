@@ -1130,7 +1130,7 @@ app.post("/api/payments/tbank/notification",(req,res)=>{
 });
 
 app.get("/api/profile/documents",auth,(req,res)=>{
- const docs=db.prepare("SELECT document_type documentType,original_name originalName,mime_type mimeType,created_at createdAt,stored_name storedName FROM profile_documents WHERE user_id=? ORDER BY document_type").all(req.user.id);
+ const docs=db.prepare("SELECT document_type documentType,original_name originalName,mime_type mimeType,created_at createdAt,stored_name storedName FROM profile_documents WHERE tenant_id=? AND user_id=? ORDER BY document_type").all(req.tenant.tenantId,req.user.id);
  res.json({documents:docs.map(({storedName,...doc})=>({...doc,available:fs.existsSync(path.join(privateDir,storedName))}))});
 });
 app.post("/api/profile/documents",auth,(req,res)=>upload.single("document")(req,res,err=>{
@@ -1139,11 +1139,11 @@ app.post("/api/profile/documents",auth,(req,res)=>upload.single("document")(req,
  if(!req.file)return res.status(400).json({error:"Выберите файл документа"});
  const type=String(req.body.documentType||"");
  if(!["passport","driver_license"].includes(type)){fs.unlinkSync(req.file.path);return res.status(400).json({error:"Укажите тип документа"});}
- const old=db.prepare("SELECT stored_name FROM profile_documents WHERE user_id=? AND document_type=?").get(req.user.id,type);
- db.prepare(`INSERT INTO profile_documents(user_id,document_type,original_name,stored_name,mime_type)
- VALUES(?,?,?,?,?) ON CONFLICT(user_id,document_type) DO UPDATE SET
+ const old=db.prepare("SELECT stored_name FROM profile_documents WHERE tenant_id=? AND user_id=? AND document_type=?").get(req.tenant.tenantId,req.user.id,type);
+ db.prepare(`INSERT INTO profile_documents(tenant_id,user_id,document_type,original_name,stored_name,mime_type)
+ VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,document_type) DO UPDATE SET
  original_name=excluded.original_name,stored_name=excluded.stored_name,mime_type=excluded.mime_type,created_at=CURRENT_TIMESTAMP`)
- .run(req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype);
+ .run(req.tenant.tenantId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype);
  writeAudit(req,"document.profile.upload","profile_document",type,{documentType:type,mimeType:req.file.mimetype,sizeBytes:req.file.size});
  if(old&&old.stored_name!==req.file.filename){const previous=path.join(privateDir,old.stored_name);if(fs.existsSync(previous))fs.unlinkSync(previous);}
  notify(req.user.id,"Документ сохранён в профиле",(type==="passport"?"Паспорт":"Водительское удостоверение")+" будет автоматически прикладываться к новым бронированиям.");
@@ -1154,7 +1154,7 @@ app.delete("/api/profile/documents/:type",auth,(req,res)=>{
  if(!["passport","driver_license"].includes(type))return res.status(400).json({error:"Неизвестный тип документа"});
  const doc=db.prepare("SELECT stored_name FROM profile_documents WHERE user_id=? AND document_type=?").get(req.user.id,type);
  if(!doc)return res.status(404).json({error:"Документ не найден"});
- db.prepare("DELETE FROM profile_documents WHERE user_id=? AND document_type=?").run(req.user.id,type);
+ db.prepare("DELETE FROM profile_documents WHERE tenant_id=? AND user_id=? AND document_type=?").run(req.tenant.tenantId,req.user.id,type);
  writeAudit(req,"document.profile.delete","profile_document",type,{documentType:type});
  const file=path.join(privateDir,doc.stored_name);if(fs.existsSync(file))fs.unlinkSync(file);
  res.json({ok:true});
@@ -1163,12 +1163,12 @@ app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")
  if(err)return res.status(400).json({error:err.message||"Не удалось загрузить документ"});
  if(rejectInvalidUpload(req,res))return;
  if(!req.file)return res.status(400).json({error:"Выберите файл документа"});
- const bookingId=Number(req.params.id),b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(bookingId,req.user.id);
+ const bookingId=Number(req.params.id),b=db.prepare("SELECT id FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(bookingId,req.tenant.tenantId,req.user.id);
  if(!b){fs.unlinkSync(req.file.path);return res.status(404).json({error:"Бронирование не найдено"});}
  const type=String(req.body.documentType||"");if(!["passport","driver_license"].includes(type)){fs.unlinkSync(req.file.path);return res.status(400).json({error:"Укажите тип документа"});}
- const old=db.prepare("SELECT stored_name FROM documents WHERE booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").get(bookingId,req.user.id,type);
- if(old){fs.unlinkSync(path.join(privateDir,old.stored_name));db.prepare("DELETE FROM documents WHERE booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").run(bookingId,req.user.id,type);}
- const id=Number(db.prepare("INSERT INTO documents(booking_id,user_id,document_type,original_name,stored_name,mime_type) VALUES(?,?,?,?,?,?)").run(bookingId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype).lastInsertRowid);
+ const old=db.prepare("SELECT stored_name FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").get(req.tenant.tenantId,bookingId,req.user.id,type);
+ if(old){fs.unlinkSync(path.join(privateDir,old.stored_name));db.prepare("DELETE FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").run(req.tenant.tenantId,bookingId,req.user.id,type);}
+ const id=Number(db.prepare("INSERT INTO documents(tenant_id,booking_id,user_id,document_type,original_name,stored_name,mime_type) VALUES(?,?,?,?,?,?,?)") .run(req.tenant.tenantId,bookingId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype).lastInsertRowid);
  writeAudit(req,"document.booking.upload","document",id,{bookingId,documentType:type,mimeType:req.file.mimetype,sizeBytes:req.file.size});
  notify(req.user.id,"Документ загружен","Документ отправлен менеджеру на проверку.");
  notifyAdmin("TopAvto: клиент загрузил "+(type==="passport"?"паспорт":"водительское удостоверение")+" по бронированию №"+bookingId+". Требуется проверка.");
@@ -1176,7 +1176,7 @@ app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")
 }));
 app.get("/api/bookings/:id/documents",auth,(req,res)=>{
  const b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
- const docs=db.prepare("SELECT id,document_type documentType,status,review_note reviewNote,created_at createdAt FROM documents WHERE booking_id=? AND user_id=? ORDER BY id DESC").all(b.id,req.user.id);res.json({documents:docs});
+ const docs=db.prepare("SELECT id,document_type documentType,status,review_note reviewNote,created_at createdAt FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=? ORDER BY id DESC").all(req.tenant.tenantId,b.id,req.user.id);res.json({documents:docs});
 });
 app.get("/api/admin/settings/document-verification",auth,admin,(req,res)=>{
  res.json({requireApprovedDocuments:requireApprovedDocuments()});
