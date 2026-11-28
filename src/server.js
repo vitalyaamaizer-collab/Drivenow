@@ -516,7 +516,7 @@ app.post("/api/promos/validate",auth,(req,res)=>{
  if(!p.success||!isDateOnly(p.data?.startDate)||!isDateOnly(p.data?.endDate))return res.status(400).json({error:"Проверьте промокод и даты аренды"});
  const days=diff(p.data.startDate,p.data.endDate);
  if(days<1||p.data.startDate<new Date().toISOString().slice(0,10))return res.status(400).json({error:"Укажите корректный период аренды"});
- const car=db.prepare("SELECT * FROM cars WHERE id=? AND tenant_id=? AND active=1").get(p.data.carId);
+ const car=db.prepare("SELECT * FROM cars WHERE id=? AND tenant_id=? AND active=1").get(p.data.carId,req.tenant.tenantId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const promo=getActivePromo(p.data.code);
  if(!promo)return res.status(400).json({error:"Промокод недействителен или исчерпан"});
@@ -535,9 +535,9 @@ app.post("/api/bookings",auth,(req,res)=>{
  const copiedFiles=[];
  const tx=db.transaction(()=>{
   for(const item of p.data.extras){if(!db.prepare("SELECT id FROM extra_services WHERE id=? AND tenant_id=? AND active=1").get(item.serviceId))throw new Error("EXTRA_INVALID");}
-  const overlap=db.prepare("SELECT id FROM bookings WHERE tenant_id=? AND car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(carId,endDate,startDate);
+  const overlap=db.prepare("SELECT id FROM bookings WHERE tenant_id=? AND car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(req.tenant.tenantId,carId,endDate,startDate);
   if(overlap)throw new Error("CAR_DATE_CONFLICT");
-  const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.tenant_id=? AND b.car_id=? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(carId,startDate);
+  const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.tenant_id=? AND b.car_id=? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(req.tenant.tenantId,carId,startDate);
   if(outstandingReturn)throw new Error("CAR_NOT_RETURNED:"+outstandingReturn.id);
   const maintenanceConflict=db.prepare("SELECT id FROM vehicle_maintenance WHERE tenant_id=? AND car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) LIMIT 1").get(carId,endDate,startDate);
   if(maintenanceConflict)throw new Error("CAR_MAINTENANCE_CONFLICT");
@@ -548,7 +548,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   const maxRedeem=Math.floor(Math.max(0,subtotal-discountAmount)*loyaltySettings.maxRedeemPercent/100),loyaltyPointsUsed=p.data.loyaltyPoints,loyaltyDiscount=loyaltyPointsUsed;
   if(loyaltyPointsUsed>userPoints||loyaltyPointsUsed>maxRedeem)throw new Error("LOYALTY_INVALID");
   const extras=p.data.extras.map(item=>{
-   const service=db.prepare("SELECT * FROM extra_services WHERE id=? AND tenant_id=? AND active=1").get(item.serviceId);
+   const service=db.prepare("SELECT * FROM extra_services WHERE id=? AND tenant_id=? AND active=1").get(item.serviceId,req.tenant.tenantId);
    if(!service)throw new Error("EXTRA_INVALID");
    const quantity=item.quantity||1;
    const total=service.price_type==="daily"?service.price*days*quantity:service.price*quantity;
