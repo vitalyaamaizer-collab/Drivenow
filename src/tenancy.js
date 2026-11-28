@@ -94,22 +94,25 @@ export function resolveTenantContext(db, userId, selector = "") {
 const publicTenantContext = tenant => ({...tenant,tenantId:tenant.id,tenantSlug:tenant.slug,tenantName:tenant.name,tenantStatus:tenant.status});
 
 export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TENANT_DOMAIN_MAP || "") {
-  const host = normalizeTenantHostname(hostname);
-  if (!host) {
-    throw new TenantContextError("TENANT_HOST_REQUIRED", 400, "Не удалось определить корректный адрес автопроката");
+  const rawHost = String(hostname || "").trim().toLowerCase().replace(/\.$/, "");
+  if (!rawHost) {
+    throw new TenantContextError("TENANT_HOST_REQUIRED", 400, "Не удалось определить адрес автопроката");
   }
+  const host = normalizeTenantHostname(rawHost);
 
-  // A domain becomes routable only after an operator has verified its DNS TXT proof.
-  const registeredDomain = db.prepare(`
-    SELECT t.id,t.slug,t.name,t.status,d.status AS domainStatus
-    FROM tenant_domains d JOIN tenants t ON t.id=d.tenant_id
-    WHERE d.hostname=? COLLATE NOCASE
-  `).get(host);
-  if (registeredDomain) {
-    if (registeredDomain.domainStatus !== "active" || !["active","trial"].includes(registeredDomain.status)) {
-      throw new TenantContextError("TENANT_DOMAIN_NOT_ACTIVE",503,"Адрес автопроката ещё не подтверждён или временно отключён");
+  // A registered domain is unavailable until DNS ownership is verified.
+  if (host) {
+    const registeredDomain = db.prepare(\`
+      SELECT t.id,t.slug,t.name,t.status,d.status AS domainStatus
+      FROM tenant_domains d JOIN tenants t ON t.id=d.tenant_id
+      WHERE d.hostname=? COLLATE NOCASE
+    \`).get(host);
+    if (registeredDomain) {
+      if (registeredDomain.domainStatus !== "active" || !["active","trial"].includes(registeredDomain.status)) {
+        throw new TenantContextError("TENANT_DOMAIN_NOT_ACTIVE",503,"Адрес автопроката ещё не подтверждён или временно отключён");
+      }
+      return publicTenantContext(registeredDomain);
     }
-    return publicTenantContext(registeredDomain);
   }
 
   let domainMap = {};
