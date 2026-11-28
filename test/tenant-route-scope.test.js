@@ -164,3 +164,12 @@ test("staff authorization and portals use the selected tenant membership role", 
   assert.match(adminClient, /d\.user\.tenantRole/);
   assert.match(operationsClient, /d\.user\.tenantRole==='owner'\?'manager':d\.user\.tenantRole/);
 });
+
+test("every finance refund aggregate is correlated to the payment tenant", () => {
+  const finance = section('app.get("/api/admin/finance-summary"', 'const vehicleDocumentOut=');
+  assert.doesNotMatch(
+    finance,
+    /FROM payment_refunds r WHERE r\.payment_id=p\.id AND r\.status='processed'/
+  );
+  assert.match(finance, /r\.tenant_id=p\.tenant_id/);
+});
