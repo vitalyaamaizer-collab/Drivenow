@@ -148,12 +148,12 @@ app.get("/api/admin/loyalty/settings",auth,admin,(req,res)=>res.json({settings:g
 app.put("/api/admin/loyalty/settings",auth,admin,(req,res)=>{
  const p=z.object({earnPercent:z.number().int().min(0).max(20),maxRedeemPercent:z.number().int().min(0).max(50)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Кэшбэк должен быть 0–20%, списание — 0–50%"});
- db.prepare("UPDATE loyalty_settings SET earn_percent=?,max_redeem_percent=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").run(p.data.earnPercent,p.data.maxRedeemPercent);
+ db.prepare("UPDATE loyalty_settings SET earn_percent=?,max_redeem_percent=?,updated_at=CURRENT_TIMESTAMP WHERE id=1 AND tenant_id=?").run(p.data.earnPercent,p.data.maxRedeemPercent,req.tenant.tenantId);
  writeAudit(req,"loyalty.settings.update","loyalty_settings","1",p.data);
  res.json({ok:true,settings:getLoyaltySettings(req.tenant.tenantId)});
 });
 app.get("/api/admin/extras",auth,admin,(req,res)=>{
- const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price,active,created_at createdAt FROM extra_services ORDER BY name").all().map(x=>({...x,active:!!x.active}));
+ const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price,active,created_at createdAt FROM extra_services WHERE tenant_id=? ORDER BY name").all(req.tenant.tenantId).map(x=>({...x,active:!!x.active}));
  res.json({extras});
 });
 app.post("/api/admin/extras",auth,admin,(req,res)=>{
@@ -166,22 +166,22 @@ app.post("/api/admin/extras",auth,admin,(req,res)=>{
   active:z.boolean().optional().default(true)
  }).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Проверьте код, название, тип тарифа и стоимость"});
- if(db.prepare("SELECT id FROM extra_services WHERE code=? COLLATE NOCASE").get(p.data.code))return res.status(409).json({error:"Услуга с таким кодом уже существует"});
- const r=db.prepare("INSERT INTO extra_services(code,name,description,price_type,price,active) VALUES(?,?,?,?,?,?)")
-  .run(p.data.code,p.data.name,p.data.description,p.data.priceType,p.data.price,p.data.active?1:0);
+ if(db.prepare("SELECT id FROM extra_services WHERE tenant_id=? AND code=? COLLATE NOCASE").get(req.tenant.tenantId,p.data.code))return res.status(409).json({error:"Услуга с таким кодом уже существует"});
+ const r=db.prepare("INSERT INTO extra_services(tenant_id,code,name,description,price_type,price,active) VALUES(?,?,?,?,?,?,?)")
+  .run(req.tenant.tenantId,p.data.code,p.data.name,p.data.description,p.data.priceType,p.data.price,p.data.active?1:0);
  const extraId=Number(r.lastInsertRowid);writeAudit(req,"extra.create","extra_service",extraId,{code:p.data.code,priceType:p.data.priceType,price:p.data.price});
  res.status(201).json({id:extraId,code:p.data.code});
 });
 app.patch("/api/admin/extras/:id",auth,admin,(req,res)=>{
  const p=z.object({active:z.boolean()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите статус услуги"});
- const r=db.prepare("UPDATE extra_services SET active=? WHERE id=?").run(p.data.active?1:0,Number(req.params.id));
+ const r=db.prepare("UPDATE extra_services SET active=? WHERE id=? AND tenant_id=?").run(p.data.active?1:0,Number(req.params.id),req.tenant.tenantId);
  if(!r.changes)return res.status(404).json({error:"Услуга не найдена"});
  writeAudit(req,"extra.active.update","extra_service",req.params.id,{active:p.data.active});
  res.json({ok:true,active:p.data.active});
 });
 app.get("/api/admin/promos",auth,admin,(req,res)=>{
- const promos=db.prepare("SELECT id,code,discount_type discountType,discount_value discountValue,max_uses maxUses,used_count usedCount,starts_at startsAt,ends_at endsAt,active,created_at createdAt FROM promo_codes ORDER BY created_at DESC").all();
+ const promos=db.prepare("SELECT id,code,discount_type discountType,discount_value discountValue,max_uses maxUses,used_count usedCount,starts_at startsAt,ends_at endsAt,active,created_at createdAt FROM promo_codes WHERE tenant_id=? ORDER BY created_at DESC").all(req.tenant.tenantId);
  res.json({promos:promos.map(p=>({...p,active:!!p.active}))});
 });
 app.post("/api/admin/promos",auth,admin,(req,res)=>{
@@ -195,16 +195,16 @@ app.post("/api/admin/promos",auth,admin,(req,res)=>{
   active:z.boolean().optional().default(true)
  }).safeParse(req.body);
  if(!p.success|| (p.data.discountType==="percent"&&p.data.discountValue>100) || (p.data.startsAt&&!isDateOnly(p.data.startsAt)) || (p.data.endsAt&&!isDateOnly(p.data.endsAt)) || (p.data.startsAt&&p.data.endsAt&&p.data.startsAt>p.data.endsAt))return res.status(400).json({error:"Проверьте код, скидку, лимит и даты действия"});
- if(db.prepare("SELECT id FROM promo_codes WHERE code=? COLLATE NOCASE").get(p.data.code))return res.status(409).json({error:"Такой промокод уже существует"});
- const r=db.prepare("INSERT INTO promo_codes(code,discount_type,discount_value,max_uses,starts_at,ends_at,active) VALUES(?,?,?,?,?,?,?)")
-  .run(p.data.code,p.data.discountType,p.data.discountValue,p.data.maxUses,p.data.startsAt,p.data.endsAt,p.data.active?1:0);
+ if(db.prepare("SELECT id FROM promo_codes WHERE tenant_id=? AND code=? COLLATE NOCASE").get(req.tenant.tenantId,p.data.code))return res.status(409).json({error:"Такой промокод уже существует"});
+ const r=db.prepare("INSERT INTO promo_codes(tenant_id,code,discount_type,discount_value,max_uses,starts_at,ends_at,active) VALUES(?,?,?,?,?,?,?,?)")
+  .run(req.tenant.tenantId,p.data.code,p.data.discountType,p.data.discountValue,p.data.maxUses,p.data.startsAt,p.data.endsAt,p.data.active?1:0);
  const promoId=Number(r.lastInsertRowid);writeAudit(req,"promo.create","promo",promoId,{code:p.data.code,discountType:p.data.discountType,discountValue:p.data.discountValue,maxUses:p.data.maxUses});
  res.status(201).json({id:promoId,code:p.data.code});
 });
 app.patch("/api/admin/promos/:id",auth,admin,(req,res)=>{
  const p=z.object({active:z.boolean()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите статус промокода"});
- const r=db.prepare("UPDATE promo_codes SET active=? WHERE id=?").run(p.data.active?1:0,Number(req.params.id));
+ const r=db.prepare("UPDATE promo_codes SET active=? WHERE id=? AND tenant_id=?").run(p.data.active?1:0,Number(req.params.id),req.tenant.tenantId);
  if(!r.changes)return res.status(404).json({error:"Промокод не найден"});
  writeAudit(req,"promo.active.update","promo",req.params.id,{active:p.data.active});
  res.json({ok:true,active:p.data.active});
@@ -567,7 +567,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending')`).run(req.tenant.tenantId,req.user.id,carId,startDate,endDate,days,pricePerDay,totalPrice,discountAmount,longRentalDiscount,loyaltyPointsUsed,loyaltyDiscount,promo?.code||null,extrasTotal,customerName,customerPhone).lastInsertRowid);
   db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,NULL,?,?,?,?)").run(req.tenant.tenantId,id,"pending_review","Заявка создана клиентом",req.user.id,req.user.role);
   if(promo){
-   const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
+   const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND tenant_id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id,req.tenant.tenantId);
    if(!used.changes)throw new Error("PROMO_INVALID");
    db.prepare("INSERT INTO promo_redemptions(tenant_id,promo_code_id,booking_id,user_id,discount_amount) VALUES(?,?,?,?,?)").run(req.tenant.tenantId,promo.id,id,req.user.id,discountAmount);
   }
