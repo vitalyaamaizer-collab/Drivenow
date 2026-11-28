@@ -20,6 +20,7 @@ import { db } from "./db.js";
 import { resolveTenantContext, resolvePublicTenant, normalizeTenantHostname, hasTenantDomainTxtProof, TenantContextError } from "./tenancy.js";
 import { getTenantIsolationBlockers } from "./tenant-readiness.js";
 import { getTenantTelegramConfig } from "./tenant-notifications.js";
+import { createPrivateFileResolver } from "./private-file.js";
 import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } from "./tbank.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
@@ -1291,20 +1292,7 @@ app.post("/api/admin/customers/:id/offer",auth,admin,(req,res)=>{
 });
 // Stage 5: secure document workflow, payment status, contracts and notifications
 const privateDir=path.resolve(process.env.PRIVATE_UPLOADS_DIR||path.join(here,"../private_uploads"));fs.mkdirSync(privateDir,{recursive:true});
-const privateDirReal=fs.realpathSync(privateDir);
-const privateFilePath=storedName=>{
- const name=String(storedName||"");
- if(!name||name==="."||name===".."||name.includes("/")||name.includes("\\")||name.includes("\0"))return null;
- const resolved=path.resolve(privateDir,name);
- if(!resolved.startsWith(privateDir+path.sep))return null;
- try{
-  const stat=fs.lstatSync(resolved);
-  if(stat.isSymbolicLink()||!stat.isFile())return null;
-  const real=fs.realpathSync(resolved);
-  if(!real.startsWith(privateDirReal+path.sep))return null;
- }catch(error){if(error.code!=="ENOENT")return null;}
- return resolved;
-};
+const privateFilePath=createPrivateFileResolver(privateDir);
 const upload=multer({storage:multer.diskStorage({destination:privateDir,filename:(req,file,cb)=>cb(null,crypto.randomUUID()+path.extname(file.originalname).toLowerCase())}),limits:{fileSize:8*1024*1024,files:8},fileFilter:(req,file,cb)=>{
  const ok=["application/pdf","image/jpeg","image/png"].includes(file.mimetype)&&/\.(pdf|jpe?g|png)$/i.test(file.originalname);
  cb(ok?null:new Error("Разрешены только PDF, JPG и PNG"),ok);
