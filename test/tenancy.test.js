@@ -98,6 +98,8 @@ test("public signup resolves only an explicitly mapped host", () => {
     JSON.stringify({ "www.rental-two.example": "rental-two" })
   );
   assert.equal(tenant.slug, "rental-two");
+  const idnTenant=resolvePublicTenant(db,"xn--80aald4bq.xn--p1ai",JSON.stringify({"аренда.рф":"rental-two"}));
+  assert.equal(idnTenant.slug,"rental-two");
 });
 
 test("public signup rejects hosts missing from the configured domain map", () => {
