@@ -54,7 +54,7 @@ test("second-tenant gate remains closed for unfinished cross-cutting isolation w
 test("tenant readiness detects existing cross-tenant foreign-key and user-membership links", () => {
   const db = new Database(":memory:");
   try {
-    db.exec(\`
+    db.exec(`
       CREATE TABLE tenants(id INTEGER PRIMARY KEY, slug TEXT UNIQUE, status TEXT);
       INSERT INTO tenants(id,slug,status) VALUES(1,'topavto','active'),(2,'other-rental','trial');
       CREATE TABLE users(id INTEGER PRIMARY KEY);
@@ -70,10 +70,11 @@ test("tenant readiness detects existing cross-tenant foreign-key and user-member
         tenant_id INTEGER NOT NULL
       );
       INSERT INTO bookings(id,car_id,user_id,tenant_id) VALUES(1,200,10,1),(2,100,20,1);
-    \`);
+    `);
     const blockers = getTenantIsolationBlockers(db);
-    assert.ok(blockers.includes("cross-tenant relation rows: bookings #0 (1)"));
-    assert.ok(blockers.includes("cross-tenant relation rows: bookings #1 (1)"));
+    const relationBlockers = blockers.filter(item => item.startsWith("cross-tenant relation rows: bookings"));
+    assert.equal(relationBlockers.length, 2);
+    assert.ok(relationBlockers.every(item => item.endsWith("(1)")));
   } finally {
     db.close();
   }
