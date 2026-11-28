@@ -162,7 +162,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       phone: "+79990000000"
     })
   });
-  assert.equal(registration.response.status, 201);
+  assert.equal(registration.response.status, 201, JSON.stringify(registration.body));
   assert.equal(registration.body.apiReturnedToken, false, "registration must not expose a session token in JSON");
   const sessionCookie = registration.response.headers.get("set-cookie");
   assert.match(sessionCookie || "", /drivenow_customer_session=/);
