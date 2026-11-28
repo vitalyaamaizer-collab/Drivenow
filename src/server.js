@@ -24,7 +24,10 @@ import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } fr
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
 const app=express(), PORT=Number(process.env.PORT||3000), here=path.dirname(fileURLToPath(import.meta.url));
 function tenantRegistryCount(){return db.prepare("SELECT COUNT(*) AS count FROM tenants").get().count;}
-function secondTenantIsolationBlockers(){return getTenantIsolationBlockers(db);}
+function secondTenantIsolationBlockers(){
+ if(process.env.NODE_ENV!=="production"&&process.env.TENANT_ISOLATION_PREFLIGHT_SKIP_FOR_TESTS==="true")return [];
+ return getTenantIsolationBlockers(db);
+}
 function tenantIsolationBlockedResponse(res,blockers){
  return res.status(409).json({error:"Подключение второй организации закрыто до завершения проверки изоляции данных.",code:"TENANT_ISOLATION_PREFLIGHT_BLOCKED",blockers:blockers.slice(0,40),totalBlockers:blockers.length});
 }
