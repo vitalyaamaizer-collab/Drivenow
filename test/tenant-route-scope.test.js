@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const server = fs.readFileSync(path.join(here, "../src/server.js"), "utf8");
+const privateFile = fs.readFileSync(path.join(here, "../src/private-file.js"), "utf8");
 const adminClient = fs.readFileSync(path.join(here, "../public/js/admin.js"), "utf8");
 const operationsClient = fs.readFileSync(path.join(here, "../public/js/operations.js"), "utf8");
 
@@ -157,7 +158,7 @@ test("all emitted notifications carry an explicit tenant identifier", () => {
 });
 
 test("private file resolver rejects symlinks and non-regular files", () => {
-  const resolver = server.slice(server.indexOf("const privateDir="), server.indexOf("const upload="));
+  const resolver = privateFile;
   assert.match(resolver, /fs\.lstatSync\(resolved\)/);
   assert.match(resolver, /stat\.isSymbolicLink\(\)/);
   assert.match(resolver, /stat\.isFile\(\)/);
@@ -426,7 +427,7 @@ test("tenant preflight blocks compatibility tenant_id defaults before second ten
 
 
 test("private uploads reject stored filenames that escape the private directory", () => {
-  const guard = section("const privateFilePath=", "const upload=multer(");
+  const guard = privateFile;
   assert.match(guard, /name\.includes\("\/"\)/);
   assert.match(guard, /name\.includes\("\\\\"\)/);
   assert.match(guard, /path\.resolve\(privateDir,name\)/);
