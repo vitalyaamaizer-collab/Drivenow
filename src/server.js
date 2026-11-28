@@ -881,7 +881,7 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
  if(p.data.status==="cancelled"){releasePromoRedemption(id);restoreLoyaltyForBooking(id);}
  if(p.data.status==="completed")awardLoyaltyForBooking(id);
  writeAudit(req,"booking.status.update","booking",id,{status:p.data.status});
- if(p.data.status==="confirmed")notify(current.user_id,"Бронирование подтверждено","Документы проверены. Бронирование №"+id+" подтверждено администратором.");
+ if(p.data.status==="confirmed")notify(current.user_id,"Бронирование подтверждено","Документы проверены. Бронирование №"+id+" подтверждено администратором.",req.tenant.tenantId);
  if(p.data.status==="cancelled")notify(current.user_id,"Бронирование отменено","Бронирование №"+id+" отменено администратором.",req.tenant.tenantId);
  res.json({ok:true,status:p.data.status,reviewStatus:p.data.status==="confirmed"?"approved":p.data.status==="pending_review"?"pending":current.review_status});
 });
