@@ -170,7 +170,7 @@ test("accepts only an exact DNS TXT verification token", () => {
 });
 
 test("resolves a tenant only through an active verified domain record", () => {
-  const tenant = { id: 2, slug: "rental-two", name: "Rental Two", status: "trial" };
+  const tenant = { id: 2, slug: "rental-two", name: "Rental Two", status: "trial", domainStatus: "active" };
   const fakeDb = {
     prepare(sql) {
       if (sql.includes("FROM tenant_domains")) {
