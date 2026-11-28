@@ -195,7 +195,7 @@ app.post("/api/platform/auth/change-password",platformAuth,(req,res)=>{
  res.cookie("drivenow_platform_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform",maxAge:8*60*60*1000});
  res.json({ok:true});
 });
-app.get("/api/platform/auth/me",platformAuth,(req,res)=>res.json({user:{id:req.user.id,name:req.user.name,email:req.user.email,role:"platform_admin"}}));
+app.get("/api/platform/auth/me",platformAuth,(req,res)=>res.json({user:{id:req.user.id,name:req.user.name,email:req.user.email,role:"platform_admin",mustChangePassword:!!req.user.mustChangePassword}}));
 const platformAdmin=(req,res,next)=>{
  if(req.user.mustChangePassword)return res.status(403).json({error:"Сначала смените временный пароль"});
  const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(req.user.id);
