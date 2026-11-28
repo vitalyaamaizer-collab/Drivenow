@@ -39,7 +39,7 @@ async function boot(){
 $('loginForm').addEventListener('submit',async event=>{
  event.preventDefault();$('loginError').textContent='';
  try{
-  const result=await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('login').value,password:$('password').value,remember:$('remember').checked})});
+  const result=await api('/auth/login',{method:'POST',body:JSON.stringify({phone:$('login').value,password:$('password').value,remember:$('remember').checked})});
   if(!['owner','manager'].includes(result.user.tenantRole))throw new Error('У этой учётной записи нет прав владельца или управляющего');
   if(result.user.mustChangePassword){location.href='/operations.html';return}
   currentUser=result.user;showApp();
