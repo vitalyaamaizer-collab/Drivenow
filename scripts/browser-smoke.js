@@ -253,6 +253,17 @@ try {
   await newTenantRow.locator(".pill.active").waitFor({timeout:10000});
   await newTenantRow.locator('[data-plan-id]').selectOption("pro");
   await platform.waitForFunction(()=>[...document.querySelectorAll("[data-plan-id]")].some(select=>select.value==="pro"));
+  const newTenantId=await newTenantRow.locator('[data-status-id]').getAttribute("data-status-id");
+  await platform.locator("#domainTenant").selectOption(newTenantId);
+  await platform.locator("#domainHostname").fill("browser-rent.example.test");
+  await platform.locator("#domainForm button[type=submit],#domainForm button").click();
+  const domainRow=platform.locator("#domainRows tr").filter({hasText:"browser-rent.example.test"});
+  await domainRow.waitFor({timeout:10000});
+  assert.match(await domainRow.innerText(),/_topavto-verification\.browser-rent\.example\.test/);
+  assert.match(await domainRow.innerText(),/[a-f0-9]{48}/);
+  platform.once("dialog",dialog=>dialog.accept());
+  await domainRow.locator('[data-domain-delete]').click();
+  await domainRow.waitFor({state:"detached",timeout:10000});
   const platformCookies=await platform.context().cookies(base+"/api/platform");
   const platformCookie=platformCookies.find(cookie=>cookie.name==="drivenow_platform_session");
   assert.ok(platformCookie?.httpOnly,"platform session cookie must be HttpOnly");
