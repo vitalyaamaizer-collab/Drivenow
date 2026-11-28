@@ -61,6 +61,8 @@ test("customer CRM is based on current-tenant memberships and records", () => {
 test("background booking reminders carry each booking's tenant", () => {
   const worker = section("const dispatchBookingReminders=", "const notifyAdmin=");
   assert.match(worker, /b\.tenant_id tenantId/);
+  assert.match(worker, /JOIN tenants t ON t\.id=b\.tenant_id/);
+  assert.match(worker, /row\.tenantName/);
   assert.match(worker, /booking_reminders\(tenant_id,/);
   assert.match(worker, /notify\([\s\S]*row\.tenantId\)/);
 });
