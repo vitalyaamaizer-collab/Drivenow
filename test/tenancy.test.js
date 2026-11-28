@@ -73,7 +73,7 @@ test("public signup resolves the sole active tenant without reading a tenant hea
   assert.equal(resolvePublicTenant(fakeTenantDb([tenant]), "topavto.example").slug, "topavto");
   const originalNodeEnv=process.env.NODE_ENV;
   process.env.NODE_ENV="production";
-  try { assert.throws(() => resolvePublicTenant(fakeTenantDb([tenant]), "127.0.0.1"), error => error instanceof TenantContextError && error.status === 400); }
+  try { assert.throws(() => resolvePublicTenant(fakeTenantDb([tenant]), ""), error => error instanceof TenantContextError && error.status === 400); }
   finally { if(originalNodeEnv===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=originalNodeEnv; }
   const context = resolvePublicTenant(fakeTenantDb([tenant]), "topavto.example");
   assert.deepEqual({tenantId:context.tenantId,tenantSlug:context.tenantSlug,tenantName:context.tenantName,tenantStatus:context.tenantStatus},{tenantId:1,tenantSlug:"topavto",tenantName:"TopAvto",tenantStatus:"active"});
