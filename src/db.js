@@ -111,23 +111,31 @@ if (!paymentColumns.has("payment_url")) db.exec("ALTER TABLE payments ADD COLUMN
 if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD) {
  const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
  const adminPassword = String(process.env.ADMIN_PASSWORD || "");
+ const adminPhone = process.env.ADMIN_PHONE ? normalizePhone(process.env.ADMIN_PHONE) : null;
  if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
-  throw new Error("ADMIN_EMAIL must be a valid email when configuring the admin account.");
+  throw new Error("ADMIN_EMAIL must be a valid contact email when configuring the protected administrator account.");
  }
  if (adminPassword.length < 12 || adminPassword.length > 100) {
-  throw new Error("ADMIN_PASSWORD must be between 12 and 100 characters when configuring the admin account.");
+  throw new Error("ADMIN_PASSWORD must be between 12 and 100 characters when configuring the protected administrator account.");
  }
- const found = db.prepare("SELECT id,role FROM users WHERE email=?").get(adminEmail);
- const passwordHash = bcrypt.hashSync(adminPassword,12);
+ if (process.env.ADMIN_PHONE && !adminPhone) {
+  throw new Error("ADMIN_PHONE must be a valid E.164 or supported Russian phone number.");
+ }
+ const found = db.prepare("SELECT id,role,phone_e164 FROM users WHERE email=?").get(adminEmail);
  if (found && found.role !== "admin") {
-  throw new Error("ADMIN_EMAIL belongs to a non-admin account. Choose a dedicated administrator email.");
+  throw new Error("ADMIN_EMAIL belongs to a non-admin account. Choose a dedicated administrator contact email.");
  }
+ if (adminPhone) {
+  const phoneOwner=db.prepare("SELECT id FROM users WHERE phone_e164=? AND id<>?").get(adminPhone,found?.id||0);
+  if(phoneOwner)throw new Error("ADMIN_PHONE is already assigned to another account.");
+ }
+ const passwordHash = bcrypt.hashSync(adminPassword,12);
  if (found) {
-  db.prepare("UPDATE users SET name=?,password_hash=? WHERE id=?")
-   .run(process.env.ADMIN_NAME || "DriveNow Admin", passwordHash, found.id);
+  db.prepare("UPDATE users SET name=?,password_hash=?,phone=COALESCE(?,phone),phone_e164=COALESCE(?,phone_e164) WHERE id=?")
+   .run(process.env.ADMIN_NAME || "TopAvto Admin", passwordHash, adminPhone, adminPhone, found.id);
  } else {
-  db.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'admin')")
-   .run(process.env.ADMIN_NAME || "DriveNow Admin", adminEmail, passwordHash);
+  db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role) VALUES(?,?,?,?,?,'admin')")
+   .run(process.env.ADMIN_NAME || "TopAvto Admin", adminEmail, adminPhone, adminPhone, passwordHash);
  }
 }
 
