@@ -684,7 +684,7 @@ app.get("/api/bookings/:id/history",auth,(req,res)=>{
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер заявки"});
  const booking=db.prepare("SELECT id FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(id,req.tenant.tenantId,req.user.id);
  if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
- const history=db.prepare("SELECT h.id,h.from_status fromStatus,h.to_status toStatus,h.reason,h.actor_role actorRole,h.created_at createdAt FROM booking_status_history h WHERE h.booking_id=? ORDER BY h.id ASC").all(id);
+ const history=db.prepare("SELECT h.id,h.from_status fromStatus,h.to_status toStatus,h.reason,h.actor_role actorRole,h.created_at createdAt FROM booking_status_history h WHERE h.tenant_id=? AND h.booking_id=? ORDER BY h.id ASC").all(req.tenant.tenantId,id);
  res.json({bookingId:id,history});
 });
 app.get("/api/bookings",auth,(req,res)=>{
@@ -693,11 +693,11 @@ app.get("/api/bookings",auth,(req,res)=>{
   (SELECT cr.status FROM booking_cancellation_requests cr WHERE cr.booking_id=b.id ORDER BY cr.id DESC LIMIT 1) cancellationRequestStatus,
   (SELECT s.signed_at FROM contract_signatures s WHERE s.booking_id=b.id) contractSignedAt,
   (SELECT s.signer_name FROM contract_signatures s WHERE s.booking_id=b.id) contractSignerName
- FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.user_id=? ORDER BY b.created_at DESC`).all(req.user.id);
+ FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.user_id=? ORDER BY b.created_at DESC`).all(req.tenant.tenantId,req.user.id);
  res.json({bookings:rows.map(b=>({...bookingOut(b),cancellationRequestStatus:b.cancellationRequestStatus||null,contractSignedAt:b.contractSignedAt||null,contractSignerName:b.contractSignerName||null,extras:getBookingExtras(b.id)}))});
 });
 app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
- const b=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
+ const b=db.prepare("SELECT * FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(Number(req.params.id),req.tenant.tenantId,req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  if(b.status!=="confirmed")return res.status(409).json({error:"Заявку уже нельзя отменить"});
  const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(b.id);
