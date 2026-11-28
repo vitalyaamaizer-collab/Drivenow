@@ -921,7 +921,7 @@ app.put("/api/admin/cars/:id",auth,admin,(req,res)=>{
  const c=p.data,price7=c.price7To13??null,price14=c.price14Plus??null;
  if(price7!==null&&price7>c.pricePerDay)return res.status(400).json({error:"Цена на 7–13 дней не может быть выше базовой цены"});
  if(price14!==null&&(price7===null||price14>price7))return res.status(400).json({error:"Для тарифа от 14 дней задайте цену 7–13 дней и укажите меньшую цену"});
- const r=db.prepare(`UPDATE cars SET name=?,year=?,class=?,price_per_day=?,price_7_13=?,price_14_plus=?,transmission=?,fuel=?,seats=?,image_url=?,active=? WHERE id=?`).run(c.name,c.year,c.class,c.pricePerDay,price7,price14,c.transmission,c.fuel,c.seats,c.imageUrl,c.active?1:0,Number(req.params.id));
+ const r=db.prepare(`UPDATE cars SET name=?,year=?,class=?,price_per_day=?,price_7_13=?,price_14_plus=?,transmission=?,fuel=?,seats=?,image_url=?,active=? WHERE id=? AND tenant_id=?`).run(c.name,c.year,c.class,c.pricePerDay,price7,price14,c.transmission,c.fuel,c.seats,c.imageUrl,c.active?1:0,Number(req.params.id),req.tenant.tenantId);
  if(!r.changes)return res.status(404).json({error:"Автомобиль не найден"});
  writeAudit(req,"car.update","car",req.params.id,{pricePerDay:c.pricePerDay,price7To13:price7,price14Plus:price14});
  res.json({ok:true});
