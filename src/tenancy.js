@@ -74,6 +74,8 @@ export function resolveTenantContext(db, userId, selector = "") {
  * user-controlled tenant header/body field. When several public tenants exist,
  * an explicit host-to-slug allowlist is mandatory.
  */
+const publicTenantContext = tenant => ({...tenant,tenantId:tenant.id,tenantSlug:tenant.slug,tenantName:tenant.name,tenantStatus:tenant.status});
+
 export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TENANT_DOMAIN_MAP || "") {
   const host = String(hostname || "").trim().toLowerCase().replace(/\.$/, "");
   if (!host) {
@@ -104,13 +106,13 @@ export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TE
     if (!tenant || !["active", "trial"].includes(tenant.status)) {
       throw new TenantContextError("TENANT_NOT_FOUND", 404, "Автопрокат по этому адресу не найден");
     }
-    return tenant;
+    return publicTenantContext(tenant);
   }
 
   // Safe legacy mode: only one public tenant exists, so host spoofing cannot
   // select a different organization. Multi-tenant signup fails closed.
   const tenants = db.prepare("SELECT id,slug,name,status FROM tenants WHERE status IN ('active','trial') ORDER BY id").all().filter(tenant => ["active", "trial"].includes(tenant.status));
-  if (tenants.length === 1) return tenants[0];
+  if (tenants.length === 1) return publicTenantContext(tenants[0]);
   throw new TenantContextError(
     "TENANT_DOMAIN_MAPPING_REQUIRED",
     503,
