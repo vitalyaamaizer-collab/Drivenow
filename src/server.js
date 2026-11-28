@@ -459,8 +459,9 @@ app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
  if(!p.success)return res.status(400).json({error:"Допустимые типы аккаунта: владелец или управляющий"});
  const r=db.prepare("UPDATE tenant_memberships SET tenant_role=? WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager') AND EXISTS (SELECT 1 FROM users u WHERE u.id=tenant_memberships.user_id AND u.role='customer')").run(p.data.staffRole,req.tenant.tenantId,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Рабочий аккаунт не найден"});
- writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:false,roleRefreshed:true,tenantId:req.tenant.tenantId});
- res.json({ok:true,staffRole:p.data.staffRole,sessionsRevoked:false,roleRefreshed:true});
+ db.prepare("UPDATE users SET token_version=token_version+1 WHERE id=?").run(Number(req.params.id));
+ writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:true,tenantId:req.tenant.tenantId,revocationScope:"all_user_sessions"});
+ res.json({ok:true,staffRole:p.data.staffRole,sessionsRevoked:true,revocationScope:"all_user_sessions"});
 });
 app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
  const p=z.object({active:z.boolean()}).safeParse(req.body);
@@ -470,8 +471,9 @@ app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
  const currentActive=staff.status==="active";
  if(currentActive===p.data.active)return res.json({ok:true,active:p.data.active,unchanged:true});
  db.prepare("UPDATE tenant_memberships SET status=? WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager') AND EXISTS (SELECT 1 FROM users u WHERE u.id=tenant_memberships.user_id AND u.role='customer')").run(p.data.active?"active":"suspended",req.tenant.tenantId,id);
- writeAudit(req,"staff.status.update","staff",id,{active:p.data.active,tenantId:req.tenant.tenantId});
- res.json({ok:true,active:p.data.active});
+ db.prepare("UPDATE users SET token_version=token_version+1 WHERE id=?").run(id);
+ writeAudit(req,"staff.status.update","staff",id,{active:p.data.active,sessionsRevoked:true,tenantId:req.tenant.tenantId,revocationScope:"all_user_sessions"});
+ res.json({ok:true,active:p.data.active,sessionsRevoked:true,revocationScope:"all_user_sessions"});
 });
 
 const normalizeRuPhone=value=>{let d=String(value||"").replace(/\D/g,"");if(d.length===11&&d[0]==="8")d="7"+d.slice(1);if(d.length===10)d="7"+d;return /^7\d{10}$/.test(d)?"+"+d:null;};
