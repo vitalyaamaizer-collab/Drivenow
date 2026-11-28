@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectTenantMembership, resolvePublicTenant, normalizeTenantHostname, hasTenantDomainTxtProof, TenantContextError } from "../src/tenancy.js";
+import Database from "better-sqlite3";
+import { selectTenantMembership, resolveTenantContext, resolvePublicTenant, normalizeTenantHostname, hasTenantDomainTxtProof, TenantContextError } from "../src/tenancy.js";
 
 const membership = (tenantSlug, overrides = {}) => ({
   tenantId: tenantSlug === "topavto" ? 1 : 2,
@@ -221,4 +222,51 @@ test("pending and suspended-tenant domains are not routable", () => {
   assert.throws(() => resolvePublicTenant(pendingDb, "pending.example.ru", ""), error => error instanceof TenantContextError && error.status === 503);
   const suspendedDb = fakeTenantDb(tenants, [{tenant_id:2,hostname:"suspended.example.ru",status:"active"}]);
   assert.throws(() => resolvePublicTenant(suspendedDb, "suspended.example.ru", ""), error => error instanceof TenantContextError && error.status === 503);
+});
+
+
+test("database tenant context is derived only from active membership rows", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE tenants (
+        id INTEGER PRIMARY KEY,
+        slug TEXT NOT NULL,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL
+      );
+      CREATE TABLE tenant_memberships (
+        tenant_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        tenant_role TEXT NOT NULL,
+        status TEXT NOT NULL
+      );
+      INSERT INTO tenants(id,slug,name,status) VALUES
+        (1,'topavto','TopAvto','active'),
+        (2,'rental-two','Rental Two','trial'),
+        (3,'suspended','Suspended','suspended');
+      INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES
+        (1,41,'owner','active'),
+        (2,41,'manager','active'),
+        (3,41,'owner','active'),
+        (2,42,'owner','suspended');
+    `);
+
+    assert.equal(resolveTenantContext(db, 41, "rental-two").tenantRole, "manager");
+    assert.equal(resolveTenantContext(db, 41, "topavto").tenantId, 1);
+    assert.throws(
+      () => resolveTenantContext(db, 41, "suspended"),
+      error => error instanceof TenantContextError && error.code === "TENANT_ACCESS_DENIED"
+    );
+    assert.throws(
+      () => resolveTenantContext(db, 42, "rental-two"),
+      error => error instanceof TenantContextError && error.code === "TENANT_ACCESS_DENIED"
+    );
+    assert.throws(
+      () => resolveTenantContext(db, 41),
+      error => error instanceof TenantContextError && error.code === "TENANT_SELECTION_REQUIRED"
+    );
+  } finally {
+    db.close();
+  }
 });
