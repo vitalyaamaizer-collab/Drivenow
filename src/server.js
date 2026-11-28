@@ -293,15 +293,17 @@ app.get("/api/admin/audit",auth,admin,(req,res)=>{
  const p=auditQuery.safeParse(req.query);
  if(!p.success|| (p.data.from&&!isDateOnly(p.data.from)) || (p.data.to&&!isDateOnly(p.data.to)) || (p.data.from&&p.data.to&&p.data.from>p.data.to))return res.status(400).json({error:"Проверьте фильтры журнала аудита"});
  const {where,values}=buildAuditWhere(p.data);
- const total=db.prepare("SELECT COUNT(*) total FROM audit_logs"+where).get(...values).total;
- const events=db.prepare("SELECT a.id,a.actor_user_id actorUserId,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'') actorName,a.actor_role actorRole,a.action,a.entity_type entityType,a.entity_id entityId,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a"+where+" ORDER BY a.id DESC LIMIT ? OFFSET ?").all(...values,p.data.limit,p.data.offset);
+ const scopedWhere=(where?" AND ":" WHERE ")+"a.tenant_id=?";
+ const total=db.prepare("SELECT COUNT(*) total FROM audit_logs a"+where+scopedWhere).get(...values,req.tenant.tenantId).total;
+ const events=db.prepare("SELECT a.id,a.actor_user_id actorUserId,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'') actorName,a.actor_role actorRole,a.action,a.entity_type entityType,a.entity_id entityId,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a"+where+scopedWhere+" ORDER BY a.id DESC LIMIT ? OFFSET ?").all(...values,req.tenant.tenantId,p.data.limit,p.data.offset);
  res.json({events:events.map(e=>({...e,details:JSON.parse(e.detailsJson||"{}"),detailsJson:undefined})),total,limit:p.data.limit,offset:p.data.offset});
 });
 app.get("/api/admin/audit/export",auth,admin,(req,res)=>{
  const p=auditQuery.omit({limit:true,offset:true}).safeParse(req.query);
  if(!p.success|| (p.data.from&&!isDateOnly(p.data.from)) || (p.data.to&&!isDateOnly(p.data.to)) || (p.data.from&&p.data.to&&p.data.from>p.data.to))return res.status(400).json({error:"Проверьте фильтры журнала аудита"});
  const {where,values}=buildAuditWhere(p.data);
- const events=db.prepare("SELECT a.actor_user_id actorUserId,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'') actorName,a.actor_role actorRole,a.action,a.entity_type entityType,a.entity_id entityId,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a"+where+" ORDER BY a.id DESC LIMIT 5000").all(...values);
+ const scopedWhere=(where?" AND ":" WHERE ")+"a.tenant_id=?";
+ const events=db.prepare("SELECT a.actor_user_id actorUserId,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'') actorName,a.actor_role actorRole,a.action,a.entity_type entityType,a.entity_id entityId,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a"+where+scopedWhere+" ORDER BY a.id DESC LIMIT 5000").all(...values,req.tenant.tenantId);
  const cell=value=>{
   let text=String(value??"");
   if(/^\s*[=+\-@]/.test(text))text="'"+text;
@@ -1893,7 +1895,7 @@ app.get("/api/admin/finance-export/:type",auth,financeAccess,(req,res)=>{
   return sendFinanceCsv(res,type,period,["ID ТО","ID автомобиля","Тип","Описание","Плановая дата","Завершено","Стоимость","Статус","Автомобиль"],rows.map(x=>[x.id,x.car_id,x.maintenance_type,x.description,x.due_date,x.completed_at,x.cost,x.status,x.car_name]));
  }
  if(type==="profitability"){
-  const utilization=fleetUtilizationForPeriod(from,to);
+  const utilization=fleetUtilizationForPeriod(from,to,req.tenant.tenantId);
   const rows=db.prepare(`SELECT c.id carId,c.name carName,
    COALESCE((SELECT SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))) FROM payments p JOIN bookings b ON b.id=p.booking_id WHERE b.tenant_id=c.tenant_id AND b.car_id=c.id AND p.tenant_id=c.tenant_id AND p.status IN ('paid','refunded') AND date(COALESCE(p.paid_at,p.created_at)) BETWEEN ? AND ?),0) paidRevenue,
    COALESCE((SELECT SUM(m.cost) FROM vehicle_maintenance m WHERE m.tenant_id=c.tenant_id AND m.car_id=c.id AND m.status='completed' AND date(COALESCE(m.completed_at,m.due_date)) BETWEEN ? AND ?),0) maintenanceExpenses,
