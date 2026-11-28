@@ -693,37 +693,19 @@ const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.star
 const getBookingExtras=(bookingId,tenantId)=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE tenant_id=? AND booking_id=?").all(tenantId,bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
-const staffLogin=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
-// Keep password login for administrators and staff consoles; customer login is phone OTP only.
-app.post("/api/auth/register",(req,res)=>{
- const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().min(10).max(30),password:z.string().min(8).max(100)}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Укажите имя, корректный российский номер и пароль не короче 8 символов"});
- const phone=normalizeRuPhone(p.data.phone);if(!phone)return res.status(400).json({error:"Введите российский номер в формате +7 900 000-00-00"});
- if(db.prepare("SELECT id FROM users WHERE phone_e164=?").get(phone))return res.status(409).json({error:"Этот номер уже зарегистрирован. Войдите в аккаунт"});
- const email="phone."+phone.slice(1)+"@phone.topavto.local";
- let publicTenant;
- try {
-  // Public signup is routed by the verified request host / configured domain
-  // map. A client-supplied tenant header must never choose the signup tenant.
-  publicTenant=resolvePublicTenant(db,req.hostname);
- } catch(error) {
-  if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});
-  throw error;
- }
- if(publicTenant.slug!=="topavto" && tenantRegistryCount()>1){
-  const blockers=secondTenantIsolationBlockers();
-  if(blockers.length)return tenantIsolationBlockedResponse(res,blockers);
- }
- try{const createCustomer=db.transaction(()=>{
-  const id=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash) VALUES(?,?,?,?,?)").run(p.data.name,email,phone,phone,bcrypt.hashSync(p.data.password,12)).lastInsertRowid);
-  db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'customer','active')").run(publicTenant.id,id);
-  return id;
- });const id=createCustomer();const row=db.prepare("SELECT * FROM users WHERE id=?").get(id);const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:publicTenant.id,tenantSlug:publicTenant.slug,tenantName:publicTenant.name,tenantRole:"customer",tokenVersion:row.token_version||0,mustChangePassword:false,isActive:true};const token=sign(user,"30d");setSessionCookie(res,token,true,false);res.status(201).json({user});}catch(error){if(String(error.message).includes("UNIQUE"))return res.status(409).json({error:"Этот номер уже зарегистрирован"});throw error;}
-});
+const phoneLogin=z.object({phone:z.string().trim().min(8).max(30),password:z.string().min(1).max(100),remember:z.boolean().optional().default(true)});
+// Every account type authenticates with a phone number and password; SMS is not required.
 app.post("/api/auth/login",(req,res)=>{
- const phone=normalizeRuPhone(req.body?.phone);
- if(phone){const p=z.object({phone:z.string().min(10).max(30),password:z.string().min(1).max(100),remember:z.boolean().optional().default(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите номер телефона и пароль"});const row=db.prepare("SELECT * FROM users WHERE phone_e164=?").get(phone);if(!row||row.role!=="customer"||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});let tenant;try{tenant=resolveTenantContext(db,row.id,tenantSelectorForRequest(req));}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:tenant.tenantId,tenantSlug:tenant.tenantSlug,tenantName:tenant.tenantName,tenantRole:tenant.tenantRole,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const token=sign(user,p.data.remember?"30d":"7d");setSessionCookie(res,token,p.data.remember,["owner","manager"].includes(tenant.tenantRole));return res.json({user});}
- const p=staffLogin.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите рабочий email и пароль"});const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);if(!row||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверные учётные данные"});let tenant;try{tenant=resolveTenantContext(db,row.id,tenantSelectorForRequest(req));}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}if(!["owner","manager"].includes(tenant.tenantRole))return res.status(403).json({error:"У этой организации нет рабочего доступа"});const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:tenant.tenantId,tenantSlug:tenant.tenantSlug,tenantName:tenant.tenantName,tenantRole:tenant.tenantRole,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const remember=p.data.remember,token=sign(user,remember?"30d":"7d");setSessionCookie(res,token,remember,true);res.json({user});});
+ const p=phoneLogin.safeParse(req.body),phone=p.success?normalizePhone(p.data.phone):null;
+ if(!p.success||!phone)return res.status(400).json({error:"Введите международный номер телефона и пароль"});
+ const row=db.prepare("SELECT * FROM users WHERE phone_e164=?").get(phone);
+ if(!row||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});
+ let tenant;try{tenant=resolveTenantContext(db,row.id,tenantSelectorForRequest(req));}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}
+ const isStaff=["owner","manager"].includes(tenant.tenantRole);
+ if(isStaff&&row.role!=="customer")return res.status(403).json({error:"У этой организации нет рабочего доступа"});
+ const user={id:row.id,name:row.name,email:row.email,phone:row.phone||row.phone_e164,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:tenant.tenantId,tenantSlug:tenant.tenantSlug,tenantName:tenant.tenantName,tenantRole:tenant.tenantRole,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};
+ const token=sign(user,p.data.remember?"30d":"7d");setSessionCookie(res,token,p.data.remember,isStaff);return res.json({user});
+});
 app.post("/api/auth/logout",auth,(req,res)=>{
  db.prepare("UPDATE users SET token_version=token_version+1 WHERE id=?").run(req.user.id);
  writeAudit(req,"auth.logout","user",req.user.id,{sessionsRevoked:true});
