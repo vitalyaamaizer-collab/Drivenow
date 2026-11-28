@@ -955,17 +955,17 @@ app.get("/api/admin/customers",auth,admin,(req,res)=>{
   COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0) spent,
   COALESCE(SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0) completedRevenue,
   MAX(b.created_at) lastBookingAt
-  FROM users u LEFT JOIN bookings b ON b.user_id=u.id
+  FROM users u JOIN tenant_memberships tm ON tm.user_id=u.id AND tm.tenant_id=? AND tm.status='active' AND tm.tenant_role='customer' LEFT JOIN bookings b ON b.user_id=u.id AND b.tenant_id=tm.tenant_id
   WHERE u.role='customer' AND (u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.phone,'') LIKE ?)
   GROUP BY u.id
   HAVING (?='all' OR (?='repeat' AND SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)>=2) OR (?='high_value' AND COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0)>=50000) OR (?='pending' AND SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='pending' THEN 1 ELSE 0 END)>0) OR (?='new' AND SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)=0) OR (?='vip' AND (SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)>=3 OR COALESCE(SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0)>=100000)) OR (?='at_risk' AND SUM(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END)>0 AND MAX(CASE WHEN b.status='completed' AND COALESCE(b.review_status,'approved')='approved' THEN b.end_date END)<date('now','-90 days')))
-  ORDER BY COALESCE(MAX(b.created_at),u.created_at) DESC LIMIT 200`).all(`%${q}%`,`%${q}%`,`%${q}%`,segment,segment,segment,segment,segment,segment,segment);
+  ORDER BY COALESCE(MAX(b.created_at),u.created_at) DESC LIMIT 200`).all(req.tenant.tenantId,`%${q}%`,`%${q}%`,`%${q}%`,segment,segment,segment,segment,segment,segment,segment);
  res.json({customers:rows.map(row=>({...row,bookings:Number(row.bookings||0),completedBookings:Number(row.completedBookings||0),cancelledBookings:Number(row.cancelledBookings||0),pendingBookings:Number(row.pendingBookings||0),lastCompletedRentalAt:row.lastCompletedRentalAt||null,loyaltyPoints:Number(row.loyaltyPoints||0),spent:Number(row.spent||0),completedRevenue:Number(row.completedRevenue||0)}))});
 });
 app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер клиента"});
- const customer=db.prepare("SELECT id,name,email,phone,created_at createdAt,loyalty_points loyaltyPoints FROM users WHERE id=? AND role='customer'").get(id);
+ const customer=db.prepare("SELECT id,name,email,phone,created_at createdAt,loyalty_points loyaltyPoints FROM users u JOIN tenant_memberships tm ON tm.user_id=u.id WHERE u.id=? AND tm.tenant_id=? AND tm.status='active' AND tm.tenant_role='customer' AND u.role='customer'").get(id,req.tenant.tenantId);
  if(!customer)return res.status(404).json({error:"Клиент не найден"});
  const stats=db.prepare(`SELECT COUNT(*) totalBookings,
   SUM(CASE WHEN b.status='completed' THEN 1 ELSE 0 END) completedBookings,
@@ -973,8 +973,8 @@ app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
   SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='pending' THEN 1 ELSE 0 END) pendingBookings,
   SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END) activeBookings,
   COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0) rentalVolume,
-  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.user_id=? AND p.status='paid'),0) paidAmount
-  FROM bookings b WHERE b.user_id=?`).get(id,id);
+  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.tenant_id=? AND p.user_id=? AND p.status='paid'),0) paidAmount
+  FROM bookings b WHERE b.tenant_id=? AND b.user_id=?`).get(req.tenant.tenantId,id);
  const returnReliability=db.prepare(`SELECT
   COUNT(*) completedBookings,
   SUM(CASE WHEN e.id IS NOT NULL THEN 1 ELSE 0 END) documentedReturns,
@@ -982,19 +982,19 @@ app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
   SUM(CASE WHEN e.id IS NOT NULL AND date(e.created_at)>b.end_date THEN 1 ELSE 0 END) lateReturns,
   SUM(CASE WHEN e.id IS NULL THEN 1 ELSE 0 END) returnsWithoutInspection
   FROM bookings b LEFT JOIN vehicle_events e ON e.booking_id=b.id AND e.event_type='return'
-  WHERE b.user_id=? AND b.status='completed'`).get(id);
+  WHERE b.tenant_id=? AND b.user_id=? AND b.status='completed'`).get(req.tenant.tenantId,id);
  const reliability=Object.fromEntries(Object.entries(returnReliability).map(([key,value])=>[key,Number(value||0)]));
 const bookings=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.days,b.price_per_day pricePerDay,b.total_price totalPrice,b.status,b.review_status reviewStatus,b.rejection_reason rejectionReason,b.created_at createdAt,
   COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id=b.id AND p.status='paid'),0) paidAmount,
   (SELECT p.status FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) paymentStatus
-  FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.user_id=? ORDER BY b.created_at DESC,b.id DESC LIMIT 100`).all(id);
- const profileDocuments=db.prepare("SELECT document_type documentType,mime_type mimeType,created_at createdAt FROM profile_documents WHERE user_id=? ORDER BY document_type").all(id);
+  FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.user_id=? ORDER BY b.created_at DESC,b.id DESC LIMIT 100`).all(req.tenant.tenantId,id);
+ const profileDocuments=db.prepare("SELECT document_type documentType,mime_type mimeType,created_at createdAt FROM profile_documents WHERE tenant_id=? AND user_id=? ORDER BY document_type").all(req.tenant.tenantId,id);
  const bookingDocuments=db.prepare(`SELECT d.id,d.booking_id bookingId,d.document_type documentType,d.status,d.review_note reviewNote,d.created_at createdAt,b.start_date startDate
-  FROM documents d JOIN bookings b ON b.id=d.booking_id WHERE d.user_id=? ORDER BY d.created_at DESC LIMIT 50`).all(id);
- const loyalty=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,created_at createdAt FROM loyalty_ledger WHERE user_id=? ORDER BY id DESC LIMIT 20").all(id);
- const unreadNotifications=db.prepare("SELECT COUNT(*) count FROM notifications WHERE user_id=? AND read_at IS NULL").get(id).count;
- const notes=db.prepare("SELECT id,author_name authorName,note,created_at createdAt FROM customer_notes WHERE customer_id=? ORDER BY id DESC LIMIT 100").all(id);
- const offers=db.prepare("SELECT a.id,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'Сотрудник') actorName,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a WHERE a.entity_type='customer' AND a.entity_id=? AND a.action='customer.offer.send' ORDER BY a.id DESC LIMIT 50").all(String(id)).map(row=>{let details={};try{details=JSON.parse(row.detailsJson||'{}')}catch{}return {id:row.id,type:"offer",actorName:row.actorName,title:details.title||"Предложение",createdAt:row.createdAt,notificationId:details.notificationId}});
+  FROM documents d JOIN bookings b ON b.id=d.booking_id AND b.tenant_id=d.tenant_id WHERE d.tenant_id=? AND d.user_id=? ORDER BY d.created_at DESC LIMIT 50`).all(req.tenant.tenantId,id);
+ const loyalty=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,created_at createdAt FROM loyalty_ledger WHERE tenant_id=? AND user_id=? ORDER BY id DESC LIMIT 20").all(req.tenant.tenantId,id);
+ const unreadNotifications=db.prepare("SELECT COUNT(*) count FROM notifications WHERE tenant_id=? AND user_id=? AND read_at IS NULL").get(req.tenant.tenantId,id).count;
+ const notes=db.prepare("SELECT id,author_name authorName,note,created_at createdAt FROM customer_notes WHERE tenant_id=? AND customer_id=? ORDER BY id DESC LIMIT 100").all(req.tenant.tenantId,id);
+ const offers=db.prepare("SELECT a.id,COALESCE((SELECT name FROM users u WHERE u.id=a.actor_user_id),'Сотрудник') actorName,a.details_json detailsJson,a.created_at createdAt FROM audit_logs a WHERE a.tenant_id=? AND a.entity_type='customer' AND a.entity_id=? AND a.action='customer.offer.send' ORDER BY a.id DESC LIMIT 50").all(req.tenant.tenantId,String(id)).map(row=>{let details={};try{details=JSON.parse(row.detailsJson||'{}')}catch{}return {id:row.id,type:"offer",actorName:row.actorName,title:details.title||"Предложение",createdAt:row.createdAt,notificationId:details.notificationId}});
  const contactHistory=[...notes.map(n=>({...n,type:"note",title:n.note})),...offers].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,100);
  res.json({contactHistory,customer:{...customer,loyaltyPoints:Number(customer.loyaltyPoints||0)},stats:{...Object.fromEntries(Object.entries(stats).map(([key,value])=>[key,Number(value||0)])),...reliability},bookings,documents:{profile:profileDocuments,history:bookingDocuments},loyalty,unreadNotifications,notes});
 });
@@ -1002,10 +1002,10 @@ app.post("/api/admin/customers/:id/notes",auth,admin,(req,res)=>{
  const id=Number(req.params.id),p=z.object({note:z.string().trim().min(3).max(1000)}).safeParse(req.body);
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер клиента"});
  if(!p.success)return res.status(400).json({error:"Заметка должна содержать от 3 до 1000 символов"});
- const customer=db.prepare("SELECT id FROM users WHERE id=? AND role='customer'").get(id);
+ const customer=db.prepare("SELECT u.id FROM users u JOIN tenant_memberships tm ON tm.user_id=u.id WHERE u.id=? AND tm.tenant_id=? AND tm.status='active' AND tm.tenant_role='customer' AND u.role='customer'").get(id,req.tenant.tenantId);
  if(!customer)return res.status(404).json({error:"Клиент не найден"});
  const authorName=String(req.user.name||req.user.email||"Сотрудник").slice(0,120);
- const result=db.prepare("INSERT INTO customer_notes(customer_id,author_user_id,author_name,note) VALUES(?,?,?,?)").run(id,req.user.id,authorName,p.data.note);
+ const result=db.prepare("INSERT INTO customer_notes(tenant_id,customer_id,author_user_id,author_name,note) VALUES(?,?,?,?,?)").run(req.tenant.tenantId,id,req.user.id,authorName,p.data.note);
  writeAudit(req,"customer.note.create","customer",id,{noteId:Number(result.lastInsertRowid)});
  res.status(201).json({ok:true,note:{id:Number(result.lastInsertRowid),authorName,note:p.data.note}});
 });
@@ -1013,7 +1013,7 @@ app.post("/api/admin/customers/:id/offer",auth,admin,(req,res)=>{
  const id=Number(req.params.id),p=z.object({title:z.string().trim().min(3).max(80),message:z.string().trim().min(5).max(500)}).safeParse(req.body);
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер клиента"});
  if(!p.success)return res.status(400).json({error:"Заголовок должен быть 3–80 символов, сообщение — 5–500"});
- const customer=db.prepare("SELECT id FROM users WHERE id=? AND role='customer' AND is_active=1").get(id);
+ const customer=db.prepare("SELECT u.id FROM users u JOIN tenant_memberships tm ON tm.user_id=u.id WHERE u.id=? AND tm.tenant_id=? AND tm.status='active' AND tm.tenant_role='customer' AND u.role='customer' AND u.is_active=1").get(id,req.tenant.tenantId);
  if(!customer)return res.status(404).json({error:"Активный клиент не найден"});
  const result=db.prepare("INSERT INTO notifications(tenant_id,user_id,title,body) VALUES(?,?,?,?)").run(req.tenant.tenantId,id,p.data.title,p.data.message);
  writeAudit(req,"customer.offer.send","customer",id,{notificationId:Number(result.lastInsertRowid),title:p.data.title});
