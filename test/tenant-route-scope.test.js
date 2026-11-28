@@ -492,3 +492,35 @@ test("platform tenant status gate covers trial as well as active because both ar
   assert.match(statusRoute, /if\(\["active","trial"\]\.includes\(p\.data\.status\) && tenantRegistryCount\(\)>1\)/);
   assert.match(statusRoute, /secondTenantIsolationBlockers\(\)/);
 });
+
+
+test("every admin API route enforces authentication and tenant staff permissions", () => {
+  const routePattern = /app\.(get|post|put|patch|delete)\(\s*["']([^"']+)["']\s*,([\s\S]{0,180}?)=>/g;
+  const adminRoutes = [];
+  let match;
+  while ((match = routePattern.exec(server))) {
+    if (!match[2].startsWith("/api/admin")) continue;
+    const middleware = match[3];
+    assert.match(middleware, /\bauth\b/, match[2] + " must authenticate");
+    assert.match(
+      middleware,
+      /\b(admin|operationsAccess|financeAccess|fleetAccess|fleetReadAccess|requireStaff)\b/,
+      match[2] + " must enforce tenant staff permissions"
+    );
+    adminRoutes.push(match[2]);
+  }
+  assert.ok(adminRoutes.length >= 50, "the route audit should cover the full admin API");
+
+  const platformRoutes = [];
+  routePattern.lastIndex = 0;
+  while ((match = routePattern.exec(server))) {
+    if (!match[2].startsWith("/api/platform")) continue;
+    if (match[2] === "/api/platform/auth/login") continue;
+    assert.match(match[3], /\bplatformAuth\b/, match[2] + " must authenticate the platform operator");
+    if (!match[2].startsWith("/api/platform/auth/")) {
+      assert.match(match[3], /\bplatformAdmin\b/, match[2] + " must enforce active platform-admin status");
+    }
+    platformRoutes.push(match[2]);
+  }
+  assert.ok(platformRoutes.length >= 10, "the route audit should cover the platform API");
+});
