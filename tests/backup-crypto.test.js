@@ -26,15 +26,16 @@ test("encrypted backup rejects wrong keys and tampering", async t => {
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const source = path.join(directory, "source.tar.gz");
   const encrypted = path.join(directory, "backup.tavbak");
-  const output = path.join(directory, "restored.tar.gz");
+  const wrongKeyOutput = path.join(directory, "wrong-key-output.tar.gz");
+  const tamperedOutput = path.join(directory, "tampered-output.tar.gz");
   const key = crypto.randomBytes(32);
   await fs.writeFile(source, "synthetic test backup only");
   await encryptBackupFile(source, encrypted, key.toString("hex"));
-  await assert.rejects(decryptBackupFile(encrypted, output, crypto.randomBytes(32).toString("hex")), /неверный ключ или архив повреждён/);
+  await assert.rejects(decryptBackupFile(encrypted, wrongKeyOutput, crypto.randomBytes(32).toString("hex")), /неверный ключ или архив повреждён/);
   const bytes = await fs.readFile(encrypted);
   bytes[Math.floor(bytes.length / 2)] ^= 0x01;
   await fs.writeFile(encrypted, bytes);
-  await assert.rejects(decryptBackupFile(encrypted, output, key.toString("base64")), /неверный ключ или архив повреждён/);
+  await assert.rejects(decryptBackupFile(encrypted, tamperedOutput, key.toString("base64")), /неверный ключ или архив повреждён/);
 });
 
 test("backup key must be exactly 32 bytes", () => {

@@ -31,7 +31,7 @@ $('operationsQueueRefresh').addEventListener('click',loadOperations);$('operatio
 async function init(){
  try{
   const d=await api('/auth/me');
-  currentRole=d.user.role==='admin'?'admin':(d.user.staffRole==='owner'?'manager':d.user.staffRole);if(currentRole==='admin')$('staffPasswordPanel').classList.add('hidden');
+  currentRole=d.user.tenantRole==='owner'?'manager':d.user.tenantRole;if(currentRole==='admin')$('staffPasswordPanel').classList.add('hidden');
   if(!['admin','manager'].includes(currentRole))throw Error('У этой учётной записи нет рабочего доступа');
   $('app').classList.remove('hidden');
   $('staffNotificationsButton').classList.remove('hidden');

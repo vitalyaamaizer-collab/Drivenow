@@ -45,6 +45,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   await new Promise((resolve,reject)=>tbankServer.listen(tbankPort,"127.0.0.1",resolve).once("error",reject));
   const base = `http://127.0.0.1:${port}`;
+  const tenantHost = new URL(base).host;
+  const tenantOrigin = base;
   const backupEncryptionKey = crypto.randomBytes(32).toString("base64");
   const backupJobToken = crypto.randomBytes(32).toString("hex");
   const server = spawn(process.execPath, ["src/server.js"], {
@@ -53,7 +55,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       ...process.env,
       NODE_ENV: "development",
       PORT: String(port),
-      CORS_ORIGIN: base,
+      CORS_ORIGIN: tenantOrigin,
       AUTH_RATE_LIMIT: "100",
       API_RATE_LIMIT: "1000",
       DATABASE_FILE: path.join(directory, "test.sqlite"),
@@ -93,8 +95,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     await new Promise(resolve => setTimeout(resolve, 150));
   }
   assert.equal(ready, true, `API did not start. Server output: ${logs}`);
-  const allowedCorsResponse = await fetch(base + "/api/health", { headers: { Origin: base } });
-  assert.equal(allowedCorsResponse.headers.get("access-control-allow-origin"), base, "configured application origin must receive CORS permission");
+  const allowedCorsResponse = await fetch(base + "/api/health", { headers: { Origin: tenantOrigin } });
+  assert.equal(allowedCorsResponse.headers.get("access-control-allow-origin"), tenantOrigin, "configured application origin must receive CORS permission");
   const rejectedCorsResponse = await fetch(base + "/api/health", { headers: { Origin: "https://untrusted.example.test" } });
   assert.equal(rejectedCorsResponse.headers.get("access-control-allow-origin"), null, "unlisted origins must not receive CORS permission");
   const healthHeaders = await fetch(base + "/api/health");
@@ -132,7 +134,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(malformedCspReport.status, 400, "CSP report endpoint must reject malformed payloads");
 
   const call = async (url, options = {}) => {
-    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    const headers = { "Content-Type": "application/json", Host: tenantHost, ...(options.headers || {}) };
     if (typeof headers.Authorization === "string" && headers.Authorization.startsWith("Bearer drivenow_")) {
       headers.Cookie = headers.Authorization.slice(7);
       delete headers.Authorization;
@@ -160,7 +162,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       phone: "+79990000000"
     })
   });
-  assert.equal(registration.response.status, 201);
+  assert.equal(registration.response.status, 201, JSON.stringify(registration.body));
   assert.equal(registration.body.apiReturnedToken, false, "registration must not expose a session token in JSON");
   const sessionCookie = registration.response.headers.get("set-cookie");
   assert.match(sessionCookie || "", /drivenow_customer_session=/);
@@ -212,7 +214,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     headers: authHeaders,
     body: forgedPdf
   });
-  assert.equal(forgedUpload.status, 400, "server must reject files with a forged PDF MIME type and extension");
+  assert.equal(forgedUpload.status, 400, "server must reject files with a forged PDF MIME type and extension: "+await forgedUpload.clone().text());
   const profileDocsAfterForgery = await call("/api/profile/documents", { headers: authHeaders });
   assert.equal(profileDocsAfterForgery.body.documents.length, 0, "rejected uploads must not be saved");
 
@@ -224,7 +226,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       customerName: "Тестовый клиент", customerPhone: "+79990000000"
     })
   });
-  assert.equal(invalidDate.response.status, 400);
+  assert.equal(invalidDate.response.status, 400, "invalid booking date response: "+JSON.stringify(invalidDate.body));
 
   const booking = await call("/api/bookings", {
     method: "POST",
@@ -286,7 +288,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   for (const key of ["pendingApprovals","pickupsToday","returnsToday","overdueReturns","openIncidents","repairsInProgress","overdueMaintenance","unpaidPenalties","unpaidPenaltyAmount"]) {
     assert.equal(typeof overview.body.operations[key], "number", "owner dashboard should include numeric " + key);
   }
-  const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
+  const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: tenantOrigin, Host: tenantHost };
   const unauthReminderRun = await call("/api/admin/booking-reminders/run", { method: "POST" });
   assert.equal(unauthReminderRun.response.status, 401, "reminder dispatch is staff-only");
   const reminderRun = await call("/api/admin/booking-reminders/run", { method: "POST", headers: adminHeaders, body: JSON.stringify({}) });
@@ -554,7 +556,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     assert.equal(changed.body.user.mustChangePassword, false);
     assert.equal(changed.body.user.staffRole, staffRole);
     assert.equal((await call("/api/auth/me", { headers: temporaryHeaders })).response.status, 401);
-    const headers = { Cookie: changed.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
+    const headers = { Cookie: changed.body.token, "X-TopAvto-Portal": "staff", Origin: tenantOrigin, Host: tenantHost };
     for (const endpoint of ["/api/admin/overview","/api/admin/payments","/api/admin/maintenance","/api/admin/staff","/api/admin/audit"]) {
       const result = await call(endpoint, { headers });
       assert.equal(result.response.status, 200, staffRole + " must have full access to " + endpoint + ": " + JSON.stringify(result.body));
@@ -599,11 +601,12 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({ active: false })
   });
   assert.equal(disabledStaff.response.status, 200);
-  assert.equal((await call("/api/auth/me", { headers: manager.headers })).response.status, 403);
+  assert.equal(disabledStaff.body.sessionsRevoked, true);
+  assert.equal((await call("/api/auth/me", { headers: manager.headers })).response.status, 401);
   const disabledLogin = await call("/api/auth/login", {
     method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
   });
-  assert.equal(disabledLogin.response.status, 401);
+  assert.equal(disabledLogin.response.status, 403);
   const enabledStaff = await call("/api/admin/staff/" + manager.id + "/status", {
     method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({ active: true })
   });
@@ -613,18 +616,19 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(managerRelogin.response.status, 200);
   assert.equal(managerRelogin.body.user.staffRole, "manager");
-  const managerReloginHeaders = { Cookie: managerRelogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
+  const managerReloginHeaders = { Cookie: managerRelogin.body.token, "X-TopAvto-Portal": "staff", Origin: tenantOrigin, Host: tenantHost };
   const roleChange = await call("/api/admin/staff/" + manager.id + "/role", {
     method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({ staffRole: "owner" })
   });
   assert.equal(roleChange.response.status, 200);
   assert.equal(roleChange.body.sessionsRevoked, true);
+  assert.equal(roleChange.body.revocationScope, "all_user_sessions");
   assert.equal((await call("/api/auth/me", { headers: managerReloginHeaders })).response.status, 401);
   const changedRoleLogin = await call("/api/auth/login", {
     method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
   });
   assert.equal(changedRoleLogin.response.status, 200);
-  assert.equal(changedRoleLogin.body.user.staffRole, "owner");
+  assert.equal(changedRoleLogin.body.user.tenantRole, "owner");
   const customerCannotManageStaff = await call("/api/admin/staff", { headers: authHeaders });
   assert.equal(customerCannotManageStaff.response.status, 403);
 
@@ -908,7 +912,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const invalidFinancePeriod = await call("/api/admin/finance-reconciliation?from=2026-99-99&to=2026-99-99", { headers: adminHeaders });
   assert.equal(invalidFinancePeriod.response.status, 400, "reconciliation rejects invalid date ranges");
   const depositCsvResponse = await fetch(base + "/api/admin/finance-export/deposits?from=" + dateOffset(-2) + "&to=" + dateOffset(60), {
-    headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin }
+    headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: tenantOrigin, Host: tenantHost }
   });
   assert.equal(depositCsvResponse.status, 200);
   assert.match(depositCsvResponse.headers.get("content-type") || "", /text\/csv/);
@@ -918,7 +922,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.match(depositCsv, /ID залога/);
   assert.match(depositCsv, /Залог возвращён при возврате авто/);
   const summaryCsvResponse = await fetch(base + "/api/admin/finance-export/summary?from=" + dateOffset(-2) + "&to=" + dateOffset(60), {
-    headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin }
+    headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: tenantOrigin }
   });
   assert.equal(summaryCsvResponse.status, 200);
   assert.match(await summaryCsvResponse.text(), /Операционный результат/);
@@ -1341,7 +1345,13 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(incidentPenalties.body.penalties.find(item => item.id === incident.penaltyId).status, "waived");
   assert.equal((await call("/api/admin/incidents", { headers: authHeaders })).response.status, 403);
 
-  const backupResponse = await fetch(base + "/api/admin/backup", { headers: adminHeaders });
+  const tenantBackup = await fetch(base + "/api/admin/backup", { headers: adminHeaders });
+  assert.equal(tenantBackup.status, 501, "tenant admins must not receive a whole-platform backup");
+  const unauthenticatedBackup = await fetch(base + "/api/internal/backup");
+  assert.equal(unauthenticatedBackup.status, 401, "internal backup endpoint must require its job token");
+  const backupResponse = await fetch(base + "/api/internal/backup", {
+    headers: { Authorization: "Bearer " + backupJobToken }
+  });
   assert.equal(backupResponse.status, 200);
   assert.ok((backupResponse.headers.get("content-type") || "").includes("application/octet-stream"));
   assert.equal(backupResponse.headers.get("cache-control"), "private, no-store", "sensitive backup archives must never be cached");
@@ -1404,7 +1414,12 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(auditActions.includes("document.profile.upload"));
   assert.ok(auditActions.includes("document.booking.upload"));
   assert.ok(auditActions.includes("document.booking.attach"));
-  assert.ok(auditActions.includes("backup.encrypted.create"));
+  assert.equal(auditActions.includes("backup.encrypted.create"), false, "platform-wide backup is not a tenant audit event");
+  const platformAuditDb=new Database(path.join(directory,"test.sqlite"),{readonly:true});
+  const platformBackupAudit=platformAuditDb.prepare("SELECT actor_type,action,entity_type FROM platform_audit_logs WHERE action='backup.encrypted.create' ORDER BY id DESC LIMIT 1").get();
+  assert.ok(platformBackupAudit,"platform-wide backup must be recorded in the platform audit log");
+  assert.deepEqual(platformBackupAudit,{actor_type:"service",action:"backup.encrypted.create",entity_type:"backup"});
+  platformAuditDb.close();
   assert.equal(JSON.stringify(auditLog.body.events).includes(temporaryCredential), false);
   assert.equal(JSON.stringify(auditLog.body.events).includes("owner@example.test"), false);
   assert.equal((await call("/api/admin/audit", { headers: authHeaders })).response.status, 403);

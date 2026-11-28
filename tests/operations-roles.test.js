@@ -18,7 +18,7 @@ test("all operations sections are available to owner and manager only", () => {
 });
 
 test("maintenance reminders are created for both owner and manager", () => {
-  assert.match(server, /staff_role IN \('owner','manager'\)/);
+  assert.match(server, /tenant_memberships WHERE tenant_id=\? AND tenant_role IN \('owner','manager'\) AND status='active'/);
   assert.match(maintenanceDocs, /«Владелец» и «Управляющий»/);
   assert.doesNotMatch(maintenanceDocs, /механик/i);
 });
