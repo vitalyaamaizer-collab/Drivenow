@@ -382,6 +382,17 @@ test("platform operator console uses only platform-scoped endpoints", () => {
 });
 
 
+test("Content Security Policy is enforced without inline platform assets", () => {
+  assert.match(server, /contentSecurityPolicy:\{\s*reportOnly:false/);
+  assert.match(server, /scriptSrc:\["'self'"\]/);
+  assert.match(server, /styleSrc:\["'self'"\]/);
+  assert.match(server, /styleSrcAttr:\["'none'"\]/);
+  assert.match(platformPage, /<script src="\/js\/platform\.js" defer>/);
+  assert.match(platformPage, /<link rel="stylesheet" href="\/css\/platform\.css">/);
+  assert.doesNotMatch(platformPage, /<script>|<style>|\sstyle="/);
+  assert.doesNotMatch(platformClient, /\sstyle="/);
+});
+
 test("platform authentication has its own brute-force rate limit", () => {
   assert.match(server, /app\.use\("\/api\/platform\/auth",rateLimit\(/);
   assert.match(server, /PLATFORM_AUTH_RATE_LIMIT\|\|10/);
