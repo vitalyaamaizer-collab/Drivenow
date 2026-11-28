@@ -329,5 +329,5 @@ test("platform operator can update a tenant plan without implying billing", () =
   assert.match(plan, /billingRequired:true/);
   const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
   assert.match(page, /data-plan-id/);
-  assert.match(page, /\/tenants\/\+"\+id\+"\/plan/);
+  assert.ok(page.includes('api("/tenants/"+id+"/plan"'));
 });
