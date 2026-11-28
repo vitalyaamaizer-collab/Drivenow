@@ -36,7 +36,8 @@ async function assertResponsiveWidths(page,label){
     const dimensions=await page.evaluate(()=>({
       viewport:innerWidth,
       document:document.documentElement.scrollWidth,
-      body:document.body.scrollWidth
+      body:document.body.scrollWidth,
+      offenders:[...document.querySelectorAll("body *")].map(el=>({tag:el.tagName.toLowerCase(),id:el.id,className:typeof el.className==="string"?el.className:"",right:Math.round(el.getBoundingClientRect().right),width:Math.round(el.getBoundingClientRect().width),text:(el.textContent||"").trim().slice(0,70)})).filter(el=>el.right>innerWidth+1).slice(0,12)
     }));
     assert.ok(dimensions.document<=dimensions.viewport+1,
       label+" horizontal overflow at "+width+"px: "+JSON.stringify(dimensions));
