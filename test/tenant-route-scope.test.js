@@ -108,3 +108,10 @@ test("profile documents, loyalty and sensitive file routes are tenant-local", ()
   assert.match(penalty, /INSERT INTO penalties\(tenant_id,/);
   assert.match(server, /api\/admin\/backup",auth,admin,\(req,res\)=>res\.status\(501\)/);
 });
+
+
+test("document verification settings are stored per tenant", () => {
+  assert.match(server, /const requireApprovedDocuments=tenantId=>db\.prepare\("SELECT value FROM tenant_settings WHERE tenant_id=\?/);
+  assert.match(server, /INSERT INTO tenant_settings\(tenant_id,key,value\)/);
+  assert.match(server, /requireApprovedDocuments\(req\.tenant\.tenantId\)/);
+});
