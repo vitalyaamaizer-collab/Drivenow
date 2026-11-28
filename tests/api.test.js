@@ -204,7 +204,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const carId = cars.body.cars[0].id;
   const startDate = dateOffset(10);
   const endDate = dateOffset(13);
-  const authHeaders = { Cookie: customerToken, Origin: new URL(base).origin };
+  const authHeaders = { Cookie: customerToken, Origin: tenantOrigin };
 
   const forgedPdf = new FormData();
   forgedPdf.append("document", new Blob(["this is not a PDF"], { type: "application/pdf" }), "passport.pdf");
@@ -288,7 +288,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   for (const key of ["pendingApprovals","pickupsToday","returnsToday","overdueReturns","openIncidents","repairsInProgress","overdueMaintenance","unpaidPenalties","unpaidPenaltyAmount"]) {
     assert.equal(typeof overview.body.operations[key], "number", "owner dashboard should include numeric " + key);
   }
-  const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
+  const adminHeaders = { Cookie: adminLogin.body.token, "X-TopAvto-Portal": "staff", Origin: tenantOrigin };
   const unauthReminderRun = await call("/api/admin/booking-reminders/run", { method: "POST" });
   assert.equal(unauthReminderRun.response.status, 401, "reminder dispatch is staff-only");
   const reminderRun = await call("/api/admin/booking-reminders/run", { method: "POST", headers: adminHeaders, body: JSON.stringify({}) });
@@ -556,7 +556,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     assert.equal(changed.body.user.mustChangePassword, false);
     assert.equal(changed.body.user.staffRole, staffRole);
     assert.equal((await call("/api/auth/me", { headers: temporaryHeaders })).response.status, 401);
-    const headers = { Cookie: changed.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
+    const headers = { Cookie: changed.body.token, "X-TopAvto-Portal": "staff", Origin: tenantOrigin };
     for (const endpoint of ["/api/admin/overview","/api/admin/payments","/api/admin/maintenance","/api/admin/staff","/api/admin/audit"]) {
       const result = await call(endpoint, { headers });
       assert.equal(result.response.status, 200, staffRole + " must have full access to " + endpoint + ": " + JSON.stringify(result.body));
@@ -616,7 +616,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(managerRelogin.response.status, 200);
   assert.equal(managerRelogin.body.user.staffRole, "manager");
-  const managerReloginHeaders = { Cookie: managerRelogin.body.token, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin };
+  const managerReloginHeaders = { Cookie: managerRelogin.body.token, "X-TopAvto-Portal": "staff", Origin: tenantOrigin };
   const roleChange = await call("/api/admin/staff/" + manager.id + "/role", {
     method: "PATCH", headers: ownerAccount.headers, body: JSON.stringify({ staffRole: "owner" })
   });
@@ -912,7 +912,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const invalidFinancePeriod = await call("/api/admin/finance-reconciliation?from=2026-99-99&to=2026-99-99", { headers: adminHeaders });
   assert.equal(invalidFinancePeriod.response.status, 400, "reconciliation rejects invalid date ranges");
   const depositCsvResponse = await fetch(base + "/api/admin/finance-export/deposits?from=" + dateOffset(-2) + "&to=" + dateOffset(60), {
-    headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin }
+    headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: tenantOrigin }
   });
   assert.equal(depositCsvResponse.status, 200);
   assert.match(depositCsvResponse.headers.get("content-type") || "", /text\/csv/);
@@ -922,7 +922,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.match(depositCsv, /ID залога/);
   assert.match(depositCsv, /Залог возвращён при возврате авто/);
   const summaryCsvResponse = await fetch(base + "/api/admin/finance-export/summary?from=" + dateOffset(-2) + "&to=" + dateOffset(60), {
-    headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: new URL(base).origin }
+    headers: { Cookie: adminHeaders.Cookie, "X-TopAvto-Portal": "staff", Origin: tenantOrigin }
   });
   assert.equal(summaryCsvResponse.status, 200);
   assert.match(await summaryCsvResponse.text(), /Операционный результат/);
