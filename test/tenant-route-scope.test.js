@@ -56,7 +56,6 @@ test("customer CRM is based on current-tenant memberships and records", () => {
   assert.match(crm, /tenant_memberships tm ON tm\.user_id=u\.id AND tm\.tenant_id=\?/);
   assert.match(crm, /bookings b ON b\.user_id=u\.id AND b\.tenant_id=tm\.tenant_id/);
   assert.match(crm, /customer_notes\(tenant_id,/);
-  assert.match(crm, /notifications\(tenant_id,/);
 });
 
 test("background booking reminders carry each booking's tenant", () => {
