@@ -428,7 +428,7 @@ test("custom domain management is isolated behind platform operator authorizatio
   assert.match(verify, /status='active'/);
   const remove = section('app.delete("/api/platform/domains/:id"', 'app.get("/api/platform/tenants"');
   assert.match(remove, /platformAuth,platformAdmin/);
-  assert.match(remove, /DELETE FROM tenant_domains/);
+  assert.match(remove, /UPDATE tenant_domains SET status='disabled'/);
   const dbSource = fs.readFileSync(path.join(here, "../src/db.js"), "utf8");
   assert.match(dbSource, /CREATE TABLE IF NOT EXISTS tenant_domains/);
   const tenancySource = fs.readFileSync(path.join(here, "../src/tenancy.js"), "utf8");
