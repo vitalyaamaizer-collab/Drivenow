@@ -714,7 +714,7 @@ app.patch("/api/bookings/:id/cancel",auth,(req,res)=>{
 app.post("/api/bookings/:id/cancellation-request",auth,(req,res)=>{
  const p=z.object({reason:z.string().trim().min(3).max(500)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите причину отмены (от 3 до 500 символов)"});
- const booking=db.prepare("SELECT * FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
+ const booking=db.prepare("SELECT * FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(Number(req.params.id),req.tenant.tenantId,req.user.id);
  if(!booking)return res.status(404).json({error:"Бронирование не найдено"});
  if(booking.status!=="confirmed")return res.status(409).json({error:"Это бронирование уже нельзя отменить"});
  const today=new Date().toISOString().slice(0,10);
@@ -722,7 +722,7 @@ app.post("/api/bookings/:id/cancellation-request",auth,(req,res)=>{
  const payment=db.prepare("SELECT id,status FROM payments WHERE booking_id=? AND status IN ('paid','refunded') ORDER BY id DESC LIMIT 1").get(booking.id);
  if(!payment)return res.status(409).json({error:"Для неоплаченного бронирования используйте обычную отмену"});
  try{
-  const result=db.prepare("INSERT INTO booking_cancellation_requests(booking_id,user_id,reason) VALUES(?,?,?)").run(booking.id,req.user.id,p.data.reason);
+  const result=db.prepare("INSERT INTO booking_cancellation_requests(tenant_id,booking_id,user_id,reason) VALUES(?,?,?,?)").run(req.tenant.tenantId,booking.id,req.user.id,p.data.reason);
   const requestId=Number(result.lastInsertRowid);
   writeAudit(req,"booking.cancellation_request.create","booking_cancellation_request",requestId,{bookingId:booking.id,paymentId:payment.id});
   notifyAdmin("TopAvto: клиент запросил отмену оплаченного бронирования №"+booking.id+". Требуется решение менеджера.");
@@ -1175,7 +1175,7 @@ app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")
  res.status(201).json({document:{id,bookingId,documentType:type,status:"pending"}});
 }));
 app.get("/api/bookings/:id/documents",auth,(req,res)=>{
- const b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
+ const b=db.prepare("SELECT id FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(Number(req.params.id),req.tenant.tenantId,req.user.id);if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  const docs=db.prepare("SELECT id,document_type documentType,status,review_note reviewNote,created_at createdAt FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=? ORDER BY id DESC").all(req.tenant.tenantId,b.id,req.user.id);res.json({documents:docs});
 });
 app.get("/api/admin/settings/document-verification",auth,admin,(req,res)=>{
@@ -1240,7 +1240,7 @@ app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
  }
 });
 app.get("/api/bookings/:id/payment",auth,async(req,res)=>{
- const b=db.prepare("SELECT id FROM bookings WHERE id=? AND user_id=?").get(Number(req.params.id),req.user.id);
+ const b=db.prepare("SELECT id FROM bookings WHERE id=? AND tenant_id=? AND user_id=?").get(Number(req.params.id),req.tenant.tenantId,req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  let latest=db.prepare("SELECT id,provider,provider_session_id,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE booking_id=? ORDER BY id DESC LIMIT 1").get(b.id);
  if(latest&&latest.provider==="tbank"&&latest.provider_session_id&&latest.status==="pending"&&tbankConfigured()){
@@ -1259,7 +1259,7 @@ app.get("/api/bookings/:id/payment",auth,async(req,res)=>{
  res.json({payments:latest?[latest]:[]});
 });
 app.get("/api/bookings/:id/contract",auth,(req,res)=>{
- const b=db.prepare("SELECT b.*,c.name car_name,c.year,u.name,u.email,u.phone FROM bookings b JOIN cars c ON c.id=b.car_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.user_id=?").get(Number(req.params.id),req.user.id);
+ const b=db.prepare("SELECT b.*,c.name car_name,c.year,u.name,u.email,u.phone FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id JOIN users u ON u.id=b.user_id WHERE b.id=? AND b.tenant_id=? AND b.user_id=?").get(Number(req.params.id),req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  res.type("html").send(`<!doctype html><html lang="ru"><meta charset="utf-8"><title>Договор TopAvto №${b.id}</title><link rel="stylesheet" href="/css/contract.css"><h1>Договор аренды автомобиля</h1><p>Проект договора №${b.id} от ${esc(b.created_at)}. Перед подписанием проверьте реквизиты и условия с менеджером TopAvto.</p><table><tr><td>Арендатор</td><td>${esc(b.name)} (${esc(b.email)})</td></tr><tr><td>Автомобиль</td><td>${esc(b.car_name)} ${b.year}</td></tr><tr><td>Период аренды</td><td>${esc(b.start_date)} — ${esc(b.end_date)} (${b.days} дней)</td></tr><tr><td>Стоимость</td><td>${new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:0}).format(b.total_price)}</td></tr><tr><td>Статус бронирования</td><td>${esc(b.status)}</td></tr></table><p>Настоящий документ является предварительным шаблоном и не заменяет подписанный договор аренды или юридическую проверку.</p><div class="sign"><span>Арендатор: __________________</span><span>TopAvto: __________________</span></div><div class="contract-actions"><button id="printContract" type="button">Печать / сохранить PDF</button><p class="print-hint">На iPhone: нажмите «Печать», откройте предпросмотр двумя пальцами, затем «Поделиться» → «Сохранить в Файлы».</p></div><script src="/js/print.js"></script></html>`);
