@@ -223,7 +223,7 @@ try {
   await platform.locator("#password").fill(operatorPassword);
   await platform.locator("#loginButton").click();
   await platform.locator("#app:not(.hidden)").waitFor({timeout:10000});
-  await platform.locator("#tenantRows").getByText("TopAvto").waitFor();
+  await platform.locator("#tenantRows .tenant-name").filter({hasText:"TopAvto"}).waitFor();
   const platformResponsiveWidths=await assertResponsiveWidths(platform,"platform console");
   await platform.setViewportSize({width:1365,height:900});
   const tenantCreate=await platform.evaluate(async()=>{
