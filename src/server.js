@@ -597,7 +597,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   const attachedDocuments=db.prepare("SELECT id,document_type documentType,mime_type mimeType FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=?").all(req.tenant.tenantId,result.booking.id,req.user.id);
   for(const doc of attachedDocuments)writeAudit(req,"document.booking.attach","document",doc.id,{bookingId:result.booking.id,documentType:doc.documentType,mimeType:doc.mimeType,source:"profile"});
   notifyAdmin(`Новая бронь TopAvto №${result.booking.id}: ${result.booking.car_name}, ${result.booking.start_date} — ${result.booking.end_date}, ${result.booking.total_price} ₽.`);
-  if(result.attachedCount)notify(req.user.id,"Документы приложены","Сохранённые документы из профиля автоматически добавлены к бронированию №"+result.booking.id+" и отправлены на проверку.");
+  if(result.attachedCount)notify(req.user.id,"Документы приложены","Сохранённые документы из профиля автоматически добавлены к бронированию №"+result.booking.id+" и отправлены на проверку.",req.tenant.tenantId);
   res.status(201).json({booking:bookingOut(result.booking),documentsAttached:result.attachedCount});
  }catch(e){
   for(const name of copiedFiles){const file=path.join(privateDir,name);if(fs.existsSync(file))fs.unlinkSync(file);}
@@ -680,12 +680,12 @@ app.patch("/api/admin/extension-requests/:id",auth,admin,(req,res)=>{
    db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?,?)").run(req.tenant.tenantId,booking.id,"confirmed","confirmed","Продление аренды одобрено до "+request.requested_end_date,req.user.id,"admin");
   })();
   writeAudit(req,"booking.extension.approve","booking",booking.id,{requestId:id,newEndDate:request.requested_end_date,additionalAmount:quote.additionalAmount});
-  notify(request.user_id,"Продление аренды одобрено","Срок аренды автомобиля "+booking.car_id+" продлён до "+request.requested_end_date+". Доплата по расчёту: "+quote.additionalAmount+" ₽. Оплата будет подключена перед коммерческим запуском.");
+  notify(request.user_id,"Продление аренды одобрено","Срок аренды автомобиля "+booking.car_id+" продлён до "+request.requested_end_date+". Доплата по расчёту: "+quote.additionalAmount+" ₽. Оплата будет подключена перед коммерческим запуском.",req.tenant.tenantId);
   res.json({ok:true,status:"approved",newEndDate:request.requested_end_date,additionalAmount:quote.additionalAmount});
  }else{
   db.prepare("UPDATE booking_extension_requests SET status='rejected',reviewed_by=?,review_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='requested'").run(req.user.id,p.data.note,id,req.tenant.tenantId);
   writeAudit(req,"booking.extension.reject","booking_extension_request",id,{bookingId:booking.id,note:p.data.note});
-  notify(request.user_id,"Продление аренды отклонено","Запрос на продление бронирования №"+booking.id+" отклонён."+ (p.data.note?" Причина: "+p.data.note:""));
+  notify(request.user_id,"Продление аренды отклонено","Запрос на продление бронирования №"+booking.id+" отклонён."+ (p.data.note?" Причина: "+p.data.note:""),req.tenant.tenantId);
   res.json({ok:true,status:"rejected"});
  }
 });
@@ -781,7 +781,7 @@ app.patch("/api/admin/cancellation-requests/:id/status",auth,financeAccess,(req,
  const message=p.data.status==="approved"
   ?(refundRequestId?"Бронирование отменено. Создан отдельный запрос на возврат; после согласования и фактической операции статус оплаты обновится.":"Бронирование отменено.")
   :"Запрос на отмену бронирования отклонён.";
- notify(request.user_id,p.data.status==="approved"?"Бронирование отменено":"Запрос на отмену",message);
+ notify(request.user_id,p.data.status==="approved"?"Бронирование отменено":"Запрос на отмену",message,req.tenant.tenantId);
  writeAudit(req,"booking.cancellation_request.status","booking_cancellation_request",id,{status:p.data.status,bookingId:booking.id,refundRequestId,refundAmount,note:p.data.note});
  res.json({ok:true,status:p.data.status,refundRequestId,refundAmount});
 });
@@ -853,7 +853,7 @@ app.post("/api/admin/bookings/:id/reject",auth,admin,(req,res)=>{
  releasePromoRedemption(id);restoreLoyaltyForBooking(id);
  db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?,?)").run(req.tenant.tenantId,id,"pending_review","rejected",p.data.reason,req.user.id,"admin");
  writeAudit(req,"booking.reject","booking",id,{reason:p.data.reason});
- notify(current.user_id,"Заявка отклонена","Заявка №"+id+" не подтверждена. Причина: "+p.data.reason+" Если хотите, выберите другой автомобиль и оформите новую заявку.");
+ notify(current.user_id,"Заявка отклонена","Заявка №"+id+" не подтверждена. Причина: "+p.data.reason+" Если хотите, выберите другой автомобиль и оформите новую заявку.",req.tenant.tenantId);
  res.json({ok:true,status:"cancelled",reviewStatus:"rejected",reason:p.data.reason});
 });
 app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
@@ -880,8 +880,8 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
  if(p.data.status==="cancelled"){releasePromoRedemption(id);restoreLoyaltyForBooking(id);}
  if(p.data.status==="completed")awardLoyaltyForBooking(id);
  writeAudit(req,"booking.status.update","booking",id,{status:p.data.status});
- if(p.data.status==="confirmed")notify(current.user_id,"Бронирование подтверждено","Документы проверены. Бронирование №"+id+" подтверждено администратором TopAvto.");
- if(p.data.status==="cancelled")notify(current.user_id,"Бронирование отменено","Бронирование №"+id+" отменено администратором TopAvto.");
+ if(p.data.status==="confirmed")notify(current.user_id,"Бронирование подтверждено","Документы проверены. Бронирование №"+id+" подтверждено администратором.");
+ if(p.data.status==="cancelled")notify(current.user_id,"Бронирование отменено","Бронирование №"+id+" отменено администратором.",req.tenant.tenantId);
  res.json({ok:true,status:p.data.status,reviewStatus:p.data.status==="confirmed"?"approved":p.data.status==="pending_review"?"pending":current.review_status});
 });
 // Stage 4: administration API
@@ -1128,11 +1128,11 @@ app.post("/api/payments/tbank/notification",(req,res)=>{
  if(payload.Success===true&&status==="CONFIRMED"&&payment.status!=="paid"){
   db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").run(payment.id,payment.tenant_id);
   awardLoyaltyForBooking(payment.booking_id);
-  notify(payment.user_id,"Оплата получена","Бронирование №"+payment.booking_id+" оплачено через Т-Банк.");
+  notify(payment.user_id,"Оплата получена","Бронирование №"+payment.booking_id+" оплачено через Т-Банк.",payment.tenant_id);
   notifyAdmin("TopAvto: получена оплата по бронированию №"+payment.booking_id+" — "+payment.amount+" ₽.");
  }else if(payload.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(status)&&payment.status==="pending"){
   db.prepare("UPDATE payments SET status='failed' WHERE id=? AND tenant_id=?").run(payment.id,payment.tenant_id);
-  notify(payment.user_id,"Платёж не прошёл","Попробуйте оплатить бронирование №"+payment.booking_id+" ещё раз.");
+  notify(payment.user_id,"Платёж не прошёл","Попробуйте оплатить бронирование №"+payment.booking_id+" ещё раз.",payment.tenant_id);
  }
  return res.status(200).type("text/plain").send("OK");
 });
@@ -1154,7 +1154,7 @@ app.post("/api/profile/documents",auth,(req,res)=>upload.single("document")(req,
  .run(req.tenant.tenantId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype);
  writeAudit(req,"document.profile.upload","profile_document",type,{documentType:type,mimeType:req.file.mimetype,sizeBytes:req.file.size});
  if(old&&old.stored_name!==req.file.filename){const previous=path.join(privateDir,old.stored_name);if(fs.existsSync(previous))fs.unlinkSync(previous);}
- notify(req.user.id,"Документ сохранён в профиле",(type==="passport"?"Паспорт":"Водительское удостоверение")+" будет автоматически прикладываться к новым бронированиям.");
+ notify(req.user.id,"Документ сохранён в профиле",(type==="passport"?"Паспорт":"Водительское удостоверение")+" будет автоматически прикладываться к новым бронированиям.",req.tenant.tenantId);
  res.status(201).json({document:{documentType:type,originalName:req.file.originalname,createdAt:new Date().toISOString(),available:true}});
 }));
 app.delete("/api/profile/documents/:type",auth,(req,res)=>{
@@ -1178,7 +1178,7 @@ app.post("/api/bookings/:id/documents",auth,(req,res)=>upload.single("document")
  if(old){fs.unlinkSync(path.join(privateDir,old.stored_name));db.prepare("DELETE FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=? AND document_type=? AND status<>'approved'").run(req.tenant.tenantId,bookingId,req.user.id,type);}
  const id=Number(db.prepare("INSERT INTO documents(tenant_id,booking_id,user_id,document_type,original_name,stored_name,mime_type) VALUES(?,?,?,?,?,?,?)") .run(req.tenant.tenantId,bookingId,req.user.id,type,req.file.originalname,req.file.filename,req.file.mimetype).lastInsertRowid);
  writeAudit(req,"document.booking.upload","document",id,{bookingId,documentType:type,mimeType:req.file.mimetype,sizeBytes:req.file.size});
- notify(req.user.id,"Документ загружен","Документ отправлен менеджеру на проверку.");
+ notify(req.user.id,"Документ загружен","Документ отправлен менеджеру на проверку.",req.tenant.tenantId);
  notifyAdmin("TopAvto: клиент загрузил "+(type==="passport"?"паспорт":"водительское удостоверение")+" по бронированию №"+bookingId+". Требуется проверка.");
  res.status(201).json({document:{id,bookingId,documentType:type,status:"pending"}});
 }));
@@ -1207,7 +1207,7 @@ app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{
  const d=db.prepare("SELECT * FROM documents WHERE id=? AND tenant_id=?").get(Number(req.params.id),req.tenant.tenantId);if(!d)return res.status(404).json({error:"Документ не найден"});
  db.prepare("UPDATE documents SET status=?,review_note=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").run(p.data.status,p.data.note,d.id,req.tenant.tenantId);
  writeAudit(req,"document.review","document",d.id,{bookingId:d.booking_id,documentType:d.document_type,status:p.data.status});
- notify(d.user_id,p.data.status==="approved"?"Документ проверен":"Нужно загрузить документ повторно",p.data.status==="approved"?"Документ одобрен менеджером.":(p.data.note||"Документ отклонён менеджером."));res.json({ok:true,status:p.data.status});
+ notify(d.user_id,p.data.status==="approved"?"Документ проверен":"Нужно загрузить документ повторно",p.data.status==="approved"?"Документ одобрен менеджером.":(p.data.note||"Документ отклонён менеджером."),req.tenant.tenantId);res.json({ok:true,status:p.data.status});
 });
 app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
  const bookingId=Number(req.params.id);
@@ -1257,7 +1257,7 @@ app.get("/api/bookings/:id/payment",auth,async(req,res)=>{
    if(state.Success===true&&state.Status==="CONFIRMED"&&Number(state.Amount)===latest.amount*100){
     db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").run(latest.id);
     latest=db.prepare("SELECT id,provider,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE id=?").get(latest.id);
-    notify(req.user.id,"Оплата получена","Бронирование №"+b.id+" оплачено через Т-Банк.");
+    notify(req.user.id,"Оплата получена","Бронирование №"+b.id+" оплачено через Т-Банк.",req.tenant.tenantId);
    }else if(state.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(state.Status)){
     db.prepare("UPDATE payments SET status='failed' WHERE id=? AND status='pending'").run(latest.id);
     latest.status="failed";
@@ -1493,7 +1493,7 @@ app.post("/api/admin/bookings/:id/inspection",auth,operationsAccess,(req,res)=>u
   const eventId=save();
   writeAudit(req,"vehicle.inspection","booking",id,{eventType:p.data.eventType,odometerKm:p.data.odometerKm,fuelLevel:p.data.fuelLevel,photoCount:files.length});
   if(p.data.eventType==="return")db.prepare("UPDATE bookings SET status='completed' WHERE id=? AND tenant_id=? AND status='confirmed'").run(id,req.tenant.tenantId);
-  notify(b.user_id,p.data.eventType==="handover"?"Автомобиль выдан":"Автомобиль возвращён",`Менеджер зарегистрировал ${p.data.eventType==="handover"?"выдачу":"возврат"} автомобиля по бронированию №${id}.`);
+  notify(b.user_id,p.data.eventType==="handover"?"Автомобиль выдан":"Автомобиль возвращён",`Менеджер зарегистрировал ${p.data.eventType==="handover"?"выдачу":"возврат"} автомобиля по бронированию №${id}.`,req.tenant.tenantId);
   notifyAdmin("TopAvto: "+(p.data.eventType==="handover"?"Выдан автомобиль":"Возвращён автомобиль")+" по бронированию №"+id+".");
   res.status(201).json({ok:true,eventId,photoCount:files.length});
  }catch(error){cleanup();if(error.code==="ODOMETER_REGRESSION")return res.status(409).json({error:error.message,currentOdometerKm:error.currentOdometerKm});console.error("Vehicle inspection save failed:",error.message);return res.status(500).json({error:"Не удалось сохранить осмотр"});}
@@ -1536,7 +1536,7 @@ app.post("/api/admin/bookings/:id/incidents",auth,operationsAccess,(req,res)=>up
    // repair_cost is an estimate; actual expense is posted only when the repair is completed.
    return {incidentId,penaltyId,repairExpenseId:null};
   })();
-  if(result.penaltyId)notify(booking.userId,"Дополнительный платёж",`По бронированию №${bookingId} добавлено начисление за инцидент. Сумма: ${p.data.amount} ₽.`);
+  if(result.penaltyId)notify(booking.userId,"Дополнительный платёж",`По бронированию №${bookingId} добавлено начисление за инцидент. Сумма: ${p.data.amount} ₽.`,req.tenant.tenantId);
   notifyAdmin("TopAvto: зафиксирован инцидент по бронированию №"+bookingId+". Тип: "+p.data.incidentType+".");
   writeAudit(req,"incident.create","vehicle_incident",result.incidentId,{bookingId,carId:booking.carId,incidentType:p.data.incidentType,incidentDate:p.data.incidentDate,amount:p.data.amount,repairCost:p.data.repairCost,chargeCustomer,photoAttached:!!req.file,penaltyId:result.penaltyId,repairExpenseId:result.repairExpenseId});
   res.status(201).json(result);
@@ -1634,7 +1634,7 @@ app.post("/api/admin/bookings/:id/penalties",auth,financeAccess,(req,res)=>{
  const p=z.object({reason:z.string().trim().min(3).max(300),amount:z.number().int().positive().max(1000000)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите причину и сумму штрафа"});const id=Number(req.params.id),b=db.prepare("SELECT user_id FROM bookings WHERE id=?").get(id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});const r=db.prepare("INSERT INTO penalties(booking_id,reason,amount) VALUES(?,?,?)").run(id,p.data.reason,p.data.amount);
- notify(b.user_id,"Дополнительный платёж",`По бронированию №${id} добавлено начисление: ${p.data.reason}. Сумма: ${p.data.amount}.`);
+ notify(b.user_id,"Дополнительный платёж",`По бронированию №${id} добавлено начисление: ${p.data.reason}. Сумма: ${p.data.amount}.`,req.tenant.tenantId);
  notifyAdmin("TopAvto: по бронированию №"+id+" добавлено дополнительное начисление "+p.data.amount+" ₽.");const penaltyId=Number(r.lastInsertRowid);writeAudit(req,"penalty.create","penalty",penaltyId,{bookingId:id,amount:p.data.amount});res.status(201).json({id:penaltyId});
 });
 app.get("/api/admin/finance-summary",auth,financeAccess,(req,res)=>{
@@ -1664,7 +1664,7 @@ app.post("/api/admin/bookings/:id/deposit",auth,financeAccess,(req,res)=>{
  try{
   const result=db.prepare("INSERT INTO booking_deposits(tenant_id,booking_id,user_id,amount,note,created_by) VALUES(?,?,?,?,?,?)").run(req.tenant.tenantId,bookingId,booking.userId,p.data.amount,p.data.note,req.user.id);
   const depositId=Number(result.lastInsertRowid);
-  notify(booking.userId,"Залог по бронированию",`По бронированию №${bookingId} зафиксирован залог ${p.data.amount.toLocaleString("ru-RU")} ₽. Ожидается внесение.`);
+  notify(booking.userId,"Залог по бронированию",`По бронированию №${bookingId} зафиксирован залог ${p.data.amount.toLocaleString("ru-RU")} ₽. Ожидается внесение.`,req.tenant.tenantId);
   writeAudit(req,"deposit.create","booking_deposit",depositId,{bookingId,amount:p.data.amount});
   res.status(201).json({id:depositId,status:"awaiting"});
  }catch(error){if(String(error.message||"").includes("UNIQUE"))return res.status(409).json({error:"Для этого бронирования залог уже создан"});throw error;}
@@ -1681,7 +1681,7 @@ app.patch("/api/admin/deposits/:id/status",auth,financeAccess,(req,res)=>{
   .run(p.data.status,p.data.note||"",p.data.note||"",p.data.status,p.data.status,id,req.tenant.tenantId);
  const booking=db.prepare("SELECT user_id userId,booking_id bookingId FROM booking_deposits WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
  const messages={held:"Залог по бронированию №"+booking.bookingId+" отмечен как полученный.",returned:"Залог по бронированию №"+booking.bookingId+" возвращён клиенту.",retained:"Залог по бронированию №"+booking.bookingId+" удержан. Подробности доступны у администратора."};
- notify(booking.userId,"Изменение статуса залога",messages[p.data.status]);
+ notify(booking.userId,"Изменение статуса залога",messages[p.data.status],req.tenant.tenantId);
  writeAudit(req,"deposit.status.update","booking_deposit",id,{status:p.data.status});
  res.json({ok:true,status:p.data.status});
 });
