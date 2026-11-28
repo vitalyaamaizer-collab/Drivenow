@@ -2056,19 +2056,19 @@ app.get("/api/admin/maintenance/alerts",auth,fleetAccess,(req,res)=>{
   const overdue=row.dueDate<today||mileageOverdue;
   return {...row,blocksBooking:!!row.blocksBooking,daysUntil,remainingKm,alertType:overdue?"overdue":"due_soon"};
  });
- const recipients=db.prepare("SELECT id FROM users WHERE role='customer' AND staff_role IN ('owner','manager') AND is_active=1").all();
- const insertAlert=db.prepare("INSERT OR IGNORE INTO maintenance_alerts(maintenance_id,user_id,alert_type) VALUES(?,?,?)");
- const insertNotification=db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)");
+ const recipients=db.prepare("SELECT user_id id FROM tenant_memberships WHERE tenant_id=? AND tenant_role IN ('owner','manager') AND status='active'").all(req.tenant.tenantId);
+ const insertAlert=db.prepare("INSERT OR IGNORE INTO maintenance_alerts(tenant_id,maintenance_id,user_id,alert_type) VALUES(?,?,?,?)");
+ const insertNotification=db.prepare("INSERT INTO notifications(tenant_id,user_id,title,body) VALUES(?,?,?,?)");
  for(const alert of alerts){
   for(const recipient of recipients){
-   const inserted=insertAlert.run(alert.id,recipient.id,alert.alertType);
+   const inserted=insertAlert.run(req.tenant.tenantId,alert.id,recipient.id,alert.alertType);
    if(inserted.changes){
     const title=alert.alertType==="overdue"?"Просрочено техническое обслуживание":"Скоро техническое обслуживание";
     const timing=[];
     if(alert.daysUntil<0)timing.push("просрочено на "+Math.abs(alert.daysUntil)+" дн.");
     else if(alert.daysUntil<=withinDays)timing.push("до даты ТО "+alert.daysUntil+" дн.");
     if(alert.remainingKm!==null)timing.push(alert.remainingKm<=0?"превышен плановый пробег на "+Math.abs(alert.remainingKm)+" км":"до планового ТО "+alert.remainingKm+" км");
-    insertNotification.run(recipient.id,title,alert.carName+": "+alert.type+". "+timing.join("; ")+". Дата: "+alert.dueDate+".");
+    insertNotification.run(req.tenant.tenantId,recipient.id,title,alert.carName+": "+alert.type+". "+timing.join("; ")+". Дата: "+alert.dueDate+".");
    }
   }
  }
