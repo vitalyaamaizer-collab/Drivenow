@@ -38,13 +38,13 @@ try {
     const missingTenantRelationGuards = [];
     const crossTenantRelations = [];
     for (const foreignKeyId of relationGroups.keys()) {
-      const base = \`trg_\${table}_tenant_fk_\${foreignKeyId}\`;
+      const base = `trg_${table}_tenant_fk_${foreignKeyId}`;
       const parts = relationGroups.get(foreignKeyId) || [];
       const parentTable = parts[0]?.table;
-      if (!triggerNames.has(\`\${base}_insert\`)) missingTenantRelationGuards.push(\`\${base}_insert\`);
-      if (!triggerNames.has(\`\${base}_update\`)) missingTenantRelationGuards.push(\`\${base}_update\`);
-      if (parentTable !== "users" && !triggerNames.has(\`\${base}_parent_update\`)) {
-        missingTenantRelationGuards.push(\`\${base}_parent_update\`);
+      if (!triggerNames.has(`${base}_insert`)) missingTenantRelationGuards.push(`${base}_insert`);
+      if (!triggerNames.has(`${base}_update`)) missingTenantRelationGuards.push(`${base}_update`);
+      if (parentTable !== "users" && !triggerNames.has(`${base}_parent_update`)) {
+        missingTenantRelationGuards.push(`${base}_parent_update`);
       }
       const validIdentifiers = parts.every(part => /^[a-z][a-z0-9_]*$/i.test(part.from) && /^[a-z][a-z0-9_]*$/i.test(part.to));
       if (!validIdentifiers || !tableNames.has(parentTable)) {
@@ -55,16 +55,16 @@ try {
         missingTenantRelationGuards.push("missing membership registry: " + base);
         continue;
       }
-      if (parentTable !== "users" && !db.pragma(\`table_info("\${parentTable}")\`).some(column => column.name === "tenant_id")) {
+      if (parentTable !== "users" && !db.pragma(`table_info("${parentTable}")`).some(column => column.name === "tenant_id")) {
         missingTenantRelationGuards.push("relation parent missing tenant_id: " + parentTable);
         continue;
       }
-      const allPresent = parts.map(part => \`child."\${part.from}" IS NOT NULL\`).join(" AND ");
-      const keyMatch = parts.map(part => \`parent."\${part.to}"=child."\${part.from}"\`).join(" AND ");
+      const allPresent = parts.map(part => `child."${part.from}" IS NOT NULL`).join(" AND ");
+      const keyMatch = parts.map(part => `parent."${part.to}"=child."${part.from}"`).join(" AND ");
       const parentExists = parentTable === "users"
-        ? \`EXISTS (SELECT 1 FROM users parent JOIN tenant_memberships tm ON tm.user_id=parent.id WHERE parent.id=child."\${parts[0].from}" AND tm.tenant_id=child.tenant_id)\`
-        : \`EXISTS (SELECT 1 FROM "\${parentTable}" parent WHERE \${keyMatch} AND parent.tenant_id=child.tenant_id)\`;
-      const mismatchedRows = db.prepare(\`SELECT COUNT(*) AS count FROM "\${table}" child WHERE \${allPresent} AND NOT \${parentExists}\`).get().count;
+        ? `EXISTS (SELECT 1 FROM users parent JOIN tenant_memberships tm ON tm.user_id=parent.id WHERE parent.id=child."${parts[0].from}" AND tm.tenant_id=child.tenant_id)`
+        : `EXISTS (SELECT 1 FROM "${parentTable}" parent WHERE ${keyMatch} AND parent.tenant_id=child.tenant_id)`;
+      const mismatchedRows = db.prepare(`SELECT COUNT(*) AS count FROM "${table}" child WHERE ${allPresent} AND NOT ${parentExists}`).get().count;
       if (mismatchedRows > 0) crossTenantRelations.push({ foreignKey: base, count: mismatchedRows });
     }
     const tenantIdColumn = columns.find(column => column.name === "tenant_id");
