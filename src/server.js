@@ -822,15 +822,15 @@ app.get("/api/admin/bookings/:id/alternatives",auth,admin,(req,res)=>{
  const id=Number(req.params.id),booking=db.prepare("SELECT * FROM bookings WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
  if(!booking)return res.status(404).json({error:"Заявка не найдена"});
  const alternatives=db.prepare(`SELECT c.id,c.name,c.class,c.price_per_day pricePerDay,c.image_url imageUrl
-  FROM cars c WHERE c.active=1 AND c.id<>?
-  AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.car_id=c.id AND b.id<>? AND b.status='confirmed'
+  FROM cars c WHERE c.tenant_id=? AND c.active=1 AND c.id<>?
+  AND NOT EXISTS(SELECT 1 FROM bookings b WHERE b.tenant_id=? AND b.car_id=c.id AND b.id<>? AND b.status='confirmed'
    AND (b.review_status='approved' OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours')))
    AND b.start_date<? AND b.end_date>?)
-  AND NOT EXISTS(SELECT 1 FROM bookings outstanding WHERE outstanding.car_id=c.id AND outstanding.id<>? AND outstanding.status='confirmed' AND (outstanding.review_status='approved' OR (outstanding.review_status='pending' AND outstanding.created_at>datetime('now','-4 hours'))) AND outstanding.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=outstanding.id AND e.event_type='return'))
-  AND NOT EXISTS(SELECT 1 FROM vehicle_maintenance m WHERE m.car_id=c.id AND m.status='planned' AND m.blocks_booking=1
+  AND NOT EXISTS(SELECT 1 FROM bookings outstanding WHERE outstanding.tenant_id=? AND outstanding.car_id=c.id AND outstanding.id<>? AND outstanding.status='confirmed' AND (outstanding.review_status='approved' OR (outstanding.review_status='pending' AND outstanding.created_at>datetime('now','-4 hours'))) AND outstanding.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=outstanding.id AND e.event_type='return'))
+  AND NOT EXISTS(SELECT 1 FROM vehicle_maintenance m WHERE m.tenant_id=? AND m.car_id=c.id AND m.status='planned' AND m.blocks_booking=1
    AND m.due_date<=? AND (m.block_until_completed=1 OR COALESCE(m.end_date,m.due_date)>=?))
   ORDER BY ABS(c.price_per_day-(SELECT price_per_day FROM cars WHERE id=?)),c.name LIMIT 5`).all(
-   booking.car_id,id,booking.end_date,booking.start_date,id,booking.start_date,booking.end_date,booking.start_date,booking.car_id);
+   req.tenant.tenantId,req.tenant.tenantId,booking.car_id,id,booking.end_date,booking.start_date,req.tenant.tenantId,id,booking.start_date,req.tenant.tenantId,booking.end_date,booking.start_date,booking.car_id);
  res.json({bookingId:id,startDate:booking.start_date,endDate:booking.end_date,alternatives});
 });
 app.post("/api/admin/bookings/:id/reject",auth,admin,(req,res)=>{
