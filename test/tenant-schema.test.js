@@ -52,15 +52,25 @@ test("defaults legacy inserts to TopAvto and rejects unknown tenant IDs", () => 
   }
 });
 
-test("migration is idempotent and rolls back if a required table is missing", () => {
+test("migration is idempotent and rolls back partial DDL when a required table is missing", () => {
   const db = fixture();
   try {
     ensureTenantColumns(db, 7, ["cars", "bookings"]);
     ensureTenantColumns(db, 7, ["cars", "bookings"]);
     assert.equal(db.pragma("table_info(cars)").filter(column => column.name === "tenant_id").length, 1);
-    assert.throws(() => ensureTenantColumns(db, 7, ["cars", "missing_table"]), /Tenant-owned table is missing/);
-    assert.equal(db.pragma("table_info(cars)").filter(column => column.name === "tenant_id").length, 1);
   } finally {
     db.close();
+  }
+
+  const rollbackDb = new Database(":memory:");
+  try {
+    rollbackDb.exec("CREATE TABLE tenants(id INTEGER PRIMARY KEY); INSERT INTO tenants(id) VALUES(7); CREATE TABLE cars(id INTEGER PRIMARY KEY);");
+    assert.throws(
+      () => ensureTenantColumns(rollbackDb, 7, ["cars", "missing_table"]),
+      /Tenant-owned table is missing/
+    );
+    assert.equal(rollbackDb.pragma("table_info(cars)").some(column => column.name === "tenant_id"), false);
+  } finally {
+    rollbackDb.close();
   }
 });
