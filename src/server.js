@@ -701,8 +701,8 @@ app.get("/api/bookings",auth,(req,res)=>{
  expirePendingBookingHolds();
  const rows=db.prepare(`SELECT b.*,c.name car_name,
   (SELECT cr.status FROM booking_cancellation_requests cr WHERE cr.booking_id=b.id ORDER BY cr.id DESC LIMIT 1) cancellationRequestStatus,
-  (SELECT s.signed_at FROM contract_signatures s WHERE s.booking_id=b.id) contractSignedAt,
-  (SELECT s.signer_name FROM contract_signatures s WHERE s.booking_id=b.id) contractSignerName
+  (SELECT s.signed_at FROM contract_signatures s WHERE s.tenant_id=b.tenant_id AND s.booking_id=b.id) contractSignedAt,
+  (SELECT s.signer_name FROM contract_signatures s WHERE s.tenant_id=b.tenant_id AND s.booking_id=b.id) contractSignerName
  FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.user_id=? ORDER BY b.created_at DESC`).all(req.tenant.tenantId,req.user.id);
  res.json({bookings:rows.map(b=>({...bookingOut(b),cancellationRequestStatus:b.cancellationRequestStatus||null,contractSignedAt:b.contractSignedAt||null,contractSignerName:b.contractSignerName||null,extras:getBookingExtras(b.id,b.tenant_id)}))});
 });
@@ -800,7 +800,7 @@ app.get("/api/admin/fleet-calendar",auth,admin,(req,res)=>{
   ORDER BY b.start_date,b.car_id`).all(req.tenant.tenantId,...bookingArgs);
  const pendingArgs=carId?[to,from,carId]:[to,from];
  const pending=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.customer_name customerName
-  FROM bookings b JOIN cars c ON c.id=b.car_id
+  FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id
   WHERE b.tenant_id=? AND b.start_date<=? AND b.end_date>=? AND b.status='confirmed' AND b.review_status='pending' AND b.created_at>datetime('now','-4 hours')${carFilter}
   ORDER BY b.start_date,b.car_id`).all(req.tenant.tenantId,...pendingArgs);
  const maintenanceArgs=carId?[to,from,carId]:[to,from];
@@ -1244,7 +1244,7 @@ app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
    .run(orderId,String(result.PaymentId),String(result.PaymentURL),paymentId);
   res.status(201).json({checkoutUrl:result.PaymentURL,paymentId});
  }catch(error){
-  if(paymentId)db.prepare("UPDATE payments SET status='failed' WHERE id=? AND status='pending'").run(paymentId);
+  if(paymentId)db.prepare("UPDATE payments SET status='failed' WHERE id=? AND tenant_id=? AND status='pending'").run(paymentId,req.tenant.tenantId);
   console.error("T-Bank Init error:",error.message);
   res.status(502).json({error:"Не удалось создать платёж в Т-Банке. Попробуйте ещё раз."});
  }
@@ -1257,11 +1257,11 @@ app.get("/api/bookings/:id/payment",auth,async(req,res)=>{
   try{
    const state=await tbankGetState(latest.provider_session_id);
    if(state.Success===true&&state.Status==="CONFIRMED"&&Number(state.Amount)===latest.amount*100){
-    db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND status='pending'").run(latest.id);
-    latest=db.prepare("SELECT id,provider,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE id=?").get(latest.id);
+    db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='pending'").run(latest.id,req.tenant.tenantId);
+    latest=db.prepare("SELECT id,provider,amount,currency,status,created_at createdAt,paid_at paidAt FROM payments WHERE id=? AND tenant_id=?").get(latest.id,req.tenant.tenantId);
     notify(req.user.id,"Оплата получена","Бронирование №"+b.id+" оплачено через Т-Банк.",req.tenant.tenantId);
    }else if(state.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(state.Status)){
-    db.prepare("UPDATE payments SET status='failed' WHERE id=? AND status='pending'").run(latest.id);
+    db.prepare("UPDATE payments SET status='failed' WHERE id=? AND tenant_id=? AND status='pending'").run(latest.id,req.tenant.tenantId);
     latest.status="failed";
    }
   }catch(error){console.error("T-Bank GetState error:",error.message);}
