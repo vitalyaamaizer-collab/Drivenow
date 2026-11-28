@@ -16,6 +16,7 @@ import multer from "multer";
 import Database from "better-sqlite3";
 import { encryptBackupFile } from "./backup-crypto.js";
 import { db } from "./db.js";
+import { resolveTenantContext, TenantContextError } from "./tenancy.js";
 import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } from "./tbank.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
@@ -102,6 +103,13 @@ function auth(req,res,next){
   u.isActive=!!u.isActive;
   if(u.mustChangePassword&&!["/api/auth/me","/api/auth/change-password"].includes(req.path))return res.status(403).json({error:"Сначала замените временный пароль на постоянный"});
   u.mustChangePassword=!!u.mustChangePassword;
+  try {
+   // The optional selector only chooses among verified memberships; it never grants access.
+   req.tenant=resolveTenantContext(db,u.id,req.get("x-topavto-tenant")||"");
+  } catch(error) {
+   if(error instanceof TenantContextError) return res.status(error.status).json({error:error.message,code:error.code});
+   throw error;
+  }
   req.user=u;next();
  }catch{return res.status(401).json({error:"Сессия истекла. Войдите снова"});}
 }
