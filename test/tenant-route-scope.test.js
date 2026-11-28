@@ -93,3 +93,18 @@ test("customer notifications and Telegram alerts cannot cross tenant boundaries"
   const webhook = section('app.post("/api/payments/tbank/notification"', 'app.get("/api/profile/documents"');
   assert.match(webhook, /payment\.tenant_id/);
 });
+
+
+test("profile documents, loyalty and sensitive file routes are tenant-local", () => {
+  const profile = section('app.post("/api/profile/documents"', 'app.post("/api/bookings/:id/documents"');
+  assert.match(profile, /ON CONFLICT\(tenant_id,user_id,document_type\)/);
+  const loyalty = section('app.get("/api/loyalty"', 'app.get("/api/extras"');
+  assert.match(loyalty, /tenant_memberships WHERE tenant_id=\?/);
+  assert.match(server, /UPDATE tenant_memberships SET loyalty_points/);
+  const legacyPhoto = section('app.get("/api/admin/inspections/:id/photo"', 'app.post("/api/admin/bookings/:id/penalties"');
+  assert.match(legacyPhoto, /vehicle_events WHERE id=\? AND tenant_id=\?/);
+  const penalty = section('app.post("/api/admin/bookings/:id/penalties"', 'app.patch("/api/admin/bookings/:id/penalties"');
+  assert.match(penalty, /bookings WHERE id=\? AND tenant_id=\?/);
+  assert.match(penalty, /INSERT INTO penalties\(tenant_id,/);
+  assert.match(server, /api\/admin\/backup",auth,admin,\(req,res\)=>res\.status\(501\)/);
+});
