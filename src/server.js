@@ -695,6 +695,25 @@ const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.star
 const getBookingExtras=(bookingId,tenantId)=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE tenant_id=? AND booking_id=?").all(tenantId,bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
+app.post("/api/auth/register",(req,res)=>{
+ const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().min(8).max(30),password:z.string().min(8).max(100)}).safeParse(req.body);
+ const phone=p.success?normalizePhone(p.data.phone):null;
+ if(!p.success||!phone)return res.status(400).json({error:"Укажите имя, номер в международном формате и пароль не короче 8 символов"});
+ if(db.prepare("SELECT id FROM users WHERE phone_e164=?").get(phone))return res.status(409).json({error:"Этот номер уже зарегистрирован. Войдите в аккаунт"});
+ let publicTenant;
+ try{publicTenant=resolvePublicTenant(db,req.hostname);}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}
+ if(publicTenant.slug!=="topavto"&&tenantRegistryCount()>1){const blockers=secondTenantIsolationBlockers();if(blockers.length)return tenantIsolationBlockedResponse(res,blockers);}
+ try{
+  const createCustomer=db.transaction(()=>{
+   const id=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash) VALUES(?,?,?,?,?)").run(p.data.name,internalEmailForPhone(phone),phone,phone,bcrypt.hashSync(p.data.password,12)).lastInsertRowid);
+   db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'customer','active')").run(publicTenant.id,id);
+   return id;
+  });
+  const id=createCustomer(),row=db.prepare("SELECT * FROM users WHERE id=?").get(id);
+  const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,tenantId:publicTenant.id,tenantSlug:publicTenant.slug,tenantName:publicTenant.name,tenantRole:"customer",tokenVersion:row.token_version||0,mustChangePassword:false,isActive:true};
+  const token=sign(user,"30d");setSessionCookie(res,token,true,false);res.status(201).json({user});
+ }catch(error){if(String(error.message).includes("UNIQUE"))return res.status(409).json({error:"Этот номер уже зарегистрирован"});throw error;}
+});
 const phoneLogin=z.object({phone:z.string().trim().min(8).max(30),password:z.string().min(1).max(100),remember:z.boolean().optional().default(true)});
 // Every account type authenticates with a phone number and password; SMS is not required.
 app.post("/api/auth/login",(req,res)=>{
@@ -733,7 +752,7 @@ app.post("/api/auth/change-password",auth,(req,res)=>{
 app.patch("/api/profile",auth,(req,res)=>{
  const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().max(30).optional().default("")}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Проверьте имя и телефон"});
- if(normalizeRuPhone(p.data.phone)!==req.user.phone_e164)return res.status(409).json({error:"Для смены номера обратитесь в поддержку TopAvto, чтобы сохранить безопасность аккаунта"});
+ if(normalizePhone(p.data.phone)!==req.user.phone_e164)return res.status(409).json({error:"Для смены номера обратитесь в поддержку TopAvto, чтобы сохранить безопасность аккаунта"});
  db.prepare("UPDATE users SET name=? WHERE id=?").run(p.data.name,req.user.id);
  const user=db.prepare("SELECT id,name,email,phone,role FROM users WHERE id=?").get(req.user.id);
  res.json({user});
