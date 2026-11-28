@@ -13,7 +13,7 @@ export class TenantContextError extends Error {
 
 export function selectTenantMembership(memberships, selector = "") {
   const active = (memberships || []).filter(
-    item => item.membershipStatus === "active" && item.tenantStatus === "active"
+    item => item.membershipStatus === "active" && ["active", "trial"].includes(item.tenantStatus)
   );
 
   if (!active.length) {
@@ -61,7 +61,7 @@ export function resolveTenantContext(db, userId, selector = "") {
     JOIN tenants t ON t.id = tm.tenant_id
     WHERE tm.user_id = ?
       AND tm.status = 'active'
-      AND t.status = 'active'
+      AND t.status IN ('active','trial')
     ORDER BY t.id
   `).all(userId);
 
