@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureTenantColumns, ensureTenantScopedProfileDocumentUniqueness, ensureTenantScopedCatalogCodes } from "./tenant-schema.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dbFile = path.resolve(process.env.DATABASE_FILE || path.join(here, "../data/drivenow.sqlite"));
@@ -720,3 +721,115 @@ db.exec(`
  );
  CREATE INDEX IF NOT EXISTS idx_customer_notes_customer ON customer_notes(customer_id,created_at DESC,id DESC);
 `);
+
+
+// SaaS foundation: create tenant registry and attach all existing accounts to TopAvto.
+// Existing business values and primary keys are preserved; tenant ownership columns
+// are added in a separate additive migration after memberships are backfilled.
+db.exec(`
+ CREATE TABLE IF NOT EXISTS tenants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('trial','active','suspended')),
+  plan_code TEXT NOT NULL DEFAULT 'starter',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT
+ );
+ CREATE TABLE IF NOT EXISTS tenant_memberships (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE RESTRICT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tenant_role TEXT NOT NULL CHECK(tenant_role IN ('owner','manager','customer')),
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','suspended','invited')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(tenant_id,user_id)
+ );
+ CREATE INDEX IF NOT EXISTS idx_tenant_memberships_user_status
+  ON tenant_memberships(user_id,status);
+ CREATE INDEX IF NOT EXISTS idx_tenant_memberships_tenant_role
+  ON tenant_memberships(tenant_id,tenant_role,status);
+ CREATE TABLE IF NOT EXISTS platform_admins (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE RESTRICT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','suspended')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE TABLE IF NOT EXISTS platform_audit_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  actor_type TEXT NOT NULL CHECK(actor_type IN ('operator','service')),
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL DEFAULT '',
+  details_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_platform_audit_created ON platform_audit_logs(created_at,id);
+ CREATE INDEX IF NOT EXISTS idx_platform_audit_action ON platform_audit_logs(action,created_at);
+ CREATE TABLE IF NOT EXISTS tenant_domains (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE RESTRICT,
+  hostname TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  verification_token TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','disabled')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  verified_at TEXT
+ );
+ CREATE INDEX IF NOT EXISTS idx_tenant_domains_tenant_status ON tenant_domains(tenant_id,status);
+`);
+db.prepare(`
+ INSERT OR IGNORE INTO tenants(name,slug,status,plan_code)
+ VALUES('TopAvto','topavto','active','founding')
+`).run();
+const topAvtoTenant = db.prepare("SELECT id FROM tenants WHERE slug='topavto'").get();
+if (!topAvtoTenant) throw new Error("Не удалось создать организацию TopAvto");
+
+db.exec(`
+ CREATE TABLE IF NOT EXISTS tenant_settings (
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE RESTRICT,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL,
+  PRIMARY KEY(tenant_id,key)
+ );
+`);
+db.prepare("INSERT OR IGNORE INTO tenant_settings(tenant_id,key,value) SELECT ?,key,value FROM app_settings WHERE key='require_approved_documents'").run(topAvtoTenant.id);
+
+
+const membershipColumns = new Set(db.pragma("table_info(tenant_memberships)").map(column => column.name));
+if (!membershipColumns.has("loyalty_points")) {
+ db.exec("ALTER TABLE tenant_memberships ADD COLUMN loyalty_points INTEGER NOT NULL DEFAULT 0 CHECK(loyalty_points>=0)");
+}
+
+db.prepare(`
+ INSERT OR IGNORE INTO tenant_memberships(tenant_id,user_id,tenant_role,status)
+ SELECT ?, id,
+  CASE
+   WHEN role='admin' THEN 'owner'
+   WHEN COALESCE(staff_position,staff_role)='owner' THEN 'owner'
+   WHEN COALESCE(staff_position,staff_role)='manager' THEN 'manager'
+   ELSE 'customer'
+  END,
+  'active'
+ FROM users
+`).run(topAvtoTenant.id);
+// Transfer legacy global balances exactly once; never overwrite tenant balances on later startups.
+if (!db.prepare("SELECT value FROM app_settings WHERE key='tenant_loyalty_v1'").get()) {
+ db.prepare("UPDATE tenant_memberships SET loyalty_points=COALESCE((SELECT loyalty_points FROM users WHERE users.id=tenant_memberships.user_id),0) WHERE tenant_id=?").run(topAvtoTenant.id);
+ db.prepare("INSERT INTO app_settings(key,value) VALUES('tenant_loyalty_v1','done')").run();
+}
+
+// Add tenant ownership to all existing business tables. This migration is
+// additive, preserves every primary key, and defaults legacy writes to the
+// sole TopAvto tenant until all route SQL is tenant-scoped.
+ensureTenantColumns(db, topAvtoTenant.id);
+ensureTenantScopedProfileDocumentUniqueness(db);
+// Reinstall tenant ownership/FK guards on the rebuilt profile_documents table.
+ensureTenantColumns(db, topAvtoTenant.id, ["profile_documents"]);
+ensureTenantScopedCatalogCodes(db);
+// Rebuilds remove parent-side triggers; reinstall all cross-table guards afterwards.
+ensureTenantColumns(db, topAvtoTenant.id);
+
+db.prepare("INSERT OR IGNORE INTO tenant_settings(tenant_id,key,value) SELECT tenant_id,'loyalty_earn_percent',CAST(earn_percent AS TEXT) FROM loyalty_settings WHERE tenant_id=?").run(topAvtoTenant.id);
+db.prepare("INSERT OR IGNORE INTO tenant_settings(tenant_id,key,value) SELECT tenant_id,'loyalty_max_redeem_percent',CAST(max_redeem_percent AS TEXT) FROM loyalty_settings WHERE tenant_id=?").run(topAvtoTenant.id);
+
+

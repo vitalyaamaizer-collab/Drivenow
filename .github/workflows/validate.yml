@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - work/russian-market-audit
+      - "feature/**"
+      - "preview/topavto-integrated"
   pull_request:
     branches:
       - main
@@ -21,6 +23,8 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Run unit and tenant isolation tests
+        run: npm test
       - name: Check JavaScript syntax
         run: |
           node --check src/server.js
@@ -81,6 +85,7 @@ jobs:
           ADMIN_PASSWORD: ci-only-password
           PORT: 3210
         run: |
+          rm -f /tmp/drivenow-ci.sqlite /tmp/drivenow-ci.sqlite-shm /tmp/drivenow-ci.sqlite-wal /tmp/health.json /tmp/cars.json
           node src/server.js > /tmp/drivenow-server.log 2>&1 &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
@@ -91,5 +96,8 @@ jobs:
             sleep 1
           done
           node -e "const h=require('/tmp/health.json'); if(!h.ok) process.exit(1)"
-          curl --silent --fail http://127.0.0.1:3210/api/cars > /tmp/cars.json
+          if ! curl --silent --fail http://127.0.0.1:3210/api/cars > /tmp/cars.json; then
+            cat /tmp/drivenow-server.log
+            exit 1
+          fi
           node --input-type=module -e "import fs from 'node:fs'; const d=JSON.parse(fs.readFileSync('/tmp/cars.json')); if(d.cars.length!==11) throw new Error('Expected 11 TopAvto fleet cars'); if(d.cars.some(c=>c.pricePerDay<1000)) throw new Error('Car prices are not in RUB'); console.log('API health and 11 RUB-priced TopAvto fleet cars: OK')"

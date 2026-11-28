@@ -2,7 +2,7 @@ name: Dependency security audit
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "preview/topavto-integrated"]
   schedule:
     - cron: "23 5 * * 1"
 permissions:

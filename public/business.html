@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827"><title>Кабинет автопроката — TopAvto</title>
+<link rel="stylesheet" href="/css/business.css">
+</head>
+<body>
+<section id="loginView" class="login-wrap">
+ <form id="loginForm" class="login-card">
+  <div class="brand-mark">TOP<span>AVTO</span></div>
+  <div class="eyebrow">РАБОЧЕЕ ПРОСТРАНСТВО БИЗНЕСА</div>
+  <h1>Кабинет автопроката</h1>
+  <p class="muted">Войдите в аккаунт владельца или управляющего своей организации.</p>
+  <label for="login">Email или телефон</label><input id="login" autocomplete="username" required placeholder="Email или номер телефона">
+  <label for="password">Пароль</label><input id="password" type="password" autocomplete="current-password" required placeholder="Ваш пароль">
+  <label class="remember"><input id="remember" type="checkbox" checked> Оставаться в системе на этом устройстве</label>
+  <div id="loginError" class="error" role="alert"></div>
+  <button class="btn primary" type="submit">Войти в кабинет</button>
+ </form>
+</section>
+<div id="app" class="app hidden">
+ <aside class="sidebar">
+  <a class="brand" href="/business.html"><span class="brand-mark">TOP<span>AVTO</span></span><small>КАБИНЕТ БИЗНЕСА</small></a>
+  <div class="org-switcher"><span class="org-dot"></span><div><small>ВАША ОРГАНИЗАЦИЯ</small><strong id="sideOrgName">—</strong></div></div>
+  <nav>
+   <a class="active" href="/business.html"><span>⌂</span> Рабочий стол</a>
+   <a href="/admin.html?tab=bookings"><span>▤</span> Бронирования</a>
+   <a href="/admin.html?tab=cars"><span>▣</span> Автопарк</a>
+   <a href="/admin.html?tab=customers"><span>♙</span> Клиенты</a>
+   <a href="/admin.html?tab=staff"><span>♧</span> Сотрудники</a>
+   <a href="/admin.html?tab=finance"><span>₽</span> Финансы и отчёты</a>
+   <a href="/admin.html?tab=documents"><span>▧</span> Документы</a>
+  </nav>
+  <div class="sidebar-foot"><span class="status-dot"></span> Изолированное пространство организации</div>
+ </aside>
+ <main class="main">
+  <header class="topbar">
+   <div><div class="eyebrow">УПРАВЛЕНИЕ ОРГАНИЗАЦИЕЙ</div><h1 id="pageTitle">Рабочий стол</h1></div>
+   <div class="top-actions"><div class="user-chip"><span class="avatar" id="avatar">—</span><span><b id="userName">—</b><small id="userRole">—</small></span></div><button id="logout" class="btn ghost">Выйти</button></div>
+  </header>
+  <div class="content">
+   <section class="welcome">
+    <div><div class="eyebrow light">ВАШ БИЗНЕС В TOPAVTO</div><h2 id="welcomeTitle">Добро пожаловать</h2><p>Здесь собраны управление компанией, команда и основные рабочие разделы автопроката.</p></div>
+    <a class="btn white" href="/admin.html">Открыть управление автопрокатом <span>→</span></a>
+   </section>
+   <section class="stats" id="stats">
+    <article class="stat"><span>Автомобили в парке</span><b id="carsCount">—</b><small id="carsNote">активных</small></article>
+    <article class="stat"><span>Бронирования</span><b id="bookingsCount">—</b><small id="bookingsNote">всего заявок</small></article>
+    <article class="stat"><span>Ожидают проверки</span><b id="pendingCount">—</b><small>нужны действия управляющего</small></article>
+    <article class="stat"><span>Сотрудники</span><b id="teamCount">—</b><small>владелец и управляющие</small></article>
+   </section>
+   <div class="section-title"><div><h2>Рабочие разделы</h2><p>Каждый раздел показывает данные только вашей организации</p></div></div>
+   <section class="module-grid">
+    <a class="module" href="/admin.html?tab=bookings"><span class="module-icon red">▤</span><div><h3>Бронирования</h3><p>Заявки, подтверждения и календарь аренды</p></div><span class="arrow">→</span></a>
+    <a class="module" href="/admin.html?tab=cars"><span class="module-icon blue">▣</span><div><h3>Автопарк</h3><p>Автомобили, тарифы и доступность</p></div><span class="arrow">→</span></a>
+    <a class="module" href="/admin.html?tab=customers"><span class="module-icon purple">♙</span><div><h3>Клиенты</h3><p>Клиентская база и история обращений</p></div><span class="arrow">→</span></a>
+    <a class="module" href="/admin.html?tab=staff"><span class="module-icon green">♧</span><div><h3>Команда</h3><p>Аккаунты владельца и управляющих</p></div><span class="arrow">→</span></a>
+    <a class="module" href="/admin.html?tab=finance"><span class="module-icon amber">₽</span><div><h3>Финансы и отчёты</h3><p>Поступления, расходы и показатели бизнеса</p></div><span class="arrow">→</span></a>
+    <a class="module" href="/admin.html?tab=documents"><span class="module-icon slate">▧</span><div><h3>Документы</h3><p>Проверка документов по заявкам и клиентам</p></div><span class="arrow">→</span></a>
+   </section>
+   <section class="bottom-grid">
+    <article class="panel organization">
+     <div class="panel-heading"><div><div class="eyebrow">ПРОФИЛЬ БИЗНЕСА</div><h2>Моя организация</h2></div><span class="pill" id="tenantStatus">—</span></div>
+     <dl><div><dt>Название</dt><dd id="tenantName">—</dd></div><div><dt>Адрес кабинета</dt><dd id="tenantSlug">—</dd></div><div><dt>Тариф платформы</dt><dd id="tenantPlan">—</dd></div><div><dt>Подключена</dt><dd id="tenantCreated">—</dd></div></dl>
+     <div class="domain-block"><b>Адрес сайта автопроката</b><div id="domainList" class="muted">Пользовательский домен пока не подключён</div><small>Подключение домена и его проверка будут доступны после завершения настройки платформы.</small></div>
+    </article>
+    <article class="panel account">
+     <div class="panel-heading"><div><div class="eyebrow">ВАШ ДОСТУП</div><h2>Учётная запись</h2></div><span class="account-icon">●</span></div>
+     <div class="account-person"><span class="avatar large" id="accountAvatar">—</span><div><b id="accountName">—</b><small id="accountRole">—</small></div></div>
+     <dl><div><dt>Email</dt><dd id="accountEmail">—</dd></div><div><dt>Телефон</dt><dd id="accountPhone">—</dd></div><div><dt>Права</dt><dd id="accountPermissions">—</dd></div></dl>
+     <a class="text-link" href="/admin.html?tab=staff">Управление рабочими аккаунтами →</a>
+    </article>
+   </section>
+   <footer>TopAvto · Кабинет отдельного автопроката <span id="tenantFoot"></span></footer>
+  </div>
+ </main>
+</div>
+<script src="/js/business.js"></script>
+</body></html>
