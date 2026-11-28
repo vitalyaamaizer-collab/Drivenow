@@ -5,9 +5,9 @@ import { csvCell } from "../src/csv.js";
 test("CSV cells neutralize spreadsheet formulas after leading whitespace and control characters", () => {
   assert.equal(csvCell("=1+1"), "\"'=1+1\"");
   assert.equal(csvCell("   =1+1"), "\"'   =1+1\"");
-  assert.equal(csvCell("\t@SUM(A1:A2)"), "\"'\\t@SUM(A1:A2)\"");
-  assert.equal(csvCell("\r-1+2"), "\"'\\r-1+2\"");
-  assert.equal(csvCell("\uFEFF+cmd"), "\"'\\uFEFF+cmd\"");
+  assert.equal(csvCell("\t@SUM(A1:A2)"), "\"'\t@SUM(A1:A2)\"");
+  assert.equal(csvCell("\r-1+2"), "\"'\r-1+2\"");
+  assert.equal(csvCell("\uFEFF+cmd"), "\"'\uFEFF+cmd\"");
 });
 
 test("CSV cells quote and escape ordinary text without changing numeric values", () => {
