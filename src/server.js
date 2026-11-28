@@ -929,9 +929,9 @@ app.put("/api/admin/cars/:id",auth,admin,(req,res)=>{
 app.delete("/api/admin/cars/:id",auth,admin,(req,res)=>{
  const id=Number(req.params.id),car=db.prepare("SELECT id,active FROM cars WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
- const used=db.prepare("SELECT COUNT(*) count FROM bookings WHERE car_id=? AND status='confirmed'").get(id).count;
+ const used=db.prepare("SELECT COUNT(*) count FROM bookings WHERE tenant_id=? AND car_id=? AND status='confirmed'").get(req.tenant.tenantId,id).count;
  if(used)return res.status(409).json({error:"Есть активные бронирования. Сначала завершите или отмените их."});
- db.prepare("UPDATE cars SET active=0,archived_at=COALESCE(archived_at,CURRENT_TIMESTAMP) WHERE id=?").run(id);
+ db.prepare("UPDATE cars SET active=0,archived_at=COALESCE(archived_at,CURRENT_TIMESTAMP) WHERE id=? AND tenant_id=?").run(id,req.tenant.tenantId);
  writeAudit(req,"car.archive","car",id,{});
  res.json({ok:true,archived:true,message:"Автомобиль перемещён в архив. История и документы сохранены."});
 });
