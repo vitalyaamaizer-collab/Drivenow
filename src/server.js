@@ -1607,8 +1607,8 @@ app.patch("/api/admin/incidents/:id/repair-status",auth,operationsAccess,(req,re
     repairExpenseId=Number(expense.lastInsertRowid);
    }
   }
-  db.prepare("UPDATE vehicle_incidents SET repair_status=?,repair_description=?,repair_actual_cost=CASE WHEN ? THEN ? ELSE repair_actual_cost END,repair_expense_id=?,repair_completed_at=?,repair_completed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
-   .run(p.data.status,description,completed?1:0,completed?actualRepairCost:0,repairExpenseId,completedAt,completed?req.user.id:null,id);
+  db.prepare("UPDATE vehicle_incidents SET repair_status=?,repair_description=?,repair_actual_cost=CASE WHEN ? THEN ? ELSE repair_actual_cost END,repair_expense_id=?,repair_completed_at=?,repair_completed_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?")
+   .run(p.data.status,description,completed?1:0,completed?actualRepairCost:0,repairExpenseId,completedAt,completed?req.user.id:null,id,req.tenant.tenantId);
   return {maintenanceId,repairExpenseId};
  })();
  writeAudit(req,"incident.repair_status.update","vehicle_incident",id,{repairStatus:p.data.status,descriptionUpdated:typeof p.data.repairDescription==="string",blocksBooking:shouldBlock,maintenanceId:result.maintenanceId,blockStartDate:p.data.blockStartDate||null,blockEndDate:p.data.blockEndDate||null,actualRepairCost:completed?actualRepairCost:undefined,repairExpenseId:result.repairExpenseId});
@@ -1765,7 +1765,7 @@ app.post("/api/admin/expenses",auth,financeAccess,(req,res)=>{
   description:z.string().trim().min(2).max(500)
  }).safeParse(req.body);
  if(!p.success||!isDateOnly(p.data?.expenseDate))return res.status(400).json({error:"Проверьте автомобиль, категорию, дату, сумму и описание"});
- if(!db.prepare("SELECT id FROM cars WHERE id=?").get(p.data.carId))return res.status(404).json({error:"Автомобиль не найден"});
+ if(!db.prepare("SELECT id FROM cars WHERE id=? AND tenant_id=?").get(p.data.carId,req.tenant.tenantId))return res.status(404).json({error:"Автомобиль не найден"});
  const r=db.prepare("INSERT INTO vehicle_expenses(car_id,category,expense_date,amount,description,created_by) VALUES(?,?,?,?,?,?)")
   .run(p.data.carId,p.data.category,p.data.expenseDate,p.data.amount,p.data.description,req.user.id);
  const expenseId=Number(r.lastInsertRowid);writeAudit(req,"expense.create","vehicle_expense",expenseId,{carId:p.data.carId,category:p.data.category,expenseDate:p.data.expenseDate,amount:p.data.amount});
