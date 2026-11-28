@@ -893,25 +893,25 @@ const carSchema=z.object({
  seats:z.number().int().min(1).max(12), imageUrl:z.string().url().max(1000), active:z.boolean().optional().default(true)
 });
 app.get("/api/admin/overview",auth,admin,(req,res)=>{
- const totals=db.prepare(`SELECT COUNT(*) total, SUM(status='confirmed') active, SUM(status='completed') completed, SUM(status='cancelled') cancelled, COALESCE(SUM(CASE WHEN status IN ('confirmed','completed') THEN total_price ELSE 0 END),0) bookedRevenue FROM bookings`).get();
- const paid=db.prepare("SELECT COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))),0) paidRevenue FROM payments p WHERE p.status IN ('paid','refunded')").get();
- const customers=db.prepare("SELECT COUNT(*) count FROM users WHERE role='customer'").get().count;
- const cars=db.prepare("SELECT COUNT(*) total,SUM(active=1) active FROM cars").get();
- const occupied=db.prepare(`SELECT COALESCE(SUM(MAX(0,julianday(MIN(end_date,date('now','+1 day')))-julianday(MAX(start_date,date('now','-29 days'))))),0) bookedDays FROM bookings WHERE status IN ('confirmed','completed') AND start_date<date('now','+1 day') AND end_date>date('now','-29 days')`).get().bookedDays;
+ const totals=db.prepare(`SELECT COUNT(*) total, SUM(status='confirmed') active, SUM(status='completed') completed, SUM(status='cancelled') cancelled, COALESCE(SUM(CASE WHEN status IN ('confirmed','completed') THEN total_price ELSE 0 END),0) bookedRevenue FROM bookings WHERE tenant_id=?`).get(req.tenant.tenantId);
+ const paid=db.prepare("SELECT COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))),0) paidRevenue FROM payments p WHERE p.tenant_id=? AND p.status IN ('paid','refunded')").get(req.tenant.tenantId);
+ const customers=db.prepare("SELECT COUNT(*) count FROM tenant_memberships WHERE tenant_id=? AND tenant_role='customer' AND status='active'").get(req.tenant.tenantId).count;
+ const cars=db.prepare("SELECT COUNT(*) total,SUM(active=1) active FROM cars WHERE tenant_id=?").get(req.tenant.tenantId);
+ const occupied=db.prepare(`SELECT COALESCE(SUM(MAX(0,julianday(MIN(end_date,date('now','+1 day')))-julianday(MAX(start_date,date('now','-29 days'))))),0) bookedDays FROM bookings WHERE tenant_id=? AND status IN ('confirmed','completed') AND start_date<date('now','+1 day') AND end_date>date('now','-29 days')`).get(req.tenant.tenantId).bookedDays;
  const fleetSize=Number(cars.active||0),utilization=fleetSize?Math.min(100,Math.round(occupied/(fleetSize*30)*100)):0;
- const recent=db.prepare("SELECT b.id,b.start_date startDate,b.end_date endDate,b.total_price totalPrice,b.status,b.customer_name customerName,c.name carName FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 6").all();
- const monthly=db.prepare(`SELECT strftime('%Y-%m',p.paid_at) month,COUNT(*) bookings,COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))),0) revenue FROM payments p WHERE p.status IN ('paid','refunded') AND p.paid_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',p.paid_at) ORDER BY month`).all();
+ const recent=db.prepare("SELECT b.id,b.start_date startDate,b.end_date endDate,b.total_price totalPrice,b.status,b.customer_name customerName,c.name carName FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? ORDER BY b.created_at DESC LIMIT 6").all(req.tenant.tenantId);
+ const monthly=db.prepare(`SELECT strftime('%Y-%m',p.paid_at) month,COUNT(*) bookings,COALESCE(SUM(MAX(0,p.amount-COALESCE((SELECT SUM(r.amount) FROM payment_refunds r WHERE r.payment_id=p.id AND r.status='processed'),0))),0) revenue FROM payments p WHERE p.tenant_id=? AND p.status IN ('paid','refunded') AND p.paid_at>=date('now','-5 months') GROUP BY strftime('%Y-%m',p.paid_at) ORDER BY month`).all();
  const today=new Date().toISOString().slice(0,10);
  const operations={
-  pendingApprovals:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE status='confirmed' AND review_status='pending'").get().count||0),
-  pickupsToday:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE status='confirmed' AND review_status='approved' AND start_date=?").get(today).count||0),
-  returnsToday:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE status='confirmed' AND review_status='approved' AND end_date=?").get(today).count||0),
-  overdueReturns:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE status='confirmed' AND review_status='approved' AND end_date<?").get(today).count||0),
-  openIncidents:Number(db.prepare("SELECT COUNT(*) count FROM vehicle_incidents WHERE status IN ('reported','charged')").get().count||0),
-  repairsInProgress:Number(db.prepare("SELECT COUNT(*) count FROM vehicle_incidents WHERE repair_status IN ('planned','in_progress')").get().count||0),
-  overdueMaintenance:Number(db.prepare("SELECT COUNT(*) count FROM vehicle_maintenance WHERE status='planned' AND due_date<?").get(today).count||0),
-  unpaidPenalties:Number(db.prepare("SELECT COUNT(*) count FROM penalties WHERE status='unpaid'").get().count||0),
-  unpaidPenaltyAmount:Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE status='unpaid'").get().total||0)
+  pendingApprovals:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE tenant_id=? AND status='confirmed' AND review_status='pending'").get(req.tenant.tenantId).count||0),
+  pickupsToday:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE tenant_id=? AND status='confirmed' AND review_status='approved' AND start_date=?").get(req.tenant.tenantId,today).count||0),
+  returnsToday:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE tenant_id=? AND status='confirmed' AND review_status='approved' AND end_date=?").get(req.tenant.tenantId,today).count||0),
+  overdueReturns:Number(db.prepare("SELECT COUNT(*) count FROM bookings WHERE tenant_id=? AND status='confirmed' AND review_status='approved' AND end_date<?").get(req.tenant.tenantId,today).count||0),
+  openIncidents:Number(db.prepare("SELECT COUNT(*) count FROM vehicle_incidents WHERE tenant_id=? AND status IN ('reported','charged')").get(req.tenant.tenantId).count||0),
+  repairsInProgress:Number(db.prepare("SELECT COUNT(*) count FROM vehicle_incidents WHERE tenant_id=? AND repair_status IN ('planned','in_progress')").get(req.tenant.tenantId).count||0),
+  overdueMaintenance:Number(db.prepare("SELECT COUNT(*) count FROM vehicle_maintenance WHERE tenant_id=? AND status='planned' AND due_date<?").get(req.tenant.tenantId,today).count||0),
+  unpaidPenalties:Number(db.prepare("SELECT COUNT(*) count FROM penalties WHERE tenant_id=? AND status='unpaid'").get(req.tenant.tenantId).count||0),
+  unpaidPenaltyAmount:Number(db.prepare("SELECT COALESCE(SUM(amount),0) total FROM penalties WHERE tenant_id=? AND status='unpaid'").get(req.tenant.tenantId).total||0)
  };
  res.json({bookings:{...totals,...paid},customers,cars,utilization,recent,monthly,operations});
 });
