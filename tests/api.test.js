@@ -64,6 +64,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       BACKUP_ENCRYPTION_KEY: backupEncryptionKey,
       BACKUP_JOB_TOKEN: backupJobToken,
       ADMIN_EMAIL: "admin@example.test",
+      ADMIN_PHONE: "+79990000001",
       ADMIN_PASSWORD: "test-admin-password-123",
       TBANK_TERMINAL_KEY: "test-terminal",
       TBANK_PASSWORD: "test-password",
@@ -269,7 +270,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const adminLogin = await call("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({
-      email: "admin@example.test",
+      phone: "+79990000001",
       password: "test-admin-password-123",
       remember: false
     })
