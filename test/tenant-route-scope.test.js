@@ -314,3 +314,9 @@ test("platform operator console uses only platform-scoped endpoints", () => {
   const me = section('app.get("/api/platform/auth/me"', 'app.post("/api/platform/auth/change-password"');
   assert.match(me, /mustChangePassword/);
 });
+
+
+test("platform authentication has its own brute-force rate limit", () => {
+  assert.match(server, /app\.use\("\/api\/platform\/auth",rateLimit\(/);
+  assert.match(server, /PLATFORM_AUTH_RATE_LIMIT\|\|10/);
+});
