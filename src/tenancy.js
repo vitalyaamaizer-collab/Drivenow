@@ -98,7 +98,7 @@ export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TE
   if (!rawHost) {
     throw new TenantContextError("TENANT_HOST_REQUIRED", 400, "Не удалось определить адрес автопроката");
   }
-  const host = normalizeTenantHostname(rawHost) || (process.env.NODE_ENV === "development" && ["localhost", "127.0.0.1", "::1"].includes(rawHost) ? rawHost : "");
+  const host = normalizeTenantHostname(rawHost) || (["development", "test"].includes(process.env.NODE_ENV) && ["localhost", "127.0.0.1", "::1"].includes(rawHost) ? rawHost : "");
   if (!host) {
     throw new TenantContextError("TENANT_HOST_REQUIRED", 400, "Не удалось определить корректный адрес автопроката");
   }
