@@ -204,6 +204,6 @@ test("T-Bank webhook resolves the payment through its tenant-owned booking and o
 });
 
 test("vehicle inspection photo counts are correlated to the parent event tenant", () => {
-  const history = section('app.get("/api/admin/cars/:id/history"', 'app.get("/api/admin/cars/:id/documents"');
+  const history = section('app.get("/api/admin/cars/:id/profile"', 'app.get("/api/admin/cars/:id/documents"');
   assert.match(history, /vehicle_event_photos p WHERE p\.tenant_id=e\.tenant_id AND p\.vehicle_event_id=e\.id/);
 });
