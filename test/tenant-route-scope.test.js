@@ -241,6 +241,17 @@ test("T-Bank webhook resolves the payment through its tenant-owned booking and o
   assert.doesNotMatch(webhook, /payment\.status!==\"paid\"/);
 });
 
+test("payment status polling is scoped to the requesting tenant and settles only once", () => {
+  const route = section('app.get("/api/bookings/:id/payment"', 'app.get("/api/bookings/:id/contract"');
+  assert.match(route, /bookings WHERE id=\? AND tenant_id=\? AND user_id=\?/);
+  assert.match(route, /payments WHERE tenant_id=\? AND booking_id=\?/);
+  assert.match(route, /UPDATE payments SET status='paid'.*WHERE id=\? AND tenant_id=\? AND status='pending'/);
+  assert.match(route, /if\(settled\.changes\)/);
+  assert.match(route, /awardLoyaltyForBooking\(b\.id,req\.tenant\.tenantId\)/);
+  assert.match(route, /notifyAdmin\([\s\S]*req\.tenant\.tenantId\)/);
+  assert.match(route, /UPDATE payments SET status='failed'.*WHERE id=\? AND tenant_id=\? AND status='pending'/);
+});
+
 test("vehicle inspection photo counts are correlated to the parent event tenant", () => {
   const history = section('app.get("/api/admin/cars/:id/profile"', 'app.get("/api/admin/cars/:id/documents"');
   assert.match(history, /vehicle_event_photos p WHERE p\.tenant_id=e\.tenant_id AND p\.vehicle_event_id=e\.id/);
