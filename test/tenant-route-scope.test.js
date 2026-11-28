@@ -448,6 +448,13 @@ test("platform domain onboarding is exposed once in the operator interface", () 
 
 
 test("second-tenant onboarding and access require a clean isolation preflight", () => {
+  const readinessRoute = section('app.get("/api/platform/readiness"', 'app.get("/api/platform/tenants"');
+  assert.match(readinessRoute, /platformAuth,platformAdmin/);
+  assert.match(readinessRoute, /getTenantIsolationBlockers\(db\)/);
+  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  assert.match(page, /Готовность к подключению второго автопроката/);
+  assert.ok(page.includes('api("/readiness")'));
+  assert.match(page, /refreshReadiness/);
   const readiness = fs.readFileSync(path.join(here, "../src/tenant-readiness.js"), "utf8");
   assert.match(readiness, /TENANT_OWNED_TABLES/);
   assert.match(readiness, /tenant_id default/);
