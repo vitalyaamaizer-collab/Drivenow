@@ -164,7 +164,6 @@ function platformAuth(req,res,next){
   if(!user||!user.isActive||(p.tokenVersion??0)!==user.tokenVersion)return res.status(401).json({error:"Сессия оператора недействительна"});
   const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(user.id);
   if(!access)return res.status(403).json({error:"Доступ оператора отозван"});
-  if(user.mustChangePassword)return res.status(403).json({error:"Сначала смените временный пароль"});
   req.user=user;next();
  }catch{return res.status(401).json({error:"Сессия оператора истекла"});}
 }
@@ -183,8 +182,22 @@ app.post("/api/platform/auth/logout",platformAuth,(req,res)=>{
  res.clearCookie("drivenow_platform_session",{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform"});
  res.json({ok:true});
 });
+
+app.post("/api/platform/auth/change-password",platformAuth,(req,res)=>{
+ const p=z.object({currentPassword:z.string().min(8).max(100),newPassword:z.string().min(12).max(100)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Новый пароль должен содержать не менее 12 символов"});
+ const row=db.prepare("SELECT password_hash,token_version FROM users WHERE id=?").get(req.user.id);
+ if(!row||!bcrypt.compareSync(p.data.currentPassword,row.password_hash))return res.status(400).json({error:"Текущий пароль указан неверно"});
+ if(p.data.currentPassword===p.data.newPassword)return res.status(400).json({error:"Новый пароль должен отличаться от текущего"});
+ const nextVersion=row.token_version+1;
+ db.prepare("UPDATE users SET password_hash=?,token_version=?,must_change_password=0 WHERE id=?").run(bcrypt.hashSync(p.data.newPassword,12),nextVersion,req.user.id);
+ const token=jwt.sign({sub:req.user.id,scope:"platform",tokenVersion:nextVersion},process.env.JWT_SECRET,{expiresIn:"8h",issuer:"drivenow-api"});
+ res.cookie("drivenow_platform_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform",maxAge:8*60*60*1000});
+ res.json({ok:true});
+});
 app.get("/api/platform/auth/me",platformAuth,(req,res)=>res.json({user:{id:req.user.id,name:req.user.name,email:req.user.email,role:"platform_admin"}}));
 const platformAdmin=(req,res,next)=>{
+ if(req.user.mustChangePassword)return res.status(403).json({error:"Сначала смените временный пароль"});
  const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(req.user.id);
  return access?next():res.status(403).json({error:"Доступ только оператору платформы"});
 };
