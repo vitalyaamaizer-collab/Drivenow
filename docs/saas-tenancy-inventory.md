@@ -264,3 +264,9 @@ Remaining blockers include vehicle handover/return events and photos, incidents,
 - Refund request creation, review, totals, payment status updates, reconciliation, and CSV export use tenant-scoped payment/refund rows. Refund aggregates correlate `payment_refunds.tenant_id` with the parent payment tenant.
 - T-Bank notification now resolves a payment only through its tenant-owned booking, and only transitions a payment from `pending` to `paid` or `failed`. Repeated or late notifications cannot change an already-paid, refunded, or failed payment, and side effects/notifications run only when the guarded update changes a row.
 - A regression assertion covers the webhook join and guarded status transition. This is a static/source-level regression test; full CI and the complete Node test suite remain unverified.
+
+
+### Inspection photos and odometer history follow-up
+- Corrected the fleet vehicle-profile inspection photo count: the child photo aggregate now matches both `vehicle_event_photos.tenant_id` and its parent event tenant, as well as the event ID. This closes a cross-tenant aggregate leak where colliding legacy event IDs could inflate another tenant's photo count.
+- Re-audited inspection photo retrieval and upload paths: photo rows are selected by tenant plus event/photo ID, and new photo/correction rows are inserted with the active tenant ID. Odometer correction lookups correlate the correction tenant to the parent event tenant.
+- Added a source-level regression assertion for the photo-count correlation. Runtime integration tests and CI remain pending; this does not authorize second-tenant onboarding.
