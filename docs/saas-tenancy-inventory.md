@@ -288,3 +288,11 @@ Remaining blockers include vehicle handover/return events and photos, incidents,
 - The staff portal sends the `X-TopAvto-Portal: staff` selector on authenticated requests, so the correct cookie is read. Membership role remains authoritative; global `users.role` is not used to grant tenant staff permissions.
 
 - Password-change session refresh now also selects customer vs staff cookie from the current `tenantRole`, not the legacy global `staffRole` field. This avoids misclassifying a user who is staff in one tenant and a customer in another.
+
+
+### Tenant-local staff membership linking
+
+- Added an authenticated owner/manager endpoint to attach an existing active customer account to the current tenant as an owner or manager. The target is resolved by its globally unique email; a global administrator account is rejected, and an existing membership in the same tenant returns a conflict.
+- The operation creates only a `tenant_memberships` row. It does not change the account's global role, password, or global active state, so the same identity can hold different tenant-local roles in separate organizations.
+- Staff role and membership status updates now rely on the current tenant membership and ordinary customer account type, not the legacy global `users.staff_role` marker. This removes a blocker for users who are linked to a second tenant without modifying their global profile.
+- The API endpoint has a source-level regression test. The admin interface does not yet expose an account-linking workflow; invitation delivery, acceptance, and self-service tenant switching remain unimplemented. Do not treat this backend endpoint as a complete tenant onboarding flow.
