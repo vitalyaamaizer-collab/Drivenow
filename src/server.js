@@ -1204,18 +1204,18 @@ app.patch("/api/admin/documents/:id/review",auth,admin,(req,res)=>{
 });
 app.post("/api/bookings/:id/checkout",auth,async(req,res)=>{
  const bookingId=Number(req.params.id);
- const b=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id WHERE b.id=? AND b.user_id=?").get(bookingId,req.user.id);
+ const b=db.prepare("SELECT b.*,c.name car_name FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.id=? AND b.tenant_id=? AND b.user_id=?").get(bookingId,req.tenant.tenantId,req.user.id);
  if(!b)return res.status(404).json({error:"Бронирование не найдено"});
  if(b.status!=="confirmed"||b.review_status!=="approved")return res.status(409).json({error:"Оплата станет доступна после проверки документов и подтверждения бронирования администратором"});
  if(requireApprovedDocuments()){const missing=missingApprovedDocuments(bookingId,req.tenant.tenantId);if(missing.length)return res.status(409).json({error:"Перед оплатой дождитесь проверки паспорта и водительского удостоверения",missingDocuments:missing});}
- const paid=db.prepare("SELECT id FROM payments WHERE booking_id=? AND status='paid' LIMIT 1").get(bookingId);
+ const paid=db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(req.tenant.tenantId,bookingId);
  if(paid)return res.status(409).json({error:"Это бронирование уже оплачено"});
  if(!tbankConfigured())return res.status(503).json({error:"Оплата Т-Банком пока не настроена. Добавьте ключи тестового терминала в Render."});
- const pending=db.prepare("SELECT payment_url FROM payments WHERE booking_id=? AND provider='tbank' AND status='pending' AND payment_url IS NOT NULL AND created_at>=datetime('now','-23 hours') ORDER BY id DESC LIMIT 1").get(bookingId);
+ const pending=db.prepare("SELECT payment_url FROM payments WHERE tenant_id=? AND booking_id=? AND provider='tbank' AND status='pending' AND payment_url IS NOT NULL AND created_at>=datetime('now','-23 hours') ORDER BY id DESC LIMIT 1").get(req.tenant.tenantId,bookingId);
  if(pending?.payment_url)return res.json({checkoutUrl:pending.payment_url,reused:true});
  let paymentId;
  try{
-  const insert=db.prepare("INSERT INTO payments(booking_id,user_id,provider,amount,currency,status) VALUES(?,?,'tbank',?,'RUB','pending')").run(bookingId,req.user.id,b.total_price);
+  const insert=db.prepare("INSERT INTO payments(tenant_id,booking_id,user_id,provider,amount,currency,status) VALUES(?,?,?,'tbank',?,'RUB','pending')").run(req.tenant.tenantId,bookingId,req.user.id,b.total_price);
   paymentId=Number(insert.lastInsertRowid);
   const orderId="DN-"+bookingId+"-"+paymentId;
   const base=(process.env.PUBLIC_BASE_URL||"https://drivenow-ce36.onrender.com").replace(/\/$/,"");
