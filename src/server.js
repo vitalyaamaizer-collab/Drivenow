@@ -113,10 +113,10 @@ function auth(req,res,next){
   req.user=u;next();
  }catch{return res.status(401).json({error:"Сессия истекла. Войдите снова"});}
 }
-const hasFullStaffAccess=user=>user?.role==="admin"||["owner","manager"].includes(user?.staffRole);
-const admin=(req,res,next)=>hasFullStaffAccess(req.user)?next():res.status(403).json({error:"Недостаточно прав"});
+const hasFullStaffAccess=req=>["owner","manager"].includes(req?.tenant?.tenantRole);
+const admin=(req,res,next)=>hasFullStaffAccess(req)?next():res.status(403).json({error:"Недостаточно прав"});
 const requireStaff=(...roles)=>(req,res,next)=>{
- const role=req.user.role==="admin"?"owner":req.user.staffRole;
+ const role=req.tenant?.tenantRole;
  if(role==="owner"||role==="manager"||roles.includes(role))return next();
  return res.status(403).json({error:"Недостаточно прав для этой операции"});
 };
@@ -126,7 +126,7 @@ const fleetAccess=requireStaff("manager");
 const fleetReadAccess=requireStaff("manager");
 const writeAudit=(req,action,entityType,entityId,details={})=>{
  try{
-  const actor=req?.user||null,actorRole=actor?(actor.role==="admin"?"owner":actor.staffRole||actor.role):"system";
+  const actor=req?.user||null,actorRole=actor?(req?.tenant?.tenantRole||actor.role):"system";
   db.prepare("INSERT INTO audit_logs(actor_user_id,actor_role,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
    .run(actor?.id??null,actorRole,action,entityType,String(entityId??""),JSON.stringify(details||{}));
   if(req)req.auditLogged=true;
@@ -314,8 +314,8 @@ app.get("/api/admin/audit/export",auth,admin,(req,res)=>{
  res.send("\uFEFF"+lines.join("\r\n"));
 });
 app.get("/api/admin/staff",auth,admin,(req,res)=>{
- const staff=db.prepare("SELECT id,name,email,phone,CASE WHEN role='admin' THEN 'owner' ELSE COALESCE(staff_position,staff_role) END staffRole,is_active isActive,created_at createdAt,(role='admin') isProtected FROM users WHERE role='admin' OR staff_role IS NOT NULL ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END,name")
-  .all().map(user=>({...user,isActive:!!user.isActive,isProtected:!!user.isProtected}));
+ const staff=db.prepare("SELECT u.id,u.name,u.email,u.phone,tm.tenant_role staffRole,CASE WHEN tm.status='active' AND u.is_active=1 THEN 1 ELSE 0 END isActive,u.created_at createdAt,(u.role='admin') isProtected FROM tenant_memberships tm JOIN users u ON u.id=tm.user_id WHERE tm.tenant_id=? AND tm.tenant_role IN ('owner','manager') ORDER BY CASE WHEN tm.tenant_role='owner' THEN 0 ELSE 1 END,u.name")
+  .all(req.tenant.tenantId).map(user=>({...user,isActive:!!user.isActive,isProtected:!!user.isProtected}));
  res.json({staff});
 });
 app.post("/api/admin/staff",auth,admin,(req,res)=>{
@@ -340,21 +340,21 @@ app.post("/api/admin/staff",auth,admin,(req,res)=>{
 app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
  const p=z.object({staffRole:z.enum(["owner","manager"])}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Допустимые типы аккаунта: владелец или управляющий"});
- const r=db.prepare("UPDATE users SET staff_position=?,token_version=token_version+1 WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
+ const r=db.prepare("UPDATE tenant_memberships SET tenant_role=? WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager')").run(p.data.staffRole,req.tenant.tenantId,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Рабочий аккаунт не найден"});
- db.prepare("UPDATE tenant_memberships SET tenant_role=? WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager')").run(p.data.staffRole,req.tenant.tenantId,Number(req.params.id));
  writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:true,tenantId:req.tenant.tenantId});
  res.json({ok:true,staffRole:p.data.staffRole,sessionsRevoked:true});
 });
 app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
  const p=z.object({active:z.boolean()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите корректный статус учётной записи"});
- const id=Number(req.params.id),staff=db.prepare("SELECT id,is_active isActive FROM users WHERE id=? AND staff_role IS NOT NULL AND role='customer'").get(id);
+ const id=Number(req.params.id),staff=db.prepare("SELECT status FROM tenant_memberships WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager')").get(req.tenant.tenantId,id);
  if(!staff)return res.status(404).json({error:"Рабочий аккаунт не найден"});
- if(!!staff.isActive===p.data.active)return res.json({ok:true,active:p.data.active,unchanged:true});
- db.prepare("UPDATE users SET is_active=?,token_version=token_version+1 WHERE id=?").run(p.data.active?1:0,id);
- writeAudit(req,"staff.status.update","staff",id,{active:p.data.active,sessionsRevoked:true});
- res.json({ok:true,active:p.data.active,sessionsRevoked:true});
+ const currentActive=staff.status==="active";
+ if(currentActive===p.data.active)return res.json({ok:true,active:p.data.active,unchanged:true});
+ db.prepare("UPDATE tenant_memberships SET status=? WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager')").run(p.data.active?"active":"suspended",req.tenant.tenantId,id);
+ writeAudit(req,"staff.status.update","staff",id,{active:p.data.active,tenantId:req.tenant.tenantId});
+ res.json({ok:true,active:p.data.active});
 });
 
 const normalizeRuPhone=value=>{let d=String(value||"").replace(/\D/g,"");if(d.length===11&&d[0]==="8")d="7"+d.slice(1);if(d.length===10)d="7"+d;return /^7\d{10}$/.test(d)?"+"+d:null;};
