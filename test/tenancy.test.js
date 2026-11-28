@@ -174,7 +174,7 @@ test("resolves a tenant only through an active verified domain record", () => {
   const fakeDb = {
     prepare(sql) {
       if (sql.includes("FROM tenant_domains")) {
-        return { get: host => host === "rent.example.ru" ? tenant : undefined };
+        return { get: host => host === "rent.example.ru" ? {...tenant,domainStatus:"active"} : undefined };
       }
       return { get: () => undefined, all: () => [] };
     }
