@@ -238,8 +238,16 @@ app.post("/api/platform/tenants/:id/domains",platformAuth,platformAdmin,(req,res
  }
  const token=crypto.randomBytes(24).toString("hex");
  try{
-  const result=db.prepare("INSERT INTO tenant_domains(tenant_id,hostname,verification_token,status) VALUES(?,?,?,'pending')").run(tenantId,hostname,token);
-  const id=Number(result.lastInsertRowid);
+  const existing=db.prepare("SELECT id,status FROM tenant_domains WHERE hostname=? COLLATE NOCASE").get(hostname);
+  let id;
+  if(existing){
+   if(existing.status!=="disabled")return res.status(409).json({error:"Этот домен уже подключён или ожидает проверки"});
+   db.prepare("UPDATE tenant_domains SET tenant_id=?,verification_token=?,status='pending',created_at=CURRENT_TIMESTAMP,verified_at=NULL WHERE id=?").run(tenantId,token,existing.id);
+   id=existing.id;
+  }else{
+   const result=db.prepare("INSERT INTO tenant_domains(tenant_id,hostname,verification_token,status) VALUES(?,?,?,'pending')").run(tenantId,hostname,token);
+   id=Number(result.lastInsertRowid);
+  }
   writePlatformAudit(req,"platform.domain.add","tenant_domain",id,{tenantId,hostname});
   res.status(201).json({domain:{id,tenantId,hostname,status:"pending",verificationToken:token,txtRecordName:"_topavto-verification."+hostname}});
  }catch(error){
@@ -268,7 +276,7 @@ app.delete("/api/platform/domains/:id",platformAuth,platformAdmin,(req,res)=>{
  if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({error:"Некорректный идентификатор домена"});
  const domain=db.prepare("SELECT id,tenant_id tenantId,hostname,status FROM tenant_domains WHERE id=?").get(id);
  if(!domain)return res.status(404).json({error:"Домен не найден"});
- db.prepare("DELETE FROM tenant_domains WHERE id=?").run(id);
+ db.prepare("UPDATE tenant_domains SET status='disabled',verified_at=NULL WHERE id=?").run(id);
  writePlatformAudit(req,"platform.domain.remove","tenant_domain",id,{tenantId:domain.tenantId,hostname:domain.hostname,status:domain.status});
  res.json({ok:true,id});
 });
