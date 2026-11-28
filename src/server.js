@@ -361,7 +361,7 @@ app.patch("/api/platform/tenants/:id/status",platformAuth,platformAdmin,(req,res
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<=0||!p.success)return res.status(400).json({error:"Некорректная организация или статус"});
  if(db.prepare("SELECT id FROM tenants WHERE id=?").get(id)===undefined)return res.status(404).json({error:"Организация не найдена"});
- if(p.data.status==="active" && tenantRegistryCount()>1){
+ if(["active","trial"].includes(p.data.status) && tenantRegistryCount()>1){
   const blockers=secondTenantIsolationBlockers();
   if(blockers.length)return tenantIsolationBlockedResponse(res,blockers);
  }
