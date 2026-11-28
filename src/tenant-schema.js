@@ -16,11 +16,10 @@ export const TENANT_OWNED_TABLES = [
   "vehicle_document_alerts", "customer_notes"
 ];
 
-function dropTenantTriggersForRebuild(db, rebuiltTables) {
+function dropTenantTriggersForRebuild(db) {
   const triggers = db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger'").all();
   for (const trigger of triggers) {
     if (!String(trigger.name).startsWith("trg_")) continue;
-    const sql = String(trigger.sql || "");
     // Schema rebuilds can temporarily remove a parent table while SQLite
     // validates triggers on other tables. Drop the complete tenant guard set
     // for the duration of the rebuild, then recreate it from the live schema.
@@ -190,7 +189,7 @@ export function ensureTenantScopedProfileDocumentUniqueness(db) {
   });
   if (!legacyUnique || tenantUnique) return;
 
-  dropTenantTriggersForRebuild(db, ["profile_documents"]);
+  dropTenantTriggersForRebuild(db);
   const migrate = db.transaction(() => {
     db.exec(`
       CREATE TABLE profile_documents_tenant_new (
@@ -288,7 +287,7 @@ export function ensureTenantScopedCatalogCodes(db) {
 
   db.pragma("foreign_keys = OFF");
   try {
-    dropTenantTriggersForRebuild(db, needsRebuild);
+    dropTenantTriggersForRebuild(db);
     const migrate = db.transaction(() => {
       for (const table of needsRebuild) db.exec(definitions[table]);
     });
