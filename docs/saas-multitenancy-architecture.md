@@ -158,7 +158,7 @@ Read-only `tenancy:preflight` дополнительно проверяет на
 На feature branch добавлены защищённые API-операции:
 
 - `GET /api/platform/tenants` — список организаций и число активных членств без раскрытия клиентских документов и бизнес-данных.
-- `POST /api/platform/tenants` — создание организации в статусе `trial` и атомарное назначение существующего активного обычного аккаунта её первым владельцем.
+- `POST /api/platform/tenants` — создание организации в статусе `trial` и атомарное назначение первого владельца. Если активный обычный аккаунт с указанным email уже существует, он подключается; если нет — в той же транзакции создаётся аккаунт с одноразовым временным паролем и флагом обязательной смены пароля. Пароль возвращается только в ответе создания, не сохраняется в открытом виде и не попадает в журнал. Передача владельцу пока выполняется оператором вручную; email-доставка приглашений не подключена.
 - `PATCH /api/platform/tenants/:id/status` — перевод организации между `trial`, `active` и `suspended`.
 - `PATCH /api/platform/tenants/:id/plan` — ручное изменение plan code (`starter`, `business`, `pro`, `founding`). Это только метка тарифа: автоматическое выставление счетов, лимиты тарифов и биллинг ещё не реализованы.
 
@@ -214,3 +214,8 @@ Source-level regression tests проверяют, что platform login и middl
 ### Gate before enabling a second organization
 
 The current single-tenant compatibility migration adds `tenant_id` with a TopAvto default so legacy inserts cannot silently create unowned rows during the transition. That default is not acceptable once a second organization is active: an unscoped insert could otherwise land in TopAvto. The read-only `npm run tenancy:preflight` now reports every tenant-owned table's `tenant_id` default and raises a blocker if more than one active/trial tenant exists while any such default remains. Before activating a second organization, remove these defaults in a reviewed migration and confirm that all write paths pass an explicit tenant ID.
+
+
+### Выдача первого доступа владельцу tenant
+
+При создании новой организации оператор может указать имя и email нового владельца. Платформа генерирует случайный временный пароль, хранит только bcrypt-хеш, создаёт owner membership в одной транзакции и возвращает пароль ровно в ответе успешного создания. Владелец входит по email через рабочий вход; флаг must_change_password переводит его в обязательную смену пароля перед открытием рабочих функций. Если email уже принадлежит активному обычному аккаунту, платформа подключает его без изменения пароля. Автоматической отправки email/SMS пока нет: оператор должен безопасно передать одноразовый пароль владельцу.
