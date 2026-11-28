@@ -286,3 +286,5 @@ Remaining blockers include vehicle handover/return events and photos, incidents,
 ### Staff portal phone authentication
 - Staff portal login accepts the existing phone/password path as well as the legacy email/password path. When phone login resolves an active `owner` or `manager` membership, it issues the staff-session cookie (not the customer-session cookie); customer memberships continue to receive the customer-session cookie. The staff portal login field is text-based and explains both accepted identifiers.
 - The staff portal sends the `X-TopAvto-Portal: staff` selector on authenticated requests, so the correct cookie is read. Membership role remains authoritative; global `users.role` is not used to grant tenant staff permissions.
+
+- Password-change session refresh now also selects customer vs staff cookie from the current `tenantRole`, not the legacy global `staffRole` field. This avoids misclassifying a user who is staff in one tenant and a customer in another.
