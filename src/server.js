@@ -125,10 +125,11 @@ const financeAccess=requireStaff("manager");
 const fleetAccess=requireStaff("manager");
 const fleetReadAccess=requireStaff("manager");
 const writeAudit=(req,action,entityType,entityId,details={})=>{
+ if(!Number.isSafeInteger(Number(req?.tenant?.tenantId))||Number(req.tenant.tenantId)<=0)return;
  try{
   const actor=req?.user||null,actorRole=actor?(req?.tenant?.tenantRole||actor.role):"system";
   db.prepare("INSERT INTO audit_logs(tenant_id,actor_user_id,actor_role,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?,?)")
-   .run(req?.tenant?.tenantId??db.prepare("SELECT id FROM tenants WHERE slug='topavto'").get()?.id??1,actor?.id??null,actorRole,action,entityType,String(entityId??""),JSON.stringify(details||{}));
+   .run(req.tenant.tenantId,actor?.id??null,actorRole,action,entityType,String(entityId??""),JSON.stringify(details||{}));
   if(req)req.auditLogged=true;
  }catch(error){console.error("Audit log write failed:",error.message)}
 };
@@ -255,7 +256,7 @@ const createEncryptedBackup=async(req,res)=>{
   });
   await encryptBackupFile(archivePath,encryptedPath,process.env.BACKUP_ENCRYPTION_KEY);
   const stamp=new Date().toISOString().slice(0,10);
-  writeAudit(req,"backup.encrypted.create","backup",stamp,{encrypted:true,includesDatabase:true,includesPrivateUploads:true,delivery:req.path==="/api/internal/backup"?"automated":"manual"});
+  if(req.tenant?.tenantId)writeAudit(req,"backup.encrypted.create","backup",stamp,{encrypted:true,includesDatabase:true,includesPrivateUploads:true,delivery:"manual"});
   res.setHeader("Cache-Control","private, no-store");
   res.setHeader("Pragma","no-cache");
   res.setHeader("X-Content-Type-Options","nosniff");
