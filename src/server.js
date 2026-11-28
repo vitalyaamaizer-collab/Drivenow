@@ -560,41 +560,42 @@ app.get("/api/admin/audit/export",auth,admin,(req,res)=>{
  res.send("\uFEFF"+lines.join("\r\n"));
 });
 app.get("/api/admin/staff",auth,admin,(req,res)=>{
- const staff=db.prepare("SELECT u.id,u.name,u.email,u.phone,tm.tenant_role staffRole,CASE WHEN tm.status='active' AND u.is_active=1 THEN 1 ELSE 0 END isActive,u.created_at createdAt,(u.role='admin') isProtected FROM tenant_memberships tm JOIN users u ON u.id=tm.user_id WHERE tm.tenant_id=? AND tm.tenant_role IN ('owner','manager') ORDER BY CASE WHEN tm.tenant_role='owner' THEN 0 ELSE 1 END,u.name")
+ const staff=db.prepare("SELECT u.id,u.name,u.phone,u.phone_e164,tm.tenant_role staffRole,CASE WHEN tm.status='active' AND u.is_active=1 THEN 1 ELSE 0 END isActive,u.created_at createdAt,(u.role='admin') isProtected FROM tenant_memberships tm JOIN users u ON u.id=tm.user_id WHERE tm.tenant_id=? AND tm.tenant_role IN ('owner','manager') ORDER BY CASE WHEN tm.tenant_role='owner' THEN 0 ELSE 1 END,u.name")
   .all(req.tenant.tenantId).map(user=>({...user,isActive:!!user.isActive,isProtected:!!user.isProtected}));
  res.json({staff});
 });
 app.post("/api/admin/staff",auth,admin,(req,res)=>{
  const p=z.object({
   name:z.string().trim().min(2).max(80),
-  email:z.string().trim().email().max(160),
+  phone:z.string().trim().min(8).max(30),
   password:z.string().min(12).max(100),
-  phone:z.string().trim().max(30).optional().default(""),
   staffRole:z.enum(["owner","manager"])
  }).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль (не менее 12 символов) и тип аккаунта"});
- if(db.prepare("SELECT id FROM users WHERE email=?").get(p.data.email))return res.status(409).json({error:"Пользователь с таким email уже существует"});
+ const phone=p.success?normalizePhone(p.data.phone):null;
+ if(!p.success||!phone)return res.status(400).json({error:"Проверьте имя, международный номер телефона, пароль (не менее 12 символов) и тип аккаунта"});
+ if(db.prepare("SELECT id FROM users WHERE phone_e164=?").get(phone))return res.status(409).json({error:"Пользователь с таким номером уже существует"});
  const createStaff=db.transaction(()=>{
-  const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role,staff_position,must_change_password) VALUES(?,?,?,?, 'customer', 'manager', ?, 1)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
+  const r=db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role,staff_role,staff_position,must_change_password) VALUES(?,?,?,?,?, 'customer', 'manager', ?, 1)").run(p.data.name,internalEmailForPhone(phone),phone,phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
   const id=Number(r.lastInsertRowid);
   db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,?,'active')").run(req.tenant.tenantId,id,p.data.staffRole);
   return id;
  });
  const staffId=createStaff();writeAudit(req,"staff.create","staff",staffId,{staffRole:p.data.staffRole,tenantId:req.tenant.tenantId});
- res.status(201).json({staff:{id:staffId,name:p.data.name,email:p.data.email,phone:p.data.phone,staffRole:p.data.staffRole}});
+ res.status(201).json({staff:{id:staffId,name:p.data.name,phone,staffRole:p.data.staffRole}});
 });
 app.post("/api/admin/staff/link",auth,admin,(req,res)=>{
  const p=z.object({
-  email:z.string().trim().email().max(160),
+  phone:z.string().trim().min(8).max(30),
   staffRole:z.enum(["owner","manager"])
  }).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Укажите корректный email и роль сотрудника"});
- const target=db.prepare("SELECT id,name,email,phone,role,is_active FROM users WHERE email=? COLLATE NOCASE").get(p.data.email);
+ const phone=p.success?normalizePhone(p.data.phone):null;
+ if(!p.success||!phone)return res.status(400).json({error:"Укажите корректный международный номер телефона и роль сотрудника"});
+ const target=db.prepare("SELECT id,name,email,phone,phone_e164,role,is_active FROM users WHERE phone_e164=?").get(phone);
  if(!target||target.role!=="customer"||!target.is_active)return res.status(404).json({error:"Активный пользователь не найден"});
  if(db.prepare("SELECT 1 FROM tenant_memberships WHERE tenant_id=? AND user_id=?").get(req.tenant.tenantId,target.id))return res.status(409).json({error:"Пользователь уже подключён к этой организации"});
  db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,?,'active')").run(req.tenant.tenantId,target.id,p.data.staffRole);
  writeAudit(req,"staff.link","staff",target.id,{staffRole:p.data.staffRole,tenantId:req.tenant.tenantId});
- res.status(201).json({staff:{id:target.id,name:target.name,email:target.email,phone:target.phone,staffRole:p.data.staffRole}});
+ res.status(201).json({staff:{id:target.id,name:target.name,phone:target.phone||target.phone_e164,staffRole:p.data.staffRole}});
 });
 app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
  const p=z.object({staffRole:z.enum(["owner","manager"])}).safeParse(req.body);
