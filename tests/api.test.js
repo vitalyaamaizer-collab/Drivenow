@@ -45,6 +45,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   await new Promise((resolve,reject)=>tbankServer.listen(tbankPort,"127.0.0.1",resolve).once("error",reject));
   const base = `http://127.0.0.1:${port}`;
+  const tenantHost = `topavto.example.test:${port}`;
+  const tenantOrigin = `http://${tenantHost}`;
   const backupEncryptionKey = crypto.randomBytes(32).toString("base64");
   const backupJobToken = crypto.randomBytes(32).toString("hex");
   const server = spawn(process.execPath, ["src/server.js"], {
@@ -53,7 +55,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       ...process.env,
       NODE_ENV: "development",
       PORT: String(port),
-      CORS_ORIGIN: base,
+      CORS_ORIGIN: tenantOrigin,
       AUTH_RATE_LIMIT: "100",
       API_RATE_LIMIT: "1000",
       DATABASE_FILE: path.join(directory, "test.sqlite"),
@@ -93,8 +95,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     await new Promise(resolve => setTimeout(resolve, 150));
   }
   assert.equal(ready, true, `API did not start. Server output: ${logs}`);
-  const allowedCorsResponse = await fetch(base + "/api/health", { headers: { Origin: base } });
-  assert.equal(allowedCorsResponse.headers.get("access-control-allow-origin"), base, "configured application origin must receive CORS permission");
+  const allowedCorsResponse = await fetch(base + "/api/health", { headers: { Origin: tenantOrigin } });
+  assert.equal(allowedCorsResponse.headers.get("access-control-allow-origin"), tenantOrigin, "configured application origin must receive CORS permission");
   const rejectedCorsResponse = await fetch(base + "/api/health", { headers: { Origin: "https://untrusted.example.test" } });
   assert.equal(rejectedCorsResponse.headers.get("access-control-allow-origin"), null, "unlisted origins must not receive CORS permission");
   const healthHeaders = await fetch(base + "/api/health");
@@ -132,7 +134,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(malformedCspReport.status, 400, "CSP report endpoint must reject malformed payloads");
 
   const call = async (url, options = {}) => {
-    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    const headers = { "Content-Type": "application/json", Host: tenantHost, ...(options.headers || {}) };
     if (typeof headers.Authorization === "string" && headers.Authorization.startsWith("Bearer drivenow_")) {
       headers.Cookie = headers.Authorization.slice(7);
       delete headers.Authorization;
@@ -142,7 +144,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     }
     const requestOptions = { ...options };
     delete requestOptions.omitOrigin;
-    if (headers.Cookie && !options.omitOrigin) headers.Origin = new URL(base).origin;
+    if (headers.Cookie && !options.omitOrigin) headers.Origin = tenantOrigin;
     const response = await fetch(base + url, { ...requestOptions, headers });
     const body = await response.json().catch(() => ({}));
     body.apiReturnedToken = Object.hasOwn(body, "token");
