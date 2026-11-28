@@ -64,7 +64,7 @@ const allowedCorsOrigins=new Set((process.env.CORS_ORIGIN||"").split(",").map(or
 app.use(cors({origin:(origin,callback)=>callback(null,!!origin&&allowedCorsOrigins.has(origin))}));
 app.use(express.json({limit:"30kb",verify:(req,res,buf)=>{req.rawBody=Buffer.from(buf);}}));
 app.use("/api",(req,res,next)=>{
- const unsafe=!["GET","HEAD","OPTIONS"].includes(req.method),hasCookie=!!(req.headers.cookie||"").match(/(?:^|;\s*)(?:drivenow_customer_session|drivenow_staff_session|drivenow_admin_session)=/);
+ const unsafe=!["GET","HEAD","OPTIONS"].includes(req.method),hasCookie=!!(req.headers.cookie||"").match(/(?:^|;\s*)(?:drivenow_customer_session|drivenow_staff_session|drivenow_admin_session|drivenow_platform_session)=/);
  if(!unsafe||!hasCookie)return next();
  const origin=req.get("origin"),host=req.get("host");
  if(!origin||!host){return res.status(403).json({error:"Запрос отклонён: отсутствует проверка источника"});}
@@ -154,15 +154,45 @@ app.use("/api/admin",(req,res,next)=>{
  next();
 });
 
+function platformAuth(req,res,next){
+ const token=cookieValue(req,"drivenow_platform_session");
+ if(!token)return res.status(401).json({error:"Войдите в кабинет оператора платформы"});
+ try{
+  const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
+  if(p.scope!=="platform")return res.status(401).json({error:"Недействительная сессия оператора"});
+  const user=db.prepare("SELECT id,name,email,role,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE id=?").get(p.sub);
+  if(!user||!user.isActive||(p.tokenVersion??0)!==user.tokenVersion)return res.status(401).json({error:"Сессия оператора недействительна"});
+  const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(user.id);
+  if(!access)return res.status(403).json({error:"Доступ оператора отозван"});
+  if(user.mustChangePassword)return res.status(403).json({error:"Сначала смените временный пароль"});
+  req.user=user;next();
+ }catch{return res.status(401).json({error:"Сессия оператора истекла"});}
+}
+app.post("/api/platform/auth/login",(req,res)=>{
+ const p=z.object({email:z.string().trim().email().max(160),password:z.string().min(1).max(100)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
+ const user=db.prepare("SELECT id,name,email,role,password_hash,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE email=? COLLATE NOCASE").get(p.data.email);
+ if(!user||!user.isActive||!bcrypt.compareSync(p.data.password,user.password_hash))return res.status(401).json({error:"Неверные учётные данные"});
+ if(!db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(user.id))return res.status(403).json({error:"У аккаунта нет полномочий оператора платформы"});
+ const token=jwt.sign({sub:user.id,scope:"platform",tokenVersion:user.tokenVersion??0},process.env.JWT_SECRET,{expiresIn:"8h",issuer:"drivenow-api"});
+ res.cookie("drivenow_platform_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform",maxAge:8*60*60*1000});
+ res.json({user:{id:user.id,name:user.name,email:user.email,role:"platform_admin",mustChangePassword:!!user.mustChangePassword}});
+});
+app.post("/api/platform/auth/logout",platformAuth,(req,res)=>{
+ db.prepare("UPDATE users SET token_version=token_version+1 WHERE id=?").run(req.user.id);
+ res.clearCookie("drivenow_platform_session",{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform"});
+ res.json({ok:true});
+});
+app.get("/api/platform/auth/me",platformAuth,(req,res)=>res.json({user:{id:req.user.id,name:req.user.name,email:req.user.email,role:"platform_admin"}}));
 const platformAdmin=(req,res,next)=>{
  const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(req.user.id);
  return access?next():res.status(403).json({error:"Доступ только оператору платформы"});
 };
-app.get("/api/platform/tenants",auth,platformAdmin,(req,res)=>{
+app.get("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  const tenants=db.prepare("SELECT t.id,t.name,t.slug,t.status,t.plan_code planCode,t.created_at createdAt,(SELECT COUNT(*) FROM tenant_memberships m WHERE m.tenant_id=t.id AND m.status='active') activeMembers FROM tenants t ORDER BY t.id").all();
  res.json({tenants});
 });
-app.post("/api/platform/tenants",auth,platformAdmin,(req,res)=>{
+app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  const p=z.object({
   name:z.string().trim().min(2).max(120),
   slug:z.string().trim().toLowerCase().regex(/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/),
@@ -182,7 +212,7 @@ app.post("/api/platform/tenants",auth,platformAdmin,(req,res)=>{
  const tenantId=create();
  res.status(201).json({tenant:{id:tenantId,name:p.data.name,slug:p.data.slug,status:"trial",planCode:p.data.planCode,owner:{id:owner.id,name:owner.name,email:owner.email}},domainSetupRequired:true});
 });
-app.patch("/api/platform/tenants/:id/status",auth,platformAdmin,(req,res)=>{
+app.patch("/api/platform/tenants/:id/status",platformAuth,platformAdmin,(req,res)=>{
  const p=z.object({status:z.enum(["trial","active","suspended"])}).safeParse(req.body);
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<=0||!p.success)return res.status(400).json({error:"Некорректная организация или статус"});
