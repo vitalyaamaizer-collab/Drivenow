@@ -139,3 +139,55 @@ export function ensureTenantColumns(db, tenantId, tables = TENANT_OWNED_TABLES) 
 
   migrate();
 }
+
+
+/**
+ * Replace the legacy global (user_id, document_type) uniqueness rule with
+ * tenant-local uniqueness. IDs and existing file references are preserved.
+ * Called before ensureTenantColumns so the common tenant triggers are then
+ * installed on the rebuilt table.
+ */
+export function ensureTenantScopedProfileDocumentUniqueness(db) {
+  const columns = db.pragma("table_info(profile_documents)");
+  const names = new Set(columns.map(column => column.name));
+  if (!names.has("tenant_id")) {
+    throw new Error("profile_documents tenant_id migration must run first");
+  }
+  const indexes = db.prepare("PRAGMA index_list(profile_documents)").all();
+  const legacyUnique = indexes.some(index => {
+    if (!index.unique || !String(index.name).startsWith("sqlite_autoindex")) return false;
+    const fields = db.prepare(`PRAGMA index_info("${index.name}")`).all().map(row => row.name);
+    return fields.join(",") === "user_id,document_type";
+  });
+  const tenantUnique = indexes.some(index => {
+    if (!index.unique) return false;
+    const fields = db.prepare(`PRAGMA index_info("${index.name}")`).all().map(row => row.name);
+    return fields.join(",") === "tenant_id,user_id,document_type";
+  });
+  if (!legacyUnique || tenantUnique) return;
+
+  const migrate = db.transaction(() => {
+    db.exec(`
+      CREATE TABLE profile_documents_tenant_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        document_type TEXT NOT NULL CHECK(document_type IN ('passport','driver_license')),
+        original_name TEXT NOT NULL,
+        stored_name TEXT NOT NULL UNIQUE,
+        mime_type TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        tenant_id INTEGER NOT NULL,
+        UNIQUE(tenant_id,user_id,document_type)
+      );
+      INSERT INTO profile_documents_tenant_new
+        (id,user_id,document_type,original_name,stored_name,mime_type,created_at,tenant_id)
+      SELECT id,user_id,document_type,original_name,stored_name,mime_type,created_at,tenant_id
+      FROM profile_documents;
+      DROP TABLE profile_documents;
+      ALTER TABLE profile_documents_tenant_new RENAME TO profile_documents;
+      CREATE INDEX IF NOT EXISTS idx_profile_documents_user
+        ON profile_documents(tenant_id,user_id);
+    `);
+  });
+  migrate();
+}
