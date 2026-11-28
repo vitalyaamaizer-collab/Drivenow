@@ -151,3 +151,21 @@ Read-only `tenancy:preflight` дополнительно проверяет на
 ### `app_settings` key classification (read-only audit)
 - Audited every `app_settings` reference in `src/db.js` and `src/server.js`. Runtime request handlers do not read or write `app_settings`; its remaining keys are one-time platform migration markers (`topavto_fleet_v1`, `topavto_real_photos_v1`, `topavto_english_names_v1`, `currency_rub_migration_v1`, `tenant_loyalty_v1`) plus the legacy `require_approved_documents` value copied into TopAvto's `tenant_settings` during migration.
 - `app_settings` is therefore classified as a platform migration ledger, not a tenant-owned settings store or secret vault. Do not expose it through tenant APIs or copy migration markers to new tenants. The live document-verification setting is tenant-local in `tenant_settings`.
+
+
+## Первый backend-контур оператора платформы
+
+На feature branch добавлены защищённые API-операции:
+
+- `GET /api/platform/tenants` — список организаций и число активных членств без раскрытия клиентских документов и бизнес-данных.
+- `POST /api/platform/tenants` — создание организации в статусе `trial` и атомарное назначение существующего активного обычного аккаунта её первым владельцем.
+- `PATCH /api/platform/tenants/:id/status` — перевод организации между `trial`, `active` и `suspended`.
+
+Все три маршрута требуют отдельной активной записи в `platform_admins`; tenant owner/manager не получает эти права автоматически. Создание организации и membership владельца выполняются в одной транзакции. Новый tenant не получает копию автомобилей, клиентов, настроек или файлов TopAvto. Для публичного входа дополнительно требуется настроить DNS/TLS и точную запись в `TENANT_DOMAIN_MAP`; API возвращает `domainSetupRequired`.
+
+Ограничения текущего этапа:
+- Пока владелец должен заранее иметь обычную активную учётную запись; временные пароли, email-приглашения и их принятие не реализованы.
+- API оператора пока не имеет отдельного интерфейса в веб-панели.
+- Текущий общий auth middleware также требует у оператора активное членство хотя бы в одном tenant для получения сессии. Отдельный platform-only login/session без tenant membership ещё нужно реализовать; не считать операторский кабинет завершённым.
+- Список организаций показывает только реестр и агрегат активных членств; доступ к tenant-документам и содержимому бизнеса оператору не предоставляется этими маршрутами.
+- Никакой platform_admin не создаётся автоматически. Bootstrap первого оператора должен быть отдельной контролируемой операцией вне публичного API; нельзя добавлять секрет или роль через пользовательский запрос.
