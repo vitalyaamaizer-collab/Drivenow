@@ -738,9 +738,8 @@ app.get("/api/admin/cancellation-requests",auth,financeAccess,(req,res)=>{
   b.start_date startDate,b.end_date endDate,b.total_price totalPrice,b.status bookingStatus,
   u.name customerName,u.email customerEmail,c.name carName,
   p.id paymentId,p.amount paymentAmount,p.status paymentStatus
- FROM booking_cancellation_requests r JOIN bookings b ON b.id=r.booking_id AND b.tenant_id=r.tenant_id JOIN users u ON u.id=r.user_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE r.tenant_id=?
- LEFT JOIN payments p ON p.id=(SELECT p2.id FROM payments p2 WHERE p2.tenant_id=b.tenant_id AND p2.booking_id=b.id ORDER BY p2.id DESC LIMIT 1)
- ORDER BY r.created_at DESC,r.id DESC LIMIT 300`).all();
+ FROM booking_cancellation_requests r JOIN bookings b ON b.id=r.booking_id AND b.tenant_id=r.tenant_id JOIN users u ON u.id=r.user_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id LEFT JOIN payments p ON p.id=(SELECT p2.id FROM payments p2 WHERE p2.tenant_id=b.tenant_id AND p2.booking_id=b.id ORDER BY p2.id DESC LIMIT 1)
+ ORDER BY r.created_at DESC,r.id DESC LIMIT 300`).all(req.tenant.tenantId);
  res.json({requests});
 });
 app.patch("/api/admin/cancellation-requests/:id/status",auth,financeAccess,(req,res)=>{
@@ -755,13 +754,13 @@ app.patch("/api/admin/cancellation-requests/:id/status",auth,financeAccess,(req,
  if(p.data.status==="approved"){
   const today=new Date().toISOString().slice(0,10);
   if(booking.start_date<today)return res.status(409).json({error:"Дата начала аренды уже прошла"});
-  const payment=db.prepare("SELECT id,amount,status FROM payments WHERE tenant_id=? AND booking_id=? AND status IN ('paid','refunded') ORDER BY id DESC LIMIT 1").get(booking.id);
+  const payment=db.prepare("SELECT id,amount,status FROM payments WHERE tenant_id=? AND booking_id=? AND status IN ('paid','refunded') ORDER BY id DESC LIMIT 1").get(req.tenant.tenantId,booking.id);
   try{
    db.transaction(()=>{
     db.prepare("UPDATE bookings SET status='cancelled' WHERE id=? AND tenant_id=? AND status='confirmed'").run(booking.id,req.tenant.tenantId);
     db.prepare("UPDATE booking_cancellation_requests SET status='approved',reviewed_by=?,review_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='requested'").run(req.user.id,p.data.note,id,req.tenant.tenantId);
     if(payment?.status==="paid"){
-     const reserved=db.prepare("SELECT COALESCE(SUM(amount),0) amount FROM payment_refunds WHERE payment_id=? AND status IN ('requested','approved','processed')").get(payment.id).amount;
+     const reserved=db.prepare("SELECT COALESCE(SUM(amount),0) amount FROM payment_refunds WHERE tenant_id=? AND payment_id=? AND status IN ('requested','approved','processed')").get(req.tenant.tenantId,payment.id).amount;
      refundAmount=Math.max(0,payment.amount-Number(reserved||0));
      if(refundAmount>0){
       const result=db.prepare("INSERT INTO payment_refunds(tenant_id,payment_id,amount,reason,status,requested_by) VALUES(?,?,?,?,'requested',?)")
