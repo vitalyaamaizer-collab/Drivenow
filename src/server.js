@@ -1367,11 +1367,11 @@ app.get("/api/admin/operations",auth,operationsAccess,(req,res)=>{
  const rows=db.prepare(`SELECT b.id bookingId,b.start_date startDate,b.end_date endDate,b.status bookingStatus,b.review_status reviewStatus,b.customer_name customerName,c.name carName,c.id carId,
  (SELECT json_group_array(json_object('id',e.id,'type',e.event_type,'km',COALESCE((SELECT oc.odometer_km FROM vehicle_event_odometer_corrections oc WHERE oc.vehicle_event_id=e.id ORDER BY oc.id DESC LIMIT 1),e.odometer_km),'fuel',e.fuel_level,'notes',e.condition_notes,'signedBy',e.signed_by,'createdAt',e.created_at,'legacyPhoto',CASE WHEN e.photo_name IS NOT NULL THEN 1 ELSE 0 END,'hasSignature',CASE WHEN LENGTH(e.signature_data)>0 THEN 1 ELSE 0 END,'damageMarks',e.damage_marks_json,'inventory',e.inventory_json)) FROM vehicle_events e WHERE e.booking_id=b.id) events,
  (SELECT COUNT(*) FROM penalties p WHERE p.booking_id=b.id AND p.status='unpaid') unpaidPenalties
- FROM bookings b JOIN cars c ON c.id=b.car_id ORDER BY b.created_at DESC LIMIT 200`).all();
+ FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? ORDER BY b.created_at DESC LIMIT 200`).all(req.tenant.tenantId);
  res.json({operations:rows.map(x=>({...x,events:JSON.parse(x.events||'[]').map(e=>({...e,photos:db.prepare("SELECT id FROM vehicle_event_photos WHERE vehicle_event_id=? ORDER BY id").all(e.id),legacyPhoto:!!e.legacyPhoto}))}))});
 });
 app.get("/api/admin/vehicle-events/:eventId/photos/:photoId",auth,operationsAccess,(req,res)=>{
- const event=db.prepare("SELECT id,photo_name FROM vehicle_events WHERE id=?").get(Number(req.params.eventId));
+ const event=db.prepare("SELECT id,photo_name FROM vehicle_events WHERE id=? AND tenant_id=?").get(Number(req.params.eventId),req.tenant.tenantId);
  if(!event)return res.status(404).json({error:"Фото осмотра не найдено"});
  let storedName,mimeType;
  if(req.params.photoId==="legacy"&&event.photo_name){storedName=event.photo_name;mimeType=path.extname(storedName).toLowerCase()===".png"?"image/png":"image/jpeg";}
