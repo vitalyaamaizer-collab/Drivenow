@@ -771,7 +771,7 @@ db.exec(`
   tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE RESTRICT,
   hostname TEXT NOT NULL COLLATE NOCASE UNIQUE,
   verification_token TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active','disabled')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   verified_at TEXT
  );
