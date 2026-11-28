@@ -1043,7 +1043,7 @@ const rejectInvalidUpload=(req,res,{imagesOnly=false}={})=>{
  res.status(400).json({error:imagesOnly?"Фотография должна быть настоящим файлом JPG или PNG":"Содержимое файла не соответствует формату PDF, JPG или PNG"});
  return true;
 };
-const notify=(userId,title,body)=>db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)").run(userId,title,body);
+const notify=(userId,title,body)=>db.prepare("INSERT INTO notifications(tenant_id,user_id,title,body) VALUES(?,?,?,?)").run(userId,title,body);
 const businessToday=()=>{
  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:process.env.BUSINESS_TIME_ZONE||"Europe/Moscow",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
  const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
@@ -1991,10 +1991,10 @@ app.get("/api/admin/vehicle-documents/alerts",auth,fleetAccess,(req,res)=>{
  const rows=db.prepare(`SELECT d.id,d.car_id carId,c.name carName,d.document_type documentType,d.document_number documentNumber,d.expires_on expiresOn
  FROM vehicle_documents d JOIN cars c ON c.id=d.car_id WHERE d.status='active' AND d.expires_on IS NOT NULL AND d.expires_on<=? ORDER BY d.expires_on,d.id`).all(until);
  const alerts=rows.map(row=>({...row,daysUntil:diff(today,row.expiresOn),alertType:row.expiresOn<today?"overdue":diff(today,row.expiresOn)<=7?"due_7":"due_30"}));
- const recipients=db.prepare("SELECT id FROM users WHERE is_active=1 AND (role='admin' OR (role='customer' AND COALESCE(staff_position,staff_role) IN ('owner','manager')))").all();
- const insertAlert=db.prepare("INSERT OR IGNORE INTO vehicle_document_alerts(vehicle_document_id,user_id,alert_type) VALUES(?,?,?)");
+ const recipients=db.prepare("SELECT user_id id FROM tenant_memberships WHERE tenant_id=? AND status='active' AND tenant_role IN ('owner','manager')").all(req.tenant.tenantId);
+ const insertAlert=db.prepare("INSERT OR IGNORE INTO vehicle_document_alerts(tenant_id,vehicle_document_id,user_id,alert_type) VALUES(?,?,?,?)");
  const insertNotification=db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)");
- for(const alert of alerts)for(const recipient of recipients){const inserted=insertAlert.run(alert.id,recipient.id,alert.alertType);if(inserted.changes){const title=alert.alertType==="overdue"?"Истёк документ автомобиля":alert.alertType==="due_7"?"Документ автомобиля истекает через 7 дней":"Скоро истекает документ автомобиля";const timing=alert.daysUntil<0?"Истёк "+Math.abs(alert.daysUntil)+" дн. назад":"Осталось "+alert.daysUntil+" дн.";insertNotification.run(recipient.id,title,alert.carName+": "+alert.documentType+". "+timing+". Дата окончания: "+alert.expiresOn+".");}}
+ for(const alert of alerts)for(const recipient of recipients){const inserted=insertAlert.run(req.tenant.tenantId,alert.id,recipient.id,alert.alertType);if(inserted.changes){const title=alert.alertType==="overdue"?"Истёк документ автомобиля":alert.alertType==="due_7"?"Документ автомобиля истекает через 7 дней":"Скоро истекает документ автомобиля";const timing=alert.daysUntil<0?"Истёк "+Math.abs(alert.daysUntil)+" дн. назад":"Осталось "+alert.daysUntil+" дн.";insertNotification.run(req.tenant.tenantId,recipient.id,title,alert.carName+": "+alert.documentType+". "+timing+". Дата окончания: "+alert.expiresOn+".");}}
  res.json({today,withinDays,alerts,counts:{overdue:alerts.filter(x=>x.alertType==="overdue").length,dueSoon:alerts.filter(x=>x.alertType!=="overdue").length}});
 });
 app.patch("/api/admin/cars/:id/restore",auth,admin,(req,res)=>{
@@ -2018,10 +2018,10 @@ app.put("/api/admin/cars/:id/preparation",auth,fleetAccess,(req,res)=>{
  const checklistSchema=z.object({washed:z.boolean(),fuelled:z.boolean(),tires:z.boolean(),lights:z.boolean(),fluids:z.boolean(),documents:z.boolean(),equipment:z.boolean(),interior:z.boolean()}).strict();
  const p=z.object({checklist:checklistSchema,notes:z.string().trim().max(1000).optional().default("")}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Отметьте все пункты чек-листа корректно"});
- db.prepare(`INSERT INTO vehicle_preparation_checks(car_id,checklist_json,notes,updated_by,updated_at)
- VALUES(?,?,?,?,CURRENT_TIMESTAMP)
+ db.prepare(`INSERT INTO vehicle_preparation_checks(tenant_id,car_id,checklist_json,notes,updated_by,updated_at)
+ VALUES(?,?,?,?,?,CURRENT_TIMESTAMP)
  ON CONFLICT(car_id) DO UPDATE SET checklist_json=excluded.checklist_json,notes=excluded.notes,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP`)
- .run(carId,JSON.stringify(p.data.checklist),p.data.notes,req.user.id);
+ .run(req.tenant.tenantId,carId,JSON.stringify(p.data.checklist),p.data.notes,req.user.id);
  const ready=Object.values(p.data.checklist).every(Boolean);
  writeAudit(req,"vehicle.preparation.update","car",carId,{ready,completedItems:Object.values(p.data.checklist).filter(Boolean).length});
  res.json({ok:true,ready,updatedAt:db.prepare("SELECT updated_at updatedAt FROM vehicle_preparation_checks WHERE car_id=?").get(carId).updatedAt});
