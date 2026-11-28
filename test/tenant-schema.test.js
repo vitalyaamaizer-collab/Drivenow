@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
-import { ensureTenantColumns, ensureTenantScopedProfileDocumentUniqueness } from "../src/tenant-schema.js";
+import { ensureTenantColumns, ensureTenantScopedProfileDocumentUniqueness, ensureTenantScopedCatalogCodes } from "../src/tenant-schema.js";
 
 function fixture() {
   const db = new Database(":memory:");
@@ -151,6 +151,46 @@ test("profile document uniqueness is tenant-local while preserving legacy IDs", 
     assert.throws(() => db.prepare("INSERT INTO profile_documents(user_id,document_type,original_name,stored_name,mime_type,tenant_id) VALUES(1,'passport','dup.pdf','dup-file.pdf','application/pdf',7)").run(), /UNIQUE/);
     ensureTenantScopedProfileDocumentUniqueness(db);
     assert.equal(db.prepare("SELECT COUNT(*) count FROM profile_documents").get().count, 2);
+  } finally {
+    db.close();
+  }
+});
+
+
+test("catalog codes become unique per tenant and child foreign keys survive", () => {
+  const db = new Database(":memory:");
+  try {
+    db.pragma("foreign_keys = ON");
+    db.exec(`
+      CREATE TABLE promo_codes(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        discount_type TEXT NOT NULL, discount_value INTEGER NOT NULL, max_uses INTEGER,
+        used_count INTEGER NOT NULL DEFAULT 0, starts_at TEXT, ends_at TEXT,
+        active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        tenant_id INTEGER NOT NULL
+      );
+      CREATE TABLE promo_redemptions(id INTEGER PRIMARY KEY, promo_code_id INTEGER NOT NULL REFERENCES promo_codes(id));
+      CREATE TABLE extra_services(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', price_type TEXT NOT NULL,
+        price INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, tenant_id INTEGER NOT NULL
+      );
+      CREATE TABLE booking_extras(id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL REFERENCES extra_services(id));
+      INSERT INTO promo_codes(id,code,discount_type,discount_value,tenant_id) VALUES(3,'WELCOME','fixed',500,7);
+      INSERT INTO promo_redemptions(id,promo_code_id) VALUES(30,3);
+      INSERT INTO extra_services(id,code,name,price_type,price,tenant_id) VALUES(4,'DELIVERY','Delivery','fixed',300,7);
+      INSERT INTO booking_extras(id,service_id) VALUES(40,4);
+    `);
+    ensureTenantScopedCatalogCodes(db);
+    db.prepare("INSERT INTO promo_codes(code,discount_type,discount_value,tenant_id) VALUES('welcome','fixed',700,8)").run();
+    db.prepare("INSERT INTO extra_services(code,name,price_type,price,tenant_id) VALUES('delivery','Delivery 2','fixed',400,8)").run();
+    assert.equal(db.prepare("SELECT COUNT(*) count FROM promo_codes").get().count, 2);
+    assert.equal(db.prepare("SELECT COUNT(*) count FROM extra_services").get().count, 2);
+    assert.equal(db.prepare("SELECT promo_code_id FROM promo_redemptions WHERE id=30").get().promo_code_id, 3);
+    assert.equal(db.prepare("SELECT service_id FROM booking_extras WHERE id=40").get().service_id, 4);
+    assert.deepEqual(db.pragma("foreign_key_check"), []);
+    ensureTenantScopedCatalogCodes(db);
   } finally {
     db.close();
   }
