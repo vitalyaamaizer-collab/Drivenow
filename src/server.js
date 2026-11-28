@@ -459,8 +459,8 @@ app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
  if(!p.success)return res.status(400).json({error:"Допустимые типы аккаунта: владелец или управляющий"});
  const r=db.prepare("UPDATE tenant_memberships SET tenant_role=? WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager') AND EXISTS (SELECT 1 FROM users u WHERE u.id=tenant_memberships.user_id AND u.role='customer')").run(p.data.staffRole,req.tenant.tenantId,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Рабочий аккаунт не найден"});
- writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:true,tenantId:req.tenant.tenantId});
- res.json({ok:true,staffRole:p.data.staffRole,sessionsRevoked:true});
+ writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:false,roleRefreshed:true,tenantId:req.tenant.tenantId});
+ res.json({ok:true,staffRole:p.data.staffRole,sessionsRevoked:false,roleRefreshed:true});
 });
 app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
  const p=z.object({active:z.boolean()}).safeParse(req.body);
