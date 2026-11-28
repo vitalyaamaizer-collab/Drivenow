@@ -1316,7 +1316,8 @@ const shiftDate=(value,days)=>{
  date.setUTCDate(date.getUTCDate()+days);
  return date.toISOString().slice(0,10);
 };
-const dispatchBookingReminders=()=>{
+const dispatchBookingReminders=(tenantId=null)=>{
+ const scopedTenantId=Number.isSafeInteger(Number(tenantId))&&Number(tenantId)>0?Number(tenantId):null;
  const today=businessToday(),tomorrow=shiftDate(today,1);
  const categories=[
   {type:"pickup_tomorrow",date:tomorrow,title:"Завтра получение автомобиля",query:"b.start_date=? AND b.status='confirmed'"},
@@ -1324,7 +1325,7 @@ const dispatchBookingReminders=()=>{
   {type:"return_overdue",date:today,title:"Просрочка возврата автомобиля",query:"b.end_date<? AND b.status='confirmed'"}
  ];
  const insert=db.prepare("INSERT OR IGNORE INTO booking_reminders(tenant_id,booking_id,reminder_type,target_date) VALUES(?,?,?,?)");
- const rows=db.prepare("SELECT b.id,b.tenant_id tenantId,b.user_id userId,b.start_date startDate,b.end_date endDate,c.name carName,t.name tenantName FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id JOIN tenants t ON t.id=b.tenant_id WHERE "+categories.map(x=>"("+x.query+" AND COALESCE(b.review_status,'approved')='approved')").join(" OR ")+" ORDER BY b.tenant_id,b.id").all(tomorrow,tomorrow,today);
+ const rows=db.prepare("SELECT b.id,b.tenant_id tenantId,b.user_id userId,b.start_date startDate,b.end_date endDate,c.name carName,t.name tenantName FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id JOIN tenants t ON t.id=b.tenant_id WHERE ("+categories.map(x=>"("+x.query+" AND COALESCE(b.review_status,'approved')='approved')").join(" OR ")+")"+(scopedTenantId===null?"":" AND b.tenant_id=?")+" ORDER BY b.tenant_id,b.id").all(tomorrow,tomorrow,today,...(scopedTenantId===null?[]:[scopedTenantId]));
  let sent=0;
  for(const row of rows){
   for(const item of categories){
@@ -1370,7 +1371,7 @@ dispatchBookingReminders();
 const bookingReminderTimer=setInterval(dispatchBookingReminders,30*60_000);
 bookingReminderTimer.unref?.();
 app.post("/api/admin/booking-reminders/run",auth,operationsAccess,(req,res)=>{
- const result=dispatchBookingReminders();
+ const result=dispatchBookingReminders(req.tenant.tenantId);
  writeAudit(req,"booking.reminders.dispatch","booking_reminders",null,result);
  res.json({ok:true,...result});
 });
