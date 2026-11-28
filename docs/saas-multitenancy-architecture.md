@@ -173,13 +173,13 @@ Read-only `tenancy:preflight` дополнительно проверяет на
 ## Изолированный вход оператора и первоначальное назначение
 
 - Добавлен отдельный `POST /api/platform/auth/login`, который проверяет email/пароль и активную запись `platform_admins`, не вызывая `resolveTenantContext` и не требуя членства в автопрокате.
-- Выдаётся отдельная HttpOnly cookie `drivenow_platform_session` с путём `/api/platform`, SameSite Strict и сроком 8 часов. JWT содержит назначение `scope=platform`; middleware проверяет scope, активность пользователя, token_version и текущий статус platform_admin на каждом запросе.
+- Выдаётся отдельная HttpOnly cookie `drivenow_platform_session` с путём `/api/platform`, SameSite Strict и сроком 8 часов. JWT содержит назначение `scope=platform`; middleware проверяет scope, активность пользователя, token_version и текущий статус platform_admin на каждом запросе. Для `/api/platform/auth/*` установлен отдельный rate limit (по умолчанию 10 запросов за 15 минут).
 - `GET /api/platform/auth/me`, `POST /api/platform/auth/logout` и `POST /api/platform/auth/change-password` работают через отдельный platform middleware. Оператор с временным паролем может сменить его без tenant membership; до смены пароля middleware запрещает ему управлять организациями. Все tenant-management endpoints переведены с общего tenant auth на platform-only auth.
 - Cookie добавлена в проверку CSRF для небезопасных API-запросов.
 - Первый оператор назначается только локальной/серверной командой `npm run platform:grant-admin -- <email> --confirm`. Скрипт разрешает назначение только существующему активному обычному аккаунту, не создаёт пользователей и не предоставляет публичного API для повышения полномочий.
 - Команду следует выполнять только авторизованному оператору на сервере с доступом к БД. Не передавать её обычным tenant-владельцам и не включать автоматический bootstrap через публичные env-переменные.
 
-Source-level regression tests проверяют, что platform login и middleware не требуют tenant membership, а платформенные маршруты используют отдельную сессию. Полный runtime/integration прогон и CI всё ещё обязательны до merge/deploy.
+Source-level regression tests проверяют, что platform login и middleware не требуют tenant membership, а платформенные маршруты используют отдельную сессию. Browser smoke расширен сценарием отдельного оператора без tenant membership, созданием организации и изменением её статуса. Полный runtime/integration прогон и CI всё ещё обязательны до merge/deploy.
 
 
 ## Интерфейс оператора платформы
