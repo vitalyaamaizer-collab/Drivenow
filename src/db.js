@@ -766,6 +766,16 @@ db.exec(`
  );
  CREATE INDEX IF NOT EXISTS idx_platform_audit_created ON platform_audit_logs(created_at,id);
  CREATE INDEX IF NOT EXISTS idx_platform_audit_action ON platform_audit_logs(action,created_at);
+ CREATE TABLE IF NOT EXISTS tenant_domains (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tenant_id INTEGER NOT NULL REFERENCES tenants(id) ON DELETE RESTRICT,
+  hostname TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  verification_token TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','active')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  verified_at TEXT
+ );
+ CREATE INDEX IF NOT EXISTS idx_tenant_domains_tenant_status ON tenant_domains(tenant_id,status);
 `);
 db.prepare(`
  INSERT OR IGNORE INTO tenants(name,slug,status,plan_code)
