@@ -1140,18 +1140,20 @@ app.post("/api/admin/booking-reminders/run",auth,operationsAccess,(req,res)=>{
 app.post("/api/payments/tbank/notification",(req,res)=>{
  const payload=req.body||{};
  if(!verifyTbankNotification(payload))return res.status(403).type("text/plain").send("Invalid token");
- const payment=db.prepare("SELECT * FROM payments WHERE provider='tbank' AND provider_session_id=? AND tenant_id IN (SELECT id FROM tenants WHERE status IN ('active','trial'))").get(String(payload.PaymentId||""));
+ const payment=db.prepare("SELECT p.* FROM payments p JOIN bookings b ON b.id=p.booking_id AND b.tenant_id=p.tenant_id WHERE p.provider='tbank' AND p.provider_session_id=? AND p.tenant_id IN (SELECT id FROM tenants WHERE status IN ('active','trial'))").get(String(payload.PaymentId||""));
  if(!payment)return res.status(404).type("text/plain").send("Payment not found");
  if(Number(payload.Amount)!==payment.amount*100)return res.status(400).type("text/plain").send("Amount mismatch");
  const status=String(payload.Status||"");
- if(payload.Success===true&&status==="CONFIRMED"&&payment.status!=="paid"){
-  db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").run(payment.id,payment.tenant_id);
-  awardLoyaltyForBooking(payment.booking_id,payment.tenant_id);
-  notify(payment.user_id,"Оплата получена","Бронирование №"+payment.booking_id+" оплачено через Т-Банк.",payment.tenant_id);
-  notifyAdmin("Получена оплата по бронированию №"+payment.booking_id+" — "+payment.amount+" ₽.",payment.tenant_id);
+ if(payload.Success===true&&status==="CONFIRMED"&&payment.status==="pending"){
+  const updated=db.prepare("UPDATE payments SET status='paid',paid_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=? AND status='pending'").run(payment.id,payment.tenant_id);
+  if(updated.changes){
+   awardLoyaltyForBooking(payment.booking_id,payment.tenant_id);
+   notify(payment.user_id,"Оплата получена","Бронирование №"+payment.booking_id+" оплачено через Т-Банк.",payment.tenant_id);
+   notifyAdmin("Получена оплата по бронированию №"+payment.booking_id+" — "+payment.amount+" ₽.",payment.tenant_id);
+  }
  }else if(payload.Success===false&&["REJECTED","CANCELED","DEADLINE_EXPIRED"].includes(status)&&payment.status==="pending"){
-  db.prepare("UPDATE payments SET status='failed' WHERE id=? AND tenant_id=?").run(payment.id,payment.tenant_id);
-  notify(payment.user_id,"Платёж не прошёл","Попробуйте оплатить бронирование №"+payment.booking_id+" ещё раз.",payment.tenant_id);
+  const updated=db.prepare("UPDATE payments SET status='failed' WHERE id=? AND tenant_id=? AND status='pending'").run(payment.id,payment.tenant_id);
+  if(updated.changes)notify(payment.user_id,"Платёж не прошёл","Попробуйте оплатить бронирование №"+payment.booking_id+" ещё раз.",payment.tenant_id);
  }
  return res.status(200).type("text/plain").send("OK");
 });
