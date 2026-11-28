@@ -492,11 +492,11 @@ app.get("/api/cars/:id/availability",(req,res)=>{
  if(span<1||span>120)return res.status(400).json({error:"Период календаря должен быть от 1 до 120 дней"});
  const car=db.prepare("SELECT id FROM cars WHERE id=? AND tenant_id=? AND active=1").get(carId,req.tenant.tenantId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
- const booked=db.prepare("SELECT start_date startDate,end_date endDate FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? ORDER BY start_date")
-  .all(carId,to,from).map(x=>({...x,source:"booking"}));
- const unreturned=db.prepare("SELECT id,end_date FROM bookings b WHERE car_id=? AND status='confirmed' AND (review_status='approved' OR review_status IS NULL OR (review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND end_date<? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY end_date,id").all(carId,to).map(x=>({startDate:x.end_date>from?x.end_date:from,endDate:to,source:"overdue_return",bookingId:x.id}));
- const maintenance=db.prepare("SELECT due_date startDate,CASE WHEN block_until_completed=1 THEN ? ELSE COALESCE(end_date,due_date) END endDate FROM vehicle_maintenance WHERE car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) ORDER BY due_date")
-  .all(to,carId,to,from).map(x=>({...x,source:"maintenance"}));
+ const booked=db.prepare("SELECT start_date startDate,end_date endDate FROM bookings WHERE tenant_id=? AND car_id=? AND status='confirmed' AND start_date<? AND end_date>? ORDER BY start_date")
+  .all(req.tenant.tenantId,carId,to,from).map(x=>({...x,source:"booking"}));
+ const unreturned=db.prepare("SELECT id,end_date FROM bookings b WHERE b.tenant_id=? AND car_id=? AND status='confirmed' AND (review_status='approved' OR review_status IS NULL OR (review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND end_date<? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY end_date,id").all(req.tenant.tenantId,carId,to).map(x=>({startDate:x.end_date>from?x.end_date:from,endDate:to,source:"overdue_return",bookingId:x.id}));
+ const maintenance=db.prepare("SELECT due_date startDate,CASE WHEN block_until_completed=1 THEN ? ELSE COALESCE(end_date,due_date) END endDate FROM vehicle_maintenance WHERE tenant_id=? AND car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) ORDER BY due_date")
+  .all(to,req.tenant.tenantId,carId,to,from).map(x=>({...x,source:"maintenance"}));
  const busy=[...booked,...unreturned,...maintenance].sort((a,b)=>a.startDate.localeCompare(b.startDate));
  res.setHeader("Cache-Control","no-store");
  res.json({carId,from,to,busy});
