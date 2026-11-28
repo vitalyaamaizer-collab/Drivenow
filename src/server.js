@@ -2079,11 +2079,11 @@ app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
   cost:z.number().int().min(0).max(10000000).optional().default(0)
  }).safeParse(req.body);
  if(!p.success||!isDateOnly(p.data?.dueDate)||(p.data.endDate&&(!isDateOnly(p.data.endDate)||p.data.endDate<p.data.dueDate))||(p.data.blocksBooking&&(!p.data.endDate||p.data.endDate<=p.data.dueDate)))return res.status(400).json({error:"Для блокировки аренды укажите дату окончания позже даты начала"});
- const car=db.prepare("SELECT id FROM cars WHERE id=?").get(p.data.carId);
+ const car=db.prepare("SELECT id FROM cars WHERE id=? AND tenant_id=?").get(p.data.carId,req.tenant.tenantId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const endDate=p.data.endDate||p.data.dueDate;
  if(p.data.blocksBooking){
-  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(p.data.carId,endDate,p.data.dueDate);
+  const overlap=db.prepare("SELECT id FROM bookings WHERE tenant_id=? AND car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(req.tenant.tenantId,p.data.carId,endDate,p.data.dueDate);
   if(overlap)return res.status(409).json({error:"Период ТО пересекается с подтверждённой бронью"});
  }
  const r=db.prepare("INSERT INTO vehicle_maintenance(car_id,maintenance_type,description,due_date,end_date,blocks_booking,odometer_km,cost) VALUES(?,?,?,?,?,?,?,?)")
@@ -2094,10 +2094,10 @@ app.post("/api/admin/maintenance",auth,fleetAccess,(req,res)=>{
 app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
  const p=z.object({status:z.enum(["planned","completed","cancelled"]),completedOdometerKm:z.number().int().min(0).max(10000000).nullable().optional()}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Недопустимый статус обслуживания"});
- const id=Number(req.params.id),current=db.prepare("SELECT * FROM vehicle_maintenance WHERE id=?").get(id);
+ const id=Number(req.params.id),current=db.prepare("SELECT * FROM vehicle_maintenance WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
  if(!current)return res.status(404).json({error:"Запись обслуживания не найдена"});
  if(p.data.status==="planned"&&current.blocks_booking){
-  const overlap=db.prepare("SELECT id FROM bookings WHERE car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(current.car_id,current.end_date||current.due_date,current.due_date);
+  const overlap=db.prepare("SELECT id FROM bookings WHERE tenant_id=? AND car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(req.tenant.tenantId,current.car_id,current.end_date||current.due_date,current.due_date);
   if(overlap)return res.status(409).json({error:"Нельзя запланировать ТО: период пересекается с подтверждённой бронью"});
  }
  let completedOdometerKm=p.data.status==="completed"?(p.data.completedOdometerKm??current.completed_odometer_km??null):null;
