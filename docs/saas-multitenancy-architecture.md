@@ -146,3 +146,8 @@ Read-only `tenancy:preflight` дополнительно проверяет на
 - Вспомогательные операции освобождения промокода и начисления/возврата баллов теперь требуют явный `tenantId` и проверяют бронирование по `(id, tenant_id)`. Платёжный webhook передаёт tenant платежа.
 - `/api/internal/backup` — привилегированный платформенный endpoint: `BACKUP_JOB_TOKEN` должен оставаться секретом только серверного планировщика/оператора, не передаваться владельцам tenant. Он формирует копию всей БД и общего каталога файлов; tenant-scoped экспорт ещё не реализован. `/api/admin/backup` не выдаёт такую копию tenant-администраторам.
 - До production-запуска SaaS необходимо вынести платформенный backup в отдельную операторскую инфраструктуру, ограничить сетевой доступ к endpoint, настроить ротацию секрета и проверенное восстановление. Наличие шифрования архива не заменяет эти операционные меры.
+
+
+### `app_settings` key classification (read-only audit)
+- Audited every `app_settings` reference in `src/db.js` and `src/server.js`. Runtime request handlers do not read or write `app_settings`; its remaining keys are one-time platform migration markers (`topavto_fleet_v1`, `topavto_real_photos_v1`, `topavto_english_names_v1`, `currency_rub_migration_v1`, `tenant_loyalty_v1`) plus the legacy `require_approved_documents` value copied into TopAvto's `tenant_settings` during migration.
+- `app_settings` is therefore classified as a platform migration ledger, not a tenant-owned settings store or secret vault. Do not expose it through tenant APIs or copy migration markers to new tenants. The live document-verification setting is tenant-local in `tenant_settings`.
