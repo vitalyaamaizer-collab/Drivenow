@@ -238,8 +238,10 @@ try {
   await platform.locator("#createButton").click();
   await platform.locator("#tenantRows").getByText("Browser Test Rental").waitFor({timeout:10000});
   const newTenantRow=platform.locator("#tenantRows tr").filter({hasText:"Browser Test Rental"});
-  await newTenantRow.locator("select").selectOption("active");
+  await newTenantRow.locator('[data-status-id]').selectOption("active");
   await newTenantRow.locator(".pill.active").waitFor({timeout:10000});
+  await newTenantRow.locator('[data-plan-id]').selectOption("pro");
+  await platform.waitForFunction(()=>[...document.querySelectorAll("[data-plan-id]")].some(select=>select.value==="pro"));
   const platformCookies=await platform.context().cookies(base+"/api/platform");
   const platformCookie=platformCookies.find(cookie=>cookie.name==="drivenow_platform_session");
   assert.ok(platformCookie?.httpOnly,"platform session cookie must be HttpOnly");
@@ -253,7 +255,7 @@ try {
   assert.ok(adminCookie?.httpOnly,"admin cookie must be HttpOnly");
   assert.ok(customerCookie?.httpOnly,"customer cookie must be HttpOnly");
   assert.deepEqual(errors,[],"browser JavaScript errors");
-  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,platformConsole:true,platformSessionWithoutTenant:true,platformResponsiveWidths,pageErrors:errors},null,2));
+  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,platformConsole:true,platformSessionWithoutTenant:true,platformTenantCreate:true,platformStatusChange:true,platformPlanChange:true,platformResponsiveWidths,pageErrors:errors},null,2));
 } catch(e) {
   console.error("TopAvto browser smoke failed:",e);
   console.error(output);
