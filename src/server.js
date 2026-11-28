@@ -476,7 +476,7 @@ app.patch("/api/profile",auth,(req,res)=>{
  res.json({user});
 });
 app.get("/api/cars",(req,res)=>{
- let sql="SELECT * FROM cars WHERE active=1",args=[];
+ let sql="SELECT * FROM cars WHERE tenant_id=? AND active=1",args=[req.tenant.tenantId];
  if(req.query.class){sql+=" AND class=?";args.push(String(req.query.class));}
  if(req.query.search){sql+=" AND name LIKE ?";args.push("%"+String(req.query.search).slice(0,80)+"%");}
  res.json({cars:db.prepare(sql+" ORDER BY price_per_day").all(...args).map(carOut)});
