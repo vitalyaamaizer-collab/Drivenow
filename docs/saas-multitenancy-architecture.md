@@ -244,3 +244,20 @@ API оператора:
 DNS-записи маршрутизации и TLS-сертификат по-прежнему настраиваются у DNS-провайдера/хостинга. TXT-проверка доказывает контроль над доменом, но не заменяет A/AAAA/CNAME и TLS-настройку. Никакие DNS-записи или серверные конфигурации автоматически не меняются. Старый `TENANT_DOMAIN_MAP` остаётся временным способом маршрутизации уже настроенных hostname.
 
 Проверки включают IDNA-нормализацию hostname, точное сравнение TXT challenge, приоритет подтверждённого домена над legacy map, отказ для pending/suspended domains, API authorization и browser-smoke добавления/удаления домена. Эти изменения остаются в feature branch и не разрешают подключать реального второго клиента до полного tenant isolation audit и подтверждённого CI.
+
+
+## Контроль готовности перед вторым tenant
+
+Платформенный backend использует read-only `getTenantIsolationBlockers(db)` перед созданием второй организации, её активацией, публичной регистрацией и доступом пользователей не из TopAvto. Пока остаются блокеры, API возвращает `409 TENANT_ISOLATION_PREFLIGHT_BLOCKED`; тестовый bypass существует только вне production и используется только в тестовом окружении.
+
+Оператор видит полный список блокеров в отдельной панели `/platform.html` через `GET /api/platform/readiness`. Проверка повторяет структурные условия миграционного preflight: tenant_id/defaults, insert/update guards, cross-tenant relation guards, orphan/null tenant rows, FK violations, tenant-local unique keys, membership coverage и наличие базовых tenant/platform registry tables.
+
+Дополнительно gate намеренно остаётся закрытым, пока не завершены и не проверены:
+- tenant-scoped backup/restore;
+- tenant-scoped exports;
+- per-tenant notification provider configuration;
+- аудит доступа ко всем private files;
+- tenant isolation для background jobs и payment webhooks;
+- полный route-level SQL tenant scope audit.
+
+Это сознательный release gate, а не ошибка интерфейса: новый tenant нельзя создать/активировать до устранения этих пунктов и удаления соответствующих постоянных блокеров из readiness helper.
