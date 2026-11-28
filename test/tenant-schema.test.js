@@ -47,6 +47,14 @@ test("defaults legacy inserts to TopAvto and rejects unknown tenant IDs", () => 
       () => db.prepare("UPDATE cars SET tenant_id=999 WHERE id=42").run(),
       /Invalid tenant_id/
     );
+    assert.throws(
+      () => db.prepare("DELETE FROM tenants WHERE id=7").run(),
+      /Tenant still owns business data/
+    );
+    assert.throws(
+      () => db.prepare("UPDATE tenants SET id=8 WHERE id=7").run(),
+      /Tenant ID cannot change while business data exists/
+    );
   } finally {
     db.close();
   }
