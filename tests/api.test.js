@@ -806,7 +806,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       customerName: "Тестовый клиент", customerPhone: "+79990000000"
     })
   });
-  assert.equal(earnBooking.response.status, 201);
+  assert.equal(earnBooking.response.status, 201, `booking creation failed: ${JSON.stringify(earnBooking.body)}; server output: ${logs}`);
 
   const replacementPassport = new FormData();
   replacementPassport.append("documentType", "passport");
