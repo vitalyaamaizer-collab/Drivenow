@@ -814,8 +814,8 @@ app.get("/api/admin/fleet-calendar",auth,admin,(req,res)=>{
 app.get("/api/admin/bookings",auth,admin,(req,res)=>{
  expirePendingBookingHolds();
  const rows=db.prepare(`SELECT b.*,c.name car_name,u.email user_email,
-  (SELECT s.signed_at FROM contract_signatures s WHERE s.booking_id=b.id) contractSignedAt,
-  (SELECT s.signer_name FROM contract_signatures s WHERE s.booking_id=b.id) contractSignerName
+  (SELECT s.signed_at FROM contract_signatures s WHERE s.tenant_id=b.tenant_id AND s.booking_id=b.id) contractSignedAt,
+  (SELECT s.signer_name FROM contract_signatures s WHERE s.tenant_id=b.tenant_id AND s.booking_id=b.id) contractSignerName
   FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id JOIN users u ON u.id=b.user_id WHERE b.tenant_id=? ORDER BY b.created_at DESC`).all(req.tenant.tenantId);
  res.json({bookings:rows.map(b=>({...bookingOut(b),userEmail:b.user_email,contractSignedAt:b.contractSignedAt||null,contractSignerName:b.contractSignerName||null,extras:getBookingExtras(b.id,b.tenant_id)}))});
 });
@@ -1698,7 +1698,7 @@ app.get("/api/admin/refunds",auth,financeAccess,(req,res)=>{
  const refunds=db.prepare(`SELECT r.id,r.payment_id paymentId,r.amount,r.reason,r.status,r.provider_refund_id providerRefundId,r.created_at createdAt,r.updated_at updatedAt,r.processed_at processedAt,
   p.booking_id bookingId,p.provider,p.status paymentStatus,p.amount paymentAmount,b.customer_name customerName,c.name carName,
   requester.name requestedBy,reviewer.name reviewedBy
- FROM payment_refunds r JOIN payments p ON p.id=r.payment_id JOIN bookings b ON b.id=p.booking_id JOIN cars c ON c.id=b.car_id
+ FROM payment_refunds r JOIN payments p ON p.id=r.payment_id AND p.tenant_id=r.tenant_id JOIN bookings b ON b.id=p.booking_id AND b.tenant_id=p.tenant_id JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id
  LEFT JOIN users requester ON requester.id=r.requested_by LEFT JOIN users reviewer ON reviewer.id=r.reviewed_by
  WHERE r.tenant_id=? AND p.tenant_id=r.tenant_id AND b.tenant_id=p.tenant_id AND c.tenant_id=b.tenant_id
  ORDER BY r.created_at DESC,r.id DESC LIMIT 500`).all(req.tenant.tenantId);
