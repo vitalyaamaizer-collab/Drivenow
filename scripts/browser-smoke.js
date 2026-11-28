@@ -17,12 +17,12 @@ async function freePort() {
 }
 const dir=await mkdtemp(path.join(tmpdir(),"topavto-browser-"));
 const port=await freePort(), base=`http://127.0.0.1:${port}`, databaseFile=path.join(dir,"browser.sqlite");
-const adminEmail="browser-admin@example.test", adminPassword="browser-admin-password-123";
+const adminEmail="browser-admin@example.test", adminPhone="+79990000008", adminPassword="browser-admin-password-123";
 const server=spawn(process.execPath,["src/server.js"],{cwd:process.cwd(),env:{
   ...process.env,NODE_ENV:"development",TENANT_ISOLATION_PREFLIGHT_SKIP_FOR_TESTS:"true",PORT:String(port),AUTH_RATE_LIMIT:"100",
   DATABASE_FILE:databaseFile,PRIVATE_UPLOADS_DIR:path.join(dir,"uploads"),
   JWT_SECRET:"browser-test-secret-that-is-longer-than-thirty-two-characters",
-  ADMIN_EMAIL:adminEmail,ADMIN_PASSWORD:adminPassword
+  ADMIN_EMAIL:adminEmail,ADMIN_PHONE:adminPhone,ADMIN_PASSWORD:adminPassword
 },stdio:["ignore","pipe","pipe"]});
 let output="";
 server.stdout.on("data",x=>output+=x.toString());server.stderr.on("data",x=>output+=x.toString());
@@ -121,12 +121,12 @@ try {
   await trackCsp(admin);
   admin.on("pageerror",e=>errors.push(e.message));
   await admin.goto(base+"/admin.html",{waitUntil:"networkidle"});
-  await admin.locator("#email").fill(adminEmail);
+  await admin.locator("#phone").fill(adminPhone);
   await admin.locator("#password").fill(adminPassword);
   await admin.locator("#loginForm button").click();
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
   await admin.locator("#metrics .metric").first().waitFor();
-  assert.match(await admin.locator("#adminEmail").innerText(),/browser-admin@example.test/);
+  assert.match(await admin.locator("#adminEmail").innerText(),/\+79990000008/);
   await admin.goto(base+"/business.html",{waitUntil:"networkidle"});
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
   assert.match(await admin.locator("#welcomeTitle").innerText(),/Добро пожаловать/);
