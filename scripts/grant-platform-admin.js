@@ -1,7 +1,9 @@
 import "dotenv/config";
 import { db } from "../src/db.js";
 
-const email = String(process.argv[2] || "").trim();
+const phoneInput = String(process.argv[2] || "").trim();
+const digits = phoneInput.replace(/\D/g, "");
+const phone = (phoneInput.startsWith("+") || phoneInput.startsWith("00") || (digits.length === 11 && digits[0] === "7")) ? "+" + (phoneInput.startsWith("00") ? digits.slice(2) : digits) : null;
 const confirmed = process.argv.includes("--confirm");
 if (!email || !confirmed) {
   console.error("Usage: npm run platform:grant-admin -- <existing-account-email> --confirm");
@@ -22,5 +24,5 @@ if (existing?.status === "active") {
   process.exit(0);
 }
 db.prepare("INSERT INTO platform_admins(user_id,status) VALUES(?,'active') ON CONFLICT(user_id) DO UPDATE SET status='active'").run(user.id);
-console.log("Granted platform-operator access to account " + user.id + " (" + user.email + ").");
+console.log("Granted platform-operator access to account " + user.id + " (" + (user.phone || user.phone_e164) + ").");
 console.log("The account can now sign in through the isolated platform login. Protect the server and database; run this command only as an authorized operator.");
