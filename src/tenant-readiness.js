@@ -27,7 +27,9 @@ export function getTenantIsolationBlockers(db) {
 
     const nullRows = db.prepare('SELECT COUNT(*) AS count FROM "' + table + '" WHERE tenant_id IS NULL').get().count;
     if (nullRows > 0) blockers.push("null tenant_id rows: " + table + " (" + nullRows + ")");
-    const invalidRows = db.prepare('SELECT COUNT(*) AS count FROM "' + table + '" t LEFT JOIN tenants n ON n.id=t.tenant_id WHERE t.tenant_id IS NOT NULL AND n.id IS NULL').get().count;
+    const invalidRows = tableNames.has("tenants")
+      ? db.prepare('SELECT COUNT(*) AS count FROM "' + table + '" t LEFT JOIN tenants n ON n.id=t.tenant_id WHERE t.tenant_id IS NOT NULL AND n.id IS NULL').get().count
+      : 0;
     if (invalidRows > 0) blockers.push("invalid tenant_id rows: " + table + " (" + invalidRows + ")");
 
     const relationGroups = new Map();
