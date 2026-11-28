@@ -213,3 +213,8 @@
 - L2080: `app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{`
 - L2099: `app.post("/api/bookings/:id/signature",auth,(req,res)=>{`
 - L2106: `app.get("/api/admin/signatures",auth,operationsAccess,(_,res)=>res.json({signatures:db.prepare("SELECT s.booking_id bookingId,s.signer_name signerName,s.signed_at signedAt,u.email,b.start_date startDate,b.end_date endDate FROM contract_signatures s JOIN users u ON u.id=s.user_id JOIN bookings b ON b.id=s.booking_id ORDER BY s.signed_at DESC").all()}));`
+
+
+## Инструмент проверки перед миграцией
+
+Команда `npm run tenancy:preflight` читает SQLite только в режиме readonly и выводит агрегированный отчёт по 32 tenant-owned таблицам: число строк, наличие tenant_id, NULL и битые tenant-ссылки, users без membership и FK violations. `app_settings` выделена отдельно до классификации её ключей. Команда не выполняет миграцию и не меняет базу.
