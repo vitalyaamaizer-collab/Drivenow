@@ -1015,7 +1015,7 @@ app.post("/api/admin/customers/:id/offer",auth,admin,(req,res)=>{
  if(!p.success)return res.status(400).json({error:"Заголовок должен быть 3–80 символов, сообщение — 5–500"});
  const customer=db.prepare("SELECT id FROM users WHERE id=? AND role='customer' AND is_active=1").get(id);
  if(!customer)return res.status(404).json({error:"Активный клиент не найден"});
- const result=db.prepare("INSERT INTO notifications(user_id,title,body) VALUES(?,?,?)").run(id,p.data.title,p.data.message);
+ const result=db.prepare("INSERT INTO notifications(tenant_id,user_id,title,body) VALUES(?,?,?,?)").run(id,p.data.title,p.data.message);
  writeAudit(req,"customer.offer.send","customer",id,{notificationId:Number(result.lastInsertRowid),title:p.data.title});
  res.status(201).json({ok:true,notificationId:Number(result.lastInsertRowid)});
 });
@@ -1962,7 +1962,7 @@ app.get("/api/admin/cars/:id/documents",auth,fleetReadAccess,(req,res)=>{
 app.post("/api/admin/cars/:id/documents",auth,fleetAccess,(req,res)=>{
  const carId=Number(req.params.id);
  if(!Number.isSafeInteger(carId)||carId<1)return res.status(400).json({error:"Некорректный автомобиль"});
- if(!db.prepare("SELECT id FROM cars WHERE id=?").get(carId))return res.status(404).json({error:"Автомобиль не найден"});
+ if(!db.prepare("SELECT id FROM cars WHERE id=? AND tenant_id=?").get(carId,req.tenant.tenantId))return res.status(404).json({error:"Автомобиль не найден"});
  const p=z.object({
   documentType:z.enum(["osago","kasko","sts","pts","diagnostic_card","other"]),
   documentNumber:z.string().trim().max(80).optional().default(""),
@@ -1972,14 +1972,14 @@ app.post("/api/admin/cars/:id/documents",auth,fleetAccess,(req,res)=>{
   notes:z.string().trim().max(500).optional().default("")
  }).safeParse(req.body);
  if(!p.success||(p.data.issuedOn&&!isDateOnly(p.data.issuedOn))||(p.data.expiresOn&&!isDateOnly(p.data.expiresOn))||(p.data.issuedOn&&p.data.expiresOn&&p.data.expiresOn<p.data.issuedOn))return res.status(400).json({error:"Проверьте тип документа, номер и даты"});
- const d=p.data,r=db.prepare("INSERT INTO vehicle_documents(car_id,document_type,document_number,issuer,issued_on,expires_on,notes,created_by) VALUES(?,?,?,?,?,?,?,?)").run(carId,d.documentType,d.documentNumber,d.issuer,d.issuedOn,d.expiresOn,d.notes,req.user.id);
+ const d=p.data,r=db.prepare("INSERT INTO vehicle_documents(tenant_id,car_id,document_type,document_number,issuer,issued_on,expires_on,notes,created_by) VALUES(?,?,?,?,?,?,?,?,?)").run(carId,d.documentType,d.documentNumber,d.issuer,d.issuedOn,d.expiresOn,d.notes,req.user.id);
  const id=Number(r.lastInsertRowid);writeAudit(req,"vehicle_document.create","vehicle_document",id,{carId,documentType:d.documentType,expiresOn:d.expiresOn});
  res.status(201).json({id});
 });
 app.patch("/api/admin/vehicle-documents/:id/archive",auth,fleetAccess,(req,res)=>{
- const id=Number(req.params.id),doc=db.prepare("SELECT id,car_id FROM vehicle_documents WHERE id=?").get(id);
+ const id=Number(req.params.id),doc=db.prepare("SELECT id,car_id FROM vehicle_documents WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
  if(!doc)return res.status(404).json({error:"Документ не найден"});
- db.prepare("UPDATE vehicle_documents SET status='archived',updated_at=CURRENT_TIMESTAMP WHERE id=?").run(id);
+ db.prepare("UPDATE vehicle_documents SET status='archived',updated_at=CURRENT_TIMESTAMP WHERE id=? AND tenant_id=?").run(id,req.tenant.tenantId);
  writeAudit(req,"vehicle_document.archive","vehicle_document",id,{carId:doc.car_id});
  res.json({ok:true});
 });
