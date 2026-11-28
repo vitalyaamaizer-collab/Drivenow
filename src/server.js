@@ -2112,7 +2112,7 @@ app.patch("/api/admin/maintenance/:id/status",auth,fleetAccess,(req,res)=>{
   if(latest&&completedOdometerKm<latest.odometerKm)return res.status(409).json({error:"Пробег при выполнении ТО не может быть меньше последнего зафиксированного пробега ("+latest.odometerKm+" км)"});
  }
  const completedAt=p.data.status==="completed"?"CURRENT_TIMESTAMP":"NULL";
- db.prepare(`UPDATE vehicle_maintenance SET status=?,completed_at=${completedAt},completed_odometer_km=? WHERE id=?`).run(p.data.status,completedAt==="NULL"?null:completedOdometerKm,id);
+ db.prepare(`UPDATE vehicle_maintenance SET status=?,completed_at=${completedAt},completed_odometer_km=? WHERE id=? AND tenant_id=?`).run(p.data.status,completedAt==="NULL"?null:completedOdometerKm,id,req.tenant.tenantId);
  writeAudit(req,"maintenance.status.update","vehicle_maintenance",id,{status:p.data.status,completedOdometerKm});
  res.json({ok:true,status:p.data.status,completedOdometerKm});
 });
@@ -2123,7 +2123,7 @@ app.post("/api/bookings/:id/signature",auth,(req,res)=>{
  db.prepare(`INSERT INTO contract_signatures(tenant_id,booking_id,user_id,signer_name,accepted,ip_hash) VALUES(?,?,?,?,?,?) ON CONFLICT(booking_id) DO UPDATE SET signer_name=excluded.signer_name,accepted=1,signed_at=CURRENT_TIMESTAMP,ip_hash=excluded.ip_hash`).run(req.tenant.tenantId,id,req.user.id,p.data.signerName,1,crypto.createHash("sha256").update(String(req.ip)).digest("hex"));
  res.json({ok:true,signedAt:db.prepare("SELECT signed_at signedAt FROM contract_signatures WHERE tenant_id=? AND booking_id=?").get(req.tenant.tenantId,id).signedAt,notice:"Зафиксировано подтверждение в приложении; это не квалифицированная электронная подпись."});
 });
-app.get("/api/admin/signatures",auth,operationsAccess,(_,res)=>res.json({signatures:db.prepare("SELECT s.booking_id bookingId,s.signer_name signerName,s.signed_at signedAt,u.email,b.start_date startDate,b.end_date endDate FROM contract_signatures s JOIN users u ON u.id=s.user_id JOIN bookings b ON b.id=s.booking_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? ORDER BY s.signed_at DESC").all(req.tenant.tenantId)}));
+app.get("/api/admin/signatures",auth,operationsAccess,(req,res)=>res.json({signatures:db.prepare("SELECT s.booking_id bookingId,s.signer_name signerName,s.signed_at signedAt,u.email,b.start_date startDate,b.end_date endDate FROM contract_signatures s JOIN users u ON u.id=s.user_id JOIN bookings b ON b.id=s.booking_id AND b.tenant_id=s.tenant_id WHERE s.tenant_id=? ORDER BY s.signed_at DESC").all(req.tenant.tenantId)}));
 
 app.use("/api",(_,res)=>res.status(404).json({error:"API endpoint not found"}));
 app.use((err,req,res,next)=>{console.error(err);if(res.headersSent)return next(err);res.status(500).json({error:"Внутренняя ошибка сервера"});});
