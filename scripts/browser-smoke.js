@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import net from "node:net";
@@ -293,9 +293,24 @@ try {
   // Adversarial runtime isolation test: authenticate a second-tenant owner and
   // prove that TopAvto bookings, vehicles and platform APIs are not reachable.
   const isolationDb=new Database(databaseFile,{readonly:true});
-  const topAvtoRecord=isolationDb.prepare("SELECT b.id bookingId,b.car_id carId FROM bookings b JOIN tenants t ON t.id=b.tenant_id WHERE t.slug='topavto' ORDER BY b.id DESC LIMIT 1").get();
+  const topAvtoRecord=isolationDb.prepare("SELECT b.id bookingId,b.car_id carId,b.user_id userId,b.tenant_id tenantId FROM bookings b JOIN tenants t ON t.id=b.tenant_id WHERE t.slug='topavto' ORDER BY b.id DESC LIMIT 1").get();
   assert.ok(topAvtoRecord,"TopAvto smoke booking must exist before cross-tenant checks");
   isolationDb.close();
+
+  // Create a real private file and tenant-owned document row for a live route check.
+  const storedDocumentName="tenant-isolation-"+topAvtoRecord.bookingId+".pdf";
+  await writeFile(path.join(dir,"uploads",storedDocumentName),Buffer.from("%PDF-1.4\n%TopAvto tenant isolation fixture\n"));
+  const documentDb=new Database(databaseFile);
+  const documentInsert=documentDb.prepare("INSERT INTO documents(tenant_id,booking_id,user_id,document_type,original_name,stored_name,mime_type,status) VALUES(?,?,?,?,?,?,?,?)")
+    .run(topAvtoRecord.tenantId,topAvtoRecord.bookingId,topAvtoRecord.userId,"passport","passport.pdf",storedDocumentName,"application/pdf","pending");
+  const topAvtoDocumentId=Number(documentInsert.lastInsertRowid);
+  documentDb.close();
+  const topAvtoDocumentProbe=await admin.evaluate(async id=>{
+    const response=await fetch("/api/admin/documents/"+id+"/file",{headers:{"X-TopAvto-Portal":"staff"}});
+    return {status:response.status,contentType:response.headers.get("content-type")};
+  },topAvtoDocumentId);
+  assert.equal(topAvtoDocumentProbe.status,200,"TopAvto admin must be able to access its own private document");
+  assert.match(topAvtoDocumentProbe.contentType||"",/application\/pdf/);
 
   const secondTenantContext=await browser.newContext();
   const secondTenantPage=await secondTenantContext.newPage();
@@ -316,17 +331,21 @@ try {
       stage:"complete",
       workspace:await get("/api/business/workspace"),
       bookings:await get("/api/admin/bookings"),
+      documents:await get("/api/admin/documents"),
+      crossTenantDocumentFile:await get("/api/admin/documents/"+documentId+"/file"),
       crossTenantBookingHistory:await get("/api/admin/bookings/"+bookingId+"/history"),
       crossTenantVehicleHistory:await get("/api/admin/vehicles/"+carId+"/condition-history"),
       platformTenants:await get("/api/platform/tenants"),
       wrongTenantSelection:await get("/api/admin/bookings","topavto")
     };
-  },{email:newOwnerEmail,password:temporaryPassword,bookingId:topAvtoRecord.bookingId,carId:topAvtoRecord.carId});
+  },{email:newOwnerEmail,password:temporaryPassword,bookingId:topAvtoRecord.bookingId,carId:topAvtoRecord.carId,documentId:topAvtoDocumentId});
   assert.equal(secondTenantAuth.stage,"complete","second tenant login and first-password change: "+JSON.stringify(secondTenantAuth));
   assert.equal(secondTenantAuth.workspace.status,200);
   assert.equal(secondTenantAuth.workspace.body.organization.slug,"browser-rent");
   assert.equal(secondTenantAuth.bookings.status,200);
   assert.equal(secondTenantAuth.bookings.body.bookings.length,0,"second tenant must not see TopAvto bookings");
+  assert.equal(secondTenantAuth.documents.body.documents.length,0,"second tenant must not see TopAvto documents");
+  assert.equal(secondTenantAuth.crossTenantDocumentFile.status,404,"cross-tenant private document file must be hidden");
   assert.equal(secondTenantAuth.crossTenantBookingHistory.status,404,"cross-tenant booking history must be hidden");
   assert.equal(secondTenantAuth.crossTenantVehicleHistory.status,404,"cross-tenant vehicle history must be hidden");
   assert.equal(secondTenantAuth.platformTenants.status,401,"tenant session must not authenticate platform APIs");
@@ -376,7 +395,7 @@ try {
   assert.ok(adminCookie?.httpOnly,"admin cookie must be HttpOnly");
   assert.ok(customerCookie?.httpOnly,"customer cookie must be HttpOnly");
   assert.deepEqual(errors,[],"browser JavaScript errors");
-  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,platformConsole:true,platformSessionWithoutTenant:true,platformTenantCreate:true,platformStatusChange:true,platformPlanChange:true,platformAuditLog:true,platformResponsiveWidths,secondTenantRuntimeIsolation:{workspace:secondTenantAuth.workspace.status,tenantBookings:secondTenantAuth.bookings.body.bookings.length,crossTenantBookingHistory:secondTenantAuth.crossTenantBookingHistory.status,crossTenantVehicleHistory:secondTenantAuth.crossTenantVehicleHistory.status,platformApi:secondTenantAuth.platformTenants.status,wrongTenantSelection:secondTenantAuth.wrongTenantSelection.status,csrf:csrfProbe.status,platformLogin:platformLoginProbe},cspReportOnly:[...new Map(cspViolations.map(item=>[JSON.stringify(item),item])).values()],pageErrors:errors},null,2));
+  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,platformConsole:true,platformSessionWithoutTenant:true,platformTenantCreate:true,platformStatusChange:true,platformPlanChange:true,platformAuditLog:true,platformResponsiveWidths,secondTenantRuntimeIsolation:{workspace:secondTenantAuth.workspace.status,tenantBookings:secondTenantAuth.bookings.body.bookings.length,tenantDocuments:secondTenantAuth.documents.body.documents.length,ownTenantDocumentFile:topAvtoDocumentProbe.status,crossTenantDocumentFile:secondTenantAuth.crossTenantDocumentFile.status,crossTenantBookingHistory:secondTenantAuth.crossTenantBookingHistory.status,crossTenantVehicleHistory:secondTenantAuth.crossTenantVehicleHistory.status,platformApi:secondTenantAuth.platformTenants.status,wrongTenantSelection:secondTenantAuth.wrongTenantSelection.status,csrf:csrfProbe.status,platformLogin:platformLoginProbe},cspReportOnly:[...new Map(cspViolations.map(item=>[JSON.stringify(item),item])).values()],pageErrors:errors},null,2));
 } catch(e) {
   console.error("TopAvto browser smoke failed:",e);
   console.error(output);
