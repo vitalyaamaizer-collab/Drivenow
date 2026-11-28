@@ -175,3 +175,10 @@ test("every finance refund aggregate is correlated to the payment tenant", () =>
   );
   assert.match(finance, /r\.tenant_id=p\.tenant_id/);
 });
+
+test("booking return-event existence checks are tenant-correlated", () => {
+  assert.doesNotMatch(server, /FROM vehicle_events e WHERE e\.booking_id=b\.id/);
+  assert.doesNotMatch(server, /FROM vehicle_events e WHERE e\.booking_id=outstanding\.id/);
+  assert.match(server, /FROM vehicle_events e WHERE e\.tenant_id=b\.tenant_id AND e\.booking_id=b\.id/);
+  assert.match(server, /FROM vehicle_events e WHERE e\.tenant_id=outstanding\.tenant_id AND e\.booking_id=outstanding\.id/);
+});
