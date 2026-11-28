@@ -45,6 +45,11 @@ export function getTenantIsolationBlockers(db) {
     }
   }
 
+  if (!tableNames.has("tenants")) blockers.push("missing tenant registry");
+  if (tableNames.has("tenants") && !db.prepare("SELECT 1 FROM tenants WHERE slug='topavto'").get()) blockers.push("missing TopAvto tenant");
+  if (!tableNames.has("tenant_domains")) blockers.push("missing tenant domain registry");
+  if (!tableNames.has("platform_admins")) blockers.push("missing platform operator registry");
+
   const foreignKeyViolations = db.pragma("foreign_key_check").length;
   if (foreignKeyViolations > 0) blockers.push("foreign key violations: " + foreignKeyViolations);
 
@@ -78,5 +83,15 @@ export function getTenantIsolationBlockers(db) {
   if (!tableNames.has("tenant_memberships") || !db.pragma("table_info(tenant_memberships)").some(column => column.name === "loyalty_points")) {
     blockers.push("tenant_memberships.loyalty_points missing");
   }
+  // Keep the second-tenant gate closed until these cross-cutting paths have
+  // tenant-aware implementations and have passed independent review.
+  blockers.push(
+    "tenant-scoped backup and restore not implemented",
+    "tenant-scoped exports not implemented",
+    "per-tenant notification provider configuration not complete",
+    "private file access tenant isolation audit not signed off",
+    "background jobs and payment webhooks tenant isolation audit not signed off",
+    "full tenant route SQL isolation audit not signed off"
+  );
   return [...new Set(blockers)];
 }
