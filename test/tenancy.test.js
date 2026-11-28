@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectTenantMembership, resolvePublicTenant, TenantContextError } from "../src/tenancy.js";
+import { selectTenantMembership, resolvePublicTenant, normalizeTenantHostname, hasTenantDomainTxtProof, TenantContextError } from "../src/tenancy.js";
 
 const membership = (tenantSlug, overrides = {}) => ({
   tenantId: tenantSlug === "topavto" ? 1 : 2,
@@ -141,4 +141,35 @@ test("normalizes a trailing DNS dot in a mapped hostname", () => {
     JSON.stringify({ "rental-two.example": "rental-two" })
   );
   assert.equal(tenant.slug, "rental-two");
+});
+
+
+test("normalizes valid hostnames and rejects URL fragments, ports and IP addresses", () => {
+  assert.equal(normalizeTenantHostname(" WWW.Example.RU. "), "www.example.ru");
+  assert.equal(normalizeTenantHostname("пример.рф"), "xn--e1afmkfd.xn--p1ai");
+  assert.equal(normalizeTenantHostname("https://example.ru"), "");
+  assert.equal(normalizeTenantHostname("example.ru:443"), "");
+  assert.equal(normalizeTenantHostname("127.0.0.1"), "");
+  assert.equal(normalizeTenantHostname("-bad.example"), "");
+});
+
+test("accepts only an exact DNS TXT verification token", () => {
+  assert.equal(hasTenantDomainTxtProof([["topavto-", "token"]], "topavto-token"), true);
+  assert.equal(hasTenantDomainTxtProof([["topavto-token-extra"]], "topavto-token"), false);
+  assert.equal(hasTenantDomainTxtProof([["wrong-token"]], "topavto-token"), false);
+  assert.equal(hasTenantDomainTxtProof([], "topavto-token"), false);
+});
+
+test("resolves a tenant only through an active verified domain record", () => {
+  const tenant = { id: 2, slug: "rental-two", name: "Rental Two", status: "trial" };
+  const fakeDb = {
+    prepare(sql) {
+      if (sql.includes("FROM tenant_domains")) {
+        return { get: host => host === "rent.example.ru" ? tenant : undefined };
+      }
+      return { get: () => undefined, all: () => [] };
+    }
+  };
+  const context = resolvePublicTenant(fakeDb, "RENT.EXAMPLE.RU");
+  assert.equal(context.tenantSlug, "rental-two");
 });
