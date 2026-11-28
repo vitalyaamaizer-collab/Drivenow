@@ -73,7 +73,8 @@ test("finance endpoints and exports are scoped to the current tenant", () => {
   assert.match(finance, /booking_deposits WHERE tenant_id=\?/);
   assert.match(finance, /payments p[\s\S]*p\.tenant_id=\?/);
   assert.match(finance, /vehicle_expenses e[\s\S]*e\.tenant_id=\?/);
-  assert.match(finance, /audit_logs a[\s\S]*a\.tenant_id=\?/);
+  const audit = section('app.get("/api/admin/audit"', 'const getLoyaltySettings=');
+  assert.match(audit, /a\.tenant_id=\?/);
 });
 
 test("vehicle inspection, photo and odometer routes enforce tenant ownership", () => {
