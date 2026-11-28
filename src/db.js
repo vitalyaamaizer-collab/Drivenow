@@ -754,6 +754,18 @@ db.exec(`
   status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','suspended')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
  );
+ CREATE TABLE IF NOT EXISTS platform_audit_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  actor_type TEXT NOT NULL CHECK(actor_type IN ('operator','service')),
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL DEFAULT '',
+  details_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+ );
+ CREATE INDEX IF NOT EXISTS idx_platform_audit_created ON platform_audit_logs(created_at,id);
+ CREATE INDEX IF NOT EXISTS idx_platform_audit_action ON platform_audit_logs(action,created_at);
 `);
 db.prepare(`
  INSERT OR IGNORE INTO tenants(name,slug,status,plan_code)
