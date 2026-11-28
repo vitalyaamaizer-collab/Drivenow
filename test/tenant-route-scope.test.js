@@ -320,3 +320,14 @@ test("platform authentication has its own brute-force rate limit", () => {
   assert.match(server, /app\.use\("\/api\/platform\/auth",rateLimit\(/);
   assert.match(server, /PLATFORM_AUTH_RATE_LIMIT\|\|10/);
 });
+
+
+test("platform operator can update a tenant plan without implying billing", () => {
+  const plan = section('app.patch("/api/platform/tenants/:id/plan"', 'app.patch("/api/platform/tenants/:id/status"');
+  assert.match(plan, /z\.enum\(\["starter","business","pro","founding"\]\)/);
+  assert.match(plan, /UPDATE tenants SET plan_code=/);
+  assert.match(plan, /billingRequired:true/);
+  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  assert.match(page, /data-plan-id/);
+  assert.match(page, /\/tenants\/\+"\+id\+"\/plan/);
+});
