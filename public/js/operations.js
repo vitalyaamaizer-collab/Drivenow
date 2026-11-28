@@ -53,7 +53,7 @@ $('incidentType').addEventListener('change',()=>{$('incidentFineReference').requ
 $('staffLoginForm').onsubmit=async e=>{
  e.preventDefault();$('staffLoginError').textContent='';
  try{
-  const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:$('staffLoginEmail').value.trim(),password:$('staffLoginPassword').value,remember:false})});
+  const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:$('staffLoginPhone').value.trim(),password:$('staffLoginPassword').value,remember:false})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok)throw Error(data.error||'Не удалось войти');
   location.reload();
