@@ -327,7 +327,7 @@ try {
     const r=await fetch("/api/platform/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:"new-platform-owner@example.test",password:"Browser-SecondTenant-Owner-456"})});
     return r.status;
   });
-  assert.equal(platformLoginProbe,401,"second-tenant owner must not be able to log in as platform operator");
+  assert.equal(platformLoginProbe,403,"second-tenant owner must be denied platform-operator login");
   await secondTenantContext.close();
 
   await platform.locator("#domainTenant").selectOption(newTenantId);
