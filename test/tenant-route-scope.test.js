@@ -119,3 +119,30 @@ test("document verification settings are stored per tenant", () => {
   assert.match(server, /INSERT INTO tenant_settings\(tenant_id,key,value\)/);
   assert.match(server, /requireApprovedDocuments\(req\.tenant\.tenantId\)/);
 });
+
+
+test("all emitted notifications carry an explicit tenant identifier", () => {
+  const calls = server.split("\\n").filter(line =>
+    /\\bnotify\\(/.test(line) && !/const notify=/.test(line)
+  );
+  assert.ok(calls.length >= 15, "expected notification call sites to be covered");
+  for (const call of calls) {
+    assert.match(call, /req\\.tenant\\.tenantId|row\\.tenantId|payment\\.tenant_id/);
+  }
+  const adminCalls = server.split("\\n").filter(line =>
+    /\\bnotifyAdmin\\(/.test(line) && !/const notifyAdmin=/.test(line)
+  );
+  assert.ok(adminCalls.length >= 5, "expected admin notification call sites to be covered");
+  for (const call of adminCalls) {
+    assert.match(call, /req\\.tenant\\.tenantId|payment\\.tenant_id/);
+  }
+});
+
+test("private document and inspection file lookups resolve through tenant-owned rows", () => {
+  const documentRoute = section('app.get("/api/admin/bookings/:id/documents"', 'app.patch("/api/admin/documents/:id"');
+  assert.match(documentRoute, /documents WHERE tenant_id=\\?/);
+  const photoRoute = section('app.get("/api/admin/vehicle-events/:eventId/photos/:photoId"', 'app.post("/api/admin/vehicle-events"');
+  assert.match(photoRoute, /vehicle_event_photos WHERE id=\\? AND tenant_id=\\? AND vehicle_event_id=\\?/);
+  const incidentPhoto = section('app.get("/api/admin/incidents/:id/photo"', 'app.post("/api/admin/bookings/:id/deposits"');
+  assert.match(incidentPhoto, /vehicle_incidents WHERE id=\\? AND tenant_id=\\?/);
+});
