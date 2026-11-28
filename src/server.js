@@ -154,6 +154,42 @@ app.use("/api/admin",(req,res,next)=>{
  next();
 });
 
+const platformAdmin=(req,res,next)=>{
+ const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(req.user.id);
+ return access?next():res.status(403).json({error:"Доступ только оператору платформы"});
+};
+app.get("/api/platform/tenants",auth,platformAdmin,(req,res)=>{
+ const tenants=db.prepare("SELECT t.id,t.name,t.slug,t.status,t.plan_code planCode,t.created_at createdAt,(SELECT COUNT(*) FROM tenant_memberships m WHERE m.tenant_id=t.id AND m.status='active') activeMembers FROM tenants t ORDER BY t.id").all();
+ res.json({tenants});
+});
+app.post("/api/platform/tenants",auth,platformAdmin,(req,res)=>{
+ const p=z.object({
+  name:z.string().trim().min(2).max(120),
+  slug:z.string().trim().toLowerCase().regex(/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/),
+  ownerEmail:z.string().trim().email().max(160),
+  planCode:z.string().trim().min(2).max(32).regex(/^[a-z0-9_-]+$/).optional().default("starter")
+ }).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:"Проверьте название, адресный идентификатор, email владельца и тариф"});
+ const owner=db.prepare("SELECT id,name,email,role,is_active FROM users WHERE email=? COLLATE NOCASE").get(p.data.ownerEmail);
+ if(!owner||owner.role!=="customer"||!owner.is_active)return res.status(404).json({error:"Сначала владелец должен зарегистрировать обычный активный аккаунт"});
+ if(db.prepare("SELECT 1 FROM tenants WHERE slug=? COLLATE NOCASE").get(p.data.slug))return res.status(409).json({error:"Такой адресный идентификатор уже занят"});
+ const create=db.transaction(()=>{
+  const result=db.prepare("INSERT INTO tenants(name,slug,status,plan_code) VALUES(?,?, 'trial', ?)").run(p.data.name,p.data.slug,p.data.planCode);
+  const tenantId=Number(result.lastInsertRowid);
+  db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'owner','active')").run(tenantId,owner.id);
+  return tenantId;
+ });
+ const tenantId=create();
+ res.status(201).json({tenant:{id:tenantId,name:p.data.name,slug:p.data.slug,status:"trial",planCode:p.data.planCode,owner:{id:owner.id,name:owner.name,email:owner.email}},domainSetupRequired:true});
+});
+app.patch("/api/platform/tenants/:id/status",auth,platformAdmin,(req,res)=>{
+ const p=z.object({status:z.enum(["trial","active","suspended"])}).safeParse(req.body);
+ const id=Number(req.params.id);
+ if(!Number.isSafeInteger(id)||id<=0||!p.success)return res.status(400).json({error:"Некорректная организация или статус"});
+ if(db.prepare("SELECT id FROM tenants WHERE id=?").get(id)===undefined)return res.status(404).json({error:"Организация не найдена"});
+ db.prepare("UPDATE tenants SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,id);
+ res.json({ok:true,id,status:p.data.status});
+});
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
 app.get("/api/admin/loyalty/settings",auth,admin,(req,res)=>res.json({settings:getLoyaltySettings(req.tenant.tenantId)}));
 app.put("/api/admin/loyalty/settings",auth,admin,(req,res)=>{
