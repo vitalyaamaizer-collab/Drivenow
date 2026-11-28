@@ -23,10 +23,8 @@ import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } fr
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
 const app=express(), PORT=Number(process.env.PORT||3000), here=path.dirname(fileURLToPath(import.meta.url));
-function secondTenantIsolationBlockers(){
- const count=db.prepare("SELECT COUNT(*) AS count FROM tenants").get().count;
- return count>1?getTenantIsolationBlockers(db):[];
-}
+function tenantRegistryCount(){return db.prepare("SELECT COUNT(*) AS count FROM tenants").get().count;}
+function secondTenantIsolationBlockers(){return getTenantIsolationBlockers(db);}
 function tenantIsolationBlockedResponse(res,blockers){
  return res.status(409).json({error:"Подключение второй организации закрыто до завершения проверки изоляции данных.",code:"TENANT_ISOLATION_PREFLIGHT_BLOCKED",blockers:blockers.slice(0,40),totalBlockers:blockers.length});
 }
@@ -130,7 +128,7 @@ function auth(req,res,next){
   try {
    // The optional selector only chooses among verified memberships; it never grants access.
    req.tenant=resolveTenantContext(db,u.id,tenantSelectorForRequest(req));
-   if(req.tenant.tenantSlug!=="topavto"){
+   if(req.tenant.tenantSlug!=="topavto" && tenantRegistryCount()>1){
     const blockers=secondTenantIsolationBlockers();
     if(blockers.length)return tenantIsolationBlockedResponse(res,blockers);
    }
@@ -281,8 +279,10 @@ app.post("/api/platform/domains/:id/verify",platformAuth,platformAdmin,async(req
  const domain=db.prepare("SELECT id,tenant_id tenantId,hostname,verification_token verificationToken,status FROM tenant_domains WHERE id=?").get(id);
  if(!domain)return res.status(404).json({error:"Домен не найден"});
  if(domain.status==="active")return res.json({ok:true,id,status:"active"});
- const blockers=secondTenantIsolationBlockers();
- if(blockers.length)return tenantIsolationBlockedResponse(res,blockers);
+ if(tenantRegistryCount()>1){
+  const blockers=secondTenantIsolationBlockers();
+  if(blockers.length)return tenantIsolationBlockedResponse(res,blockers);
+ }
  let records;
  try{records=await resolveTxt("_topavto-verification."+domain.hostname)}catch(error){
   const missing=["ENODATA","ENOTFOUND"].includes(error.code);
@@ -354,7 +354,7 @@ app.patch("/api/platform/tenants/:id/status",platformAuth,platformAdmin,(req,res
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<=0||!p.success)return res.status(400).json({error:"Некорректная организация или статус"});
  if(db.prepare("SELECT id FROM tenants WHERE id=?").get(id)===undefined)return res.status(404).json({error:"Организация не найдена"});
- if(p.data.status==="active"){
+ if(p.data.status==="active" && tenantRegistryCount()>1){
   const blockers=secondTenantIsolationBlockers();
   if(blockers.length)return tenantIsolationBlockedResponse(res,blockers);
  }
