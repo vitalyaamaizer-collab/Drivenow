@@ -144,8 +144,8 @@ export function ensureTenantColumns(db, tenantId, tables = TENANT_OWNED_TABLES) 
 /**
  * Replace the legacy global (user_id, document_type) uniqueness rule with
  * tenant-local uniqueness. IDs and existing file references are preserved.
- * Called before ensureTenantColumns so the common tenant triggers are then
- * installed on the rebuilt table.
+ * Called after the initial tenant-column pass; the tenant guards are then
+ * reinstalled on the rebuilt table.
  */
 export function ensureTenantScopedProfileDocumentUniqueness(db) {
   const columns = db.pragma("table_info(profile_documents)");
