@@ -617,7 +617,8 @@ app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
  res.json({ok:true,active:p.data.active,sessionsRevoked:true,revocationScope:"all_user_sessions"});
 });
 
-const normalizeRuPhone=value=>{let d=String(value||"").replace(/\D/g,"");if(d.length===11&&d[0]==="8")d="7"+d.slice(1);if(d.length===10)d="7"+d;return /^7\d{10}$/.test(d)?"+"+d:null;};
+const normalizePhone=value=>{const raw=String(value||"").trim();let d=raw.replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length===11&&d[0]==="8"&&!raw.startsWith("+"))d="7"+d.slice(1);if(d.length===10&&!raw.startsWith("+"))d="7"+d;const explicit=raw.startsWith("+")||raw.startsWith("00")||(d.length===11&&d[0]==="7"&&raw.replace(/\D/g,"").length===11);return explicit&&/^\d{8,15}$/.test(d)?"+"+d:null;};
+const internalEmailForPhone=phone=>"phone."+phone.replace(/\D/g,"")+"@phone.topavto.local";
 const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30),promoCode:z.string().trim().max(32).optional().default(""),extras:z.array(z.object({serviceId:z.number().int().positive(),quantity:z.number().int().min(1).max(10).optional().default(1)})).max(10).optional().default([]),loyaltyPoints:z.number().int().min(0).max(1000000).optional().default(0)});
 const isDateOnly=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;};
 const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
