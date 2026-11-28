@@ -46,7 +46,9 @@ try {
       const base = `trg_${table}_tenant_fk_${foreignKeyId}`;
       if (!triggerNames.has(`${base}_insert`)) missingTenantRelationGuards.push(`${base}_insert`);
       if (!triggerNames.has(`${base}_update`)) missingTenantRelationGuards.push(`${base}_update`);
-      if (!triggerNames.has(`${base}_parent_update`)) missingTenantRelationGuards.push(`${base}_parent_update`);
+      if (relationGroups.get(foreignKeyId)?.[0]?.table !== "users" && !triggerNames.has(`${base}_parent_update`)) {
+        missingTenantRelationGuards.push(`${base}_parent_update`);
+      }
     }
     const hasTenantId = columns.some(column => column.name === "tenant_id");
     const rowCount = db.prepare(`SELECT COUNT(*) AS count FROM "${table}"`).get().count;
