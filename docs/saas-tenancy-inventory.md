@@ -250,3 +250,5 @@ Remaining blockers include vehicle handover/return events and photos, incidents,
 
 - Настройки лояльности (процент начисления и лимит списания) также перенесены в `tenant_settings`; старая таблица `loyalty_settings` больше не используется runtime API.
 - Уникальность кодов промокодов и дополнительных услуг перестраивается с глобальной на tenant-local (`tenant_id, code`); ID записей и ссылки дочерних таблиц сохраняются, после миграции выполняется `foreign_key_check`.
+
+- `npm run tenancy:preflight` теперь использует единый `TENANT_OWNED_TABLES` и отдельно блокирует запуск при отсутствии tenant-local unique keys для профильных документов, промокодов и дополнительных услуг, при сохранении старых глобальных unique keys, а также при отсутствии `tenant_memberships.loyalty_points`.
