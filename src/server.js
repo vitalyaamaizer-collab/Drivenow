@@ -667,7 +667,7 @@ app.patch("/api/admin/extension-requests/:id",auth,admin,(req,res)=>{
    const change=db.prepare("UPDATE bookings SET end_date=?,days=?,price_per_day=?,long_rental_discount=?,extras_total=?,total_price=? WHERE id=? AND end_date=? AND status='confirmed'").run(request.requested_end_date,quote.days,quote.rate,quote.longDiscount,quote.extrasTotal,quote.totalPrice,booking.id,request.base_end_date);
    if(!change.changes)throw new Error("BOOKING_CHANGED");
    db.prepare("UPDATE booking_extension_requests SET status='approved',reviewed_by=?,review_note=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='requested'").run(req.user.id,p.data.note,id);
-   db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?)").run(booking.id,"confirmed","confirmed","Продление аренды одобрено до "+request.requested_end_date,req.user.id,"admin");
+   db.prepare("INSERT INTO booking_status_history(tenant_id,booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?,?)").run(booking.id,"confirmed","confirmed","Продление аренды одобрено до "+request.requested_end_date,req.user.id,"admin");
   })();
   writeAudit(req,"booking.extension.approve","booking",booking.id,{requestId:id,newEndDate:request.requested_end_date,additionalAmount:quote.additionalAmount});
   notify(request.user_id,"Продление аренды одобрено","Срок аренды автомобиля "+booking.car_id+" продлён до "+request.requested_end_date+". Доплата по расчёту: "+quote.additionalAmount+" ₽. Оплата будет подключена перед коммерческим запуском.");
@@ -813,13 +813,13 @@ app.get("/api/admin/bookings",auth,admin,(req,res)=>{
 app.get("/api/admin/bookings/:id/history",auth,admin,(req,res)=>{
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер заявки"});
- const booking=db.prepare("SELECT id FROM bookings WHERE id=?").get(id);
+ const booking=db.prepare("SELECT id FROM bookings WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
  if(!booking)return res.status(404).json({error:"Заявка не найдена"});
- const history=db.prepare("SELECT h.id,h.from_status fromStatus,h.to_status toStatus,h.reason,h.actor_role actorRole,h.created_at createdAt,u.name actorName FROM booking_status_history h LEFT JOIN users u ON u.id=h.actor_user_id WHERE h.booking_id=? ORDER BY h.id DESC").all(id);
+ const history=db.prepare("SELECT h.id,h.from_status fromStatus,h.to_status toStatus,h.reason,h.actor_role actorRole,h.created_at createdAt,u.name actorName FROM booking_status_history h LEFT JOIN users u ON u.id=h.actor_user_id WHERE h.tenant_id=? AND h.booking_id=? ORDER BY h.id DESC").all(req.tenant.tenantId,id);
  res.json({bookingId:id,history});
 });
 app.get("/api/admin/bookings/:id/alternatives",auth,admin,(req,res)=>{
- const id=Number(req.params.id),booking=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
+ const id=Number(req.params.id),booking=db.prepare("SELECT * FROM bookings WHERE id=? AND tenant_id=?").get(id,req.tenant.tenantId);
  if(!booking)return res.status(404).json({error:"Заявка не найдена"});
  const alternatives=db.prepare(`SELECT c.id,c.name,c.class,c.price_per_day pricePerDay,c.image_url imageUrl
   FROM cars c WHERE c.active=1 AND c.id<>?
@@ -839,10 +839,10 @@ app.post("/api/admin/bookings/:id/reject",auth,admin,(req,res)=>{
  const id=Number(req.params.id),current=db.prepare("SELECT * FROM bookings WHERE id=?").get(id);
  if(!current)return res.status(404).json({error:"Заявка не найдена"});
  if(current.status!=="confirmed"||current.review_status!=="pending")return res.status(409).json({error:"Отказать можно только по заявке, ожидающей проверки"});
- const update=db.prepare("UPDATE bookings SET status='cancelled',review_status='rejected',rejection_reason=? WHERE id=? AND status='confirmed' AND review_status='pending'").run(p.data.reason,id);
+ const update=db.prepare("UPDATE bookings SET status='cancelled',review_status='rejected',rejection_reason=? WHERE id=? AND tenant_id=? AND status='confirmed' AND review_status='pending'").run(p.data.reason,id,req.tenant.tenantId);
  if(!update.changes)return res.status(409).json({error:"Заявка уже обработана"});
  releasePromoRedemption(id);restoreLoyaltyForBooking(id);
- db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?)").run(id,"pending_review","rejected",p.data.reason,req.user.id,"admin");
+ db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?)").run(req.tenant.tenantId,id,"pending_review","rejected",p.data.reason,req.user.id,"admin");
  writeAudit(req,"booking.reject","booking",id,{reason:p.data.reason});
  notify(current.user_id,"Заявка отклонена","Заявка №"+id+" не подтверждена. Причина: "+p.data.reason+" Если хотите, выберите другой автомобиль и оформите новую заявку.");
  res.json({ok:true,status:"cancelled",reviewStatus:"rejected",reason:p.data.reason});
@@ -861,13 +861,13 @@ app.patch("/api/admin/bookings/:id/status",auth,admin,(req,res)=>{
   if(overlap)return res.status(409).json({error:"Нельзя подтвердить: автомобиль занят на эти даты"});
   const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.car_id=? AND b.id<>? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(current.car_id,id,current.start_date);
   if(outstandingReturn)return res.status(409).json({error:"Нельзя подтвердить: автомобиль ещё не возвращён по бронированию №"+outstandingReturn.id});
-  db.prepare("UPDATE bookings SET status='confirmed',review_status='approved' WHERE id=?").run(id);
+  db.prepare("UPDATE bookings SET status='confirmed',review_status='approved' WHERE id=? AND tenant_id=?").run(id,req.tenant.tenantId);
  }else if(p.data.status==="pending_review"){
-  db.prepare("UPDATE bookings SET review_status='pending' WHERE id=?").run(id);
+  db.prepare("UPDATE bookings SET review_status='pending' WHERE id=? AND tenant_id=?").run(id,req.tenant.tenantId);
  }else{
-  db.prepare("UPDATE bookings SET status=? WHERE id=?").run(p.data.status,id);
+  db.prepare("UPDATE bookings SET status=? WHERE id=? AND tenant_id=?").run(p.data.status,id,req.tenant.tenantId);
  }
- db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?)").run(id,current.review_status==="pending"?"pending_review":current.status,p.data.status,"Статус изменён администратором",req.user.id,"admin");
+ db.prepare("INSERT INTO booking_status_history(booking_id,from_status,to_status,reason,actor_user_id,actor_role) VALUES(?,?,?,?,?,?)").run(req.tenant.tenantId,id,current.review_status==="pending"?"pending_review":current.status,p.data.status,"Статус изменён администратором",req.user.id,"admin");
  if(p.data.status==="cancelled"){releasePromoRedemption(id);restoreLoyaltyForBooking(id);}
  if(p.data.status==="completed")awardLoyaltyForBooking(id);
  writeAudit(req,"booking.status.update","booking",id,{status:p.data.status});
