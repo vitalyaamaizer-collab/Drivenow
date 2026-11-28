@@ -13,7 +13,7 @@ function render(data,overview){
  $('userName').textContent=account.name||account.email;$('userRole').textContent=roleName(account.role);
  $('avatar').textContent=(account.name||account.email||'U').trim().slice(0,1).toUpperCase();
  $('accountAvatar').textContent=$('avatar').textContent;$('accountName').textContent=account.name||'—';
- $('accountRole').textContent=roleName(account.role);$('accountEmail').textContent=account.email||'Не указан';
+ $('accountRole').textContent=roleName(account.role);$('accountEmail').textContent=account.email&&!account.email.endsWith('@phone.topavto.local')?account.email:'Не указан';
  $('accountPhone').textContent=account.phone||'Не указан';$('accountPermissions').textContent='Доступ к управлению своей организацией';
  $('carsCount').textContent=metrics.cars.active;$('carsNote').textContent='активных из '+metrics.cars.total;
  $('bookingsCount').textContent=metrics.bookings.total;$('bookingsNote').textContent=metrics.bookings.confirmed+' подтверждено';
