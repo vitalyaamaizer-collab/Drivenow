@@ -1061,13 +1061,9 @@ const rejectInvalidUpload=(req,res,{imagesOnly=false}={})=>{
  res.status(400).json({error:imagesOnly?"Фотография должна быть настоящим файлом JPG или PNG":"Содержимое файла не соответствует формату PDF, JPG или PNG"});
  return true;
 };
-const notify=(userId,title,body,tenantId=null)=>{
- if(!tenantId){
-  const memberships=db.prepare("SELECT tenant_id tenantId FROM tenant_memberships WHERE user_id=? AND status='active' ORDER BY tenant_id").all(userId);
-  if(memberships.length!==1)return;
-  tenantId=memberships[0].tenantId;
- }
- return db.prepare("INSERT INTO notifications(tenant_id,user_id,title,body) VALUES(?,?,?,?)").run(tenantId,userId,title,body);
+const notify=(userId,title,body,tenantId)=>{
+ if(!Number.isSafeInteger(Number(tenantId))||Number(tenantId)<1||!Number.isSafeInteger(Number(userId))||Number(userId)<1)return {changes:0};
+ return db.prepare("INSERT INTO notifications(tenant_id,user_id,title,body) SELECT ?,?,?,? WHERE EXISTS (SELECT 1 FROM tenant_memberships WHERE tenant_id=? AND user_id=? AND status='active')").run(Number(tenantId),Number(userId),title,body,Number(tenantId),Number(userId));
 };
 const businessToday=()=>{
  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:process.env.BUSINESS_TIME_ZONE||"Europe/Moscow",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
