@@ -144,7 +144,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
     }
     const requestOptions = { ...options };
     delete requestOptions.omitOrigin;
-    if (headers.Cookie && !options.omitOrigin) headers.Origin = tenantOrigin;
+    if (headers.Cookie && !options.omitOrigin) headers.Origin = new URL(base).origin;
     const response = await fetch(base + url, { ...requestOptions, headers });
     const body = await response.json().catch(() => ({}));
     body.apiReturnedToken = Object.hasOwn(body, "token");
