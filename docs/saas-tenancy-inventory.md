@@ -270,3 +270,9 @@ Remaining blockers include vehicle handover/return events and photos, incidents,
 - Corrected the fleet vehicle-profile inspection photo count: the child photo aggregate now matches both `vehicle_event_photos.tenant_id` and its parent event tenant, as well as the event ID. This closes a cross-tenant aggregate leak where colliding legacy event IDs could inflate another tenant's photo count.
 - Re-audited inspection photo retrieval and upload paths: photo rows are selected by tenant plus event/photo ID, and new photo/correction rows are inserted with the active tenant ID. Odometer correction lookups correlate the correction tenant to the parent event tenant.
 - Added a source-level regression assertion for the photo-count correlation. Runtime integration tests and CI remain pending; this does not authorize second-tenant onboarding.
+
+
+### Cancellation request status tenant correlation
+- The customer booking list now correlates the latest cancellation-request status to the booking's tenant (`cr.tenant_id=b.tenant_id`) as well as booking ID. This prevents a same-ID child row in another tenant from influencing the displayed status.
+- Re-audited the cancellation request flow: create, admin list, review lookup/update, linked booking, payment lookup and refund reservation are all constrained to the active tenant.
+- Added a source-level regression assertion to the customer booking-list scope test. Runtime integration/CI verification remains outstanding.
