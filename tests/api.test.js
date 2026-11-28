@@ -226,7 +226,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       customerName: "Тестовый клиент", customerPhone: "+79990000000"
     })
   });
-  assert.equal(invalidDate.response.status, 400);
+  assert.equal(invalidDate.response.status, 400, "invalid booking date response: "+JSON.stringify(invalidDate.body));
 
   const booking = await call("/api/bookings", {
     method: "POST",
