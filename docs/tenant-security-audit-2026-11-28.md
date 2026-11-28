@@ -137,3 +137,16 @@ On exact commit `f19826e530221dd2404032b4a1c397a86aca3178`, all four GitHub Acti
 The full Node test suite completed with **122 passed / 0 failed**. Dependency audit reported zero vulnerabilities. The Render Preview deployment `dep-dc5fot8jo6nc73cosgp0` completed with status `Live`; startup logs reported `TopAvto running`.
 
 A successful CI run verifies the submitted checks only. It does not remove the outstanding release blockers above.
+
+
+## Follow-up verification — 28 November 2026, integrated Preview HEAD 694bc0c9df4b7970874e4ef8140e7e70ac93a19f
+
+The integrated branch was rechecked after the profitability-query tenant-correlation fix.
+
+- The profitability API and CSV export now explicitly correlate each payment row with its booking using both booking ID and matching tenant ID. A regression test covers both query paths.
+- The latest branch head was confirmed identical to commit 694bc0c9df4b7970874e4ef8140e7e70ac93a19f; it is 102 commits ahead of, and zero commits behind, `main`.
+- All four GitHub Actions workflows associated with this exact commit completed successfully: TopAvto tests, Validate DriveNow, Dependency security audit, and TopAvto browser smoke.
+- The current test count is 123 passed / 0 failed. The dependency audit completed successfully with zero high-severity-or-higher vulnerabilities reported.
+- The earlier browser smoke evidence remains scoped to the test environment and controlled demonstration. It is not a production penetration test or approval for onboarding a real second rental business.
+
+No production service, `main`, production database, production environment variable, payment provider, or customer data was changed. The readiness gate remains closed. Shared physical private-file storage, tenant-scoped backup/restore, independent export and complete SQL sign-off, per-tenant notification delivery, and full runtime worker/payment verification remain release blockers.
