@@ -9,6 +9,9 @@ const server = fs.readFileSync(path.join(here, "../src/server.js"), "utf8");
 const privateFile = fs.readFileSync(path.join(here, "../src/private-file.js"), "utf8");
 const adminClient = fs.readFileSync(path.join(here, "../public/js/admin.js"), "utf8");
 const operationsClient = fs.readFileSync(path.join(here, "../public/js/operations.js"), "utf8");
+const platformPage = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+const platformClient = fs.readFileSync(path.join(here, "../public/js/platform.js"), "utf8");
+const platformStyles = fs.readFileSync(path.join(here, "../public/css/platform.css"), "utf8");
 
 function section(start, end) {
   const from = server.indexOf(start);
@@ -362,15 +365,18 @@ test("platform-only operators can rotate a temporary password without tenant mem
 
 
 test("platform operator console uses only platform-scoped endpoints", () => {
-  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
-  assert.match(page, /fetch\("\/api\/platform"/);
-  assert.match(page, /\/auth\/login/);
-  assert.match(page, /\/auth\/change-password/);
-  assert.match(page, /\/tenants/);
-  assert.match(page, /\/status/);
+  const page = platformPage, client = platformClient, styles = platformStyles;
+  assert.match(client, /fetch\("\/api\/platform"/);
+  assert.match(client, /\/auth\/login/);
+  assert.match(client, /\/auth\/change-password/);
+  assert.match(client, /\/tenants/);
+  assert.match(client, /\/status/);
   assert.match(page, /DNS TXT/);
-  assert.doesNotMatch(page, /\/api\/admin|\/api\/auth|profile_documents|passport|driver.?license/i);
-  assert.match(page, /@media\(max-width:560px\)/);
+  assert.doesNotMatch(page+client, /\/api\/admin|\/api\/auth|profile_documents|passport|driver.?license/i);
+  assert.match(page, /<script src="\/js\/platform\.js" defer>/);
+  assert.match(page, /<link rel="stylesheet" href="\/css\/platform\.css">/);
+  assert.doesNotMatch(page, /<script>|<style>|\sstyle="/);
+  assert.match(styles, /@media\(max-width:560px\)/);
   const me = section('app.get("/api/platform/auth/me"', "const platformAdmin=");
   assert.match(me, /mustChangePassword/);
 });
@@ -387,9 +393,9 @@ test("platform operator can update a tenant plan without implying billing", () =
   assert.match(plan, /z\.enum\(\["starter","business","pro","founding"\]\)/);
   assert.match(plan, /UPDATE tenants SET plan_code=/);
   assert.match(plan, /billingRequired:true/);
-  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
-  assert.match(page, /data-plan-id/);
-  assert.ok(page.includes('api("/tenants/"+id+"/plan"'));
+  const page = platformPage, client = platformClient;
+  assert.match(client, /data-plan-id/);
+  assert.ok(client.includes('api("/tenants/"+id+"/plan"'));
 });
 
 
@@ -397,11 +403,11 @@ test("platform audit log is available only through the platform operator API", (
   const audit = section('app.get("/api/platform/audit"', 'app.get("/api/platform/tenants"');
   assert.match(audit, /platformAuth,platformAdmin/);
   assert.match(audit, /platform_audit_logs/);
-  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  const page = platformPage, client = platformClient;
   assert.match(page, /Журнал действий платформы/);
-  assert.ok(page.includes('api("/audit?limit=100")'));
-  assert.match(page, /refreshAudit/);
-  assert.match(page, /JSON\.stringify\(event\.details\|\|\{\},null,2\)/);
+  assert.ok(client.includes('api("/audit?limit=100")'));
+  assert.match(client, /refreshAudit/);
+  assert.match(client, /JSON\.stringify\(event\.details\|\|\{\},null,2\)/);
 });
 
 
@@ -412,9 +418,9 @@ test("platform audit history is separate from tenant audit data", () => {
   const audit = section('app.get("/api/platform/audit"', 'app.get("/api/platform/tenants"');
   assert.match(audit, /platformAuth,platformAdmin/);
   assert.match(audit, /FROM platform_audit_logs/);
-  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  const page = platformPage, client = platformClient;
   assert.match(page, /Журнал действий платформы/);
-  assert.match(page, /api\("\/audit\?limit=100"\)/);
+  assert.match(client, /api\("\/audit\?limit=100"\)/);
 });
 
 
@@ -468,10 +474,10 @@ test("platform tenant onboarding can create a one-time owner credential atomical
   assert.match(create, /db\.transaction/);
   assert.match(create, /temporaryPassword:created\.temporaryPassword/);
   assert.doesNotMatch(create, /writePlatformAudit\([^;]*temporaryPassword/);
-  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  const page = platformPage, client = platformClient;
   assert.match(page, /id="ownerName"/);
   assert.match(page, /id="credentialNotice"/);
-  assert.match(page, /temporaryPassword/);
+  assert.match(client, /temporaryPassword/);
 });
 
 
@@ -496,11 +502,11 @@ test("custom domain management is isolated behind platform operator authorizatio
 });
 
 test("platform domain onboarding is exposed once in the operator interface", () => {
-  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  const page = platformPage, client = platformClient;
   assert.match(page, /Домены автопрокатов/);
   assert.match(page, /DNS TXT/);
-  assert.ok(page.includes('api("/domains")'));
-  assert.ok(page.includes('api("/tenants/"+$("domainTenant").value+"/domains"'));
+  assert.ok(client.includes('api("/domains")'));
+  assert.ok(client.includes('api("/tenants/"+$("domainTenant").value+"/domains"'));
   assert.equal((page.match(/id="refreshAudit"/g)||[]).length,1,"audit panel must not be duplicated");
   assert.equal((page.match(/id="auditRows"/g)||[]).length,1,"audit table must not be duplicated");
   assert.equal((page.match(/id="domainForm"/g)||[]).length,1,"domain form must be unique");
@@ -511,10 +517,10 @@ test("second-tenant onboarding and access require a clean isolation preflight", 
   const readinessRoute = section('app.get("/api/platform/readiness"', 'app.get("/api/platform/tenants"');
   assert.match(readinessRoute, /platformAuth,platformAdmin/);
   assert.match(readinessRoute, /getTenantIsolationBlockers\(db\)/);
-  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  const page = platformPage, client = platformClient;
   assert.match(page, /Готовность к подключению второго автопроката/);
-  assert.ok(page.includes('api("/readiness")'));
-  assert.match(page, /refreshReadiness/);
+  assert.ok(client.includes('api("/readiness")'));
+  assert.match(client, /refreshReadiness/);
   const readiness = fs.readFileSync(path.join(here, "../src/tenant-readiness.js"), "utf8");
   assert.match(readiness, /TENANT_OWNED_TABLES/);
   assert.match(readiness, /tenant_id default/);
