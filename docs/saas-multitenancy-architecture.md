@@ -215,6 +215,8 @@ Source-level regression tests проверяют, что platform login и middl
 
 The current single-tenant compatibility migration adds `tenant_id` with a TopAvto default so legacy inserts cannot silently create unowned rows during the transition. That default is not acceptable once a second organization is active: an unscoped insert could otherwise land in TopAvto. The read-only `npm run tenancy:preflight` now reports every tenant-owned table's `tenant_id` default and raises a blocker if more than one active/trial tenant exists while any such default remains. Before activating a second organization, remove these defaults in a reviewed migration and confirm that all write paths pass an explicit tenant ID.
 
+The platform API now enforces this boundary in production: creating a second organization, activating it, verifying its public domain, and accessing its tenant workspace are blocked while the read-only isolation preflight reports any blocker. The response includes a blocker list for remediation. A test-only bypass is accepted only outside production and is set explicitly by the browser smoke fixture; it cannot disable the production gate.
+
 
 ### Выдача первого доступа владельцу tenant
 
