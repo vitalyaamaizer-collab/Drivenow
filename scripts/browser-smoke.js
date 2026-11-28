@@ -224,6 +224,7 @@ try {
   await platform.locator("#loginButton").click();
   await platform.locator("#app:not(.hidden)").waitFor({timeout:10000});
   await platform.locator("#tenantRows .tenant-name").filter({hasText:"TopAvto"}).waitFor();
+  await platform.locator("#auditRows").getByText("platform.auth.login").waitFor({timeout:10000});
   const platformResponsiveWidths=await assertResponsiveWidths(platform,"platform console");
   await platform.setViewportSize({width:1365,height:900});
   const tenantCreate=await platform.evaluate(async()=>{
@@ -255,7 +256,7 @@ try {
   assert.ok(adminCookie?.httpOnly,"admin cookie must be HttpOnly");
   assert.ok(customerCookie?.httpOnly,"customer cookie must be HttpOnly");
   assert.deepEqual(errors,[],"browser JavaScript errors");
-  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,platformConsole:true,platformSessionWithoutTenant:true,platformTenantCreate:true,platformStatusChange:true,platformPlanChange:true,platformResponsiveWidths,pageErrors:errors},null,2));
+  console.log(JSON.stringify({result:"passed",responsiveWidths:{customer:customerResponsiveWidths,admin:adminResponsiveWidths,operations:operationsResponsiveWidths},mobile:dimensions,customerRegistration:true,sessionSurvivesReload:true,booking:true,adminLogin:true,httpOnlyCookies:true,staffLogin:true,managerPasswordChange:true,mobileStaff:staffDimensions,vehicleHandoverAndReturn:true,managerAdminPanel:true,platformConsole:true,platformSessionWithoutTenant:true,platformTenantCreate:true,platformStatusChange:true,platformPlanChange:true,platformAuditLog:true,platformResponsiveWidths,pageErrors:errors},null,2));
 } catch(e) {
   console.error("TopAvto browser smoke failed:",e);
   console.error(output);
