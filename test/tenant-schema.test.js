@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
-import { ensureTenantColumns } from "../src/tenant-schema.js";
+import { ensureTenantColumns, ensureTenantScopedProfileDocumentUniqueness } from "../src/tenant-schema.js";
 
 function fixture() {
   const db = new Database(":memory:");
@@ -119,5 +119,39 @@ test("migration is idempotent and rolls back partial DDL when a required table i
     assert.equal(rollbackDb.pragma("table_info(cars)").some(column => column.name === "tenant_id"), false);
   } finally {
     rollbackDb.close();
+  }
+});
+
+
+test("profile document uniqueness is tenant-local while preserving legacy IDs", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE users(id INTEGER PRIMARY KEY);
+      INSERT INTO users(id) VALUES(1);
+      CREATE TABLE profile_documents(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        document_type TEXT NOT NULL,
+        original_name TEXT NOT NULL,
+        stored_name TEXT NOT NULL UNIQUE,
+        mime_type TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        tenant_id INTEGER NOT NULL,
+        UNIQUE(user_id,document_type)
+      );
+      INSERT INTO profile_documents(id,user_id,document_type,original_name,stored_name,mime_type,tenant_id)
+        VALUES(12,1,'passport','passport.pdf','old-file.pdf','application/pdf',7);
+    `);
+    ensureTenantScopedProfileDocumentUniqueness(db);
+    const old = db.prepare("SELECT id,tenant_id,stored_name FROM profile_documents").get();
+    assert.deepEqual(old, { id: 12, tenant_id: 7, stored_name: "old-file.pdf" });
+    db.prepare("INSERT INTO profile_documents(user_id,document_type,original_name,stored_name,mime_type,tenant_id) VALUES(1,'passport','other.pdf','other-file.pdf','application/pdf',8)").run();
+    assert.equal(db.prepare("SELECT COUNT(*) count FROM profile_documents WHERE user_id=1 AND document_type='passport'").get().count, 2);
+    assert.throws(() => db.prepare("INSERT INTO profile_documents(user_id,document_type,original_name,stored_name,mime_type,tenant_id) VALUES(1,'passport','dup.pdf','dup-file.pdf','application/pdf',7)").run(), /UNIQUE/);
+    ensureTenantScopedProfileDocumentUniqueness(db);
+    assert.equal(db.prepare("SELECT COUNT(*) count FROM profile_documents").get().count, 2);
+  } finally {
+    db.close();
   }
 });
