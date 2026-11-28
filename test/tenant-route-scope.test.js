@@ -413,3 +413,35 @@ test("platform tenant onboarding can create a one-time owner credential atomical
   assert.match(page, /id="credentialNotice"/);
   assert.match(page, /temporaryPassword/);
 });
+
+
+test("custom domain management is isolated behind platform operator authorization", () => {
+  const add = section('app.post("/api/platform/tenants/:id/domains"', 'app.post("/api/platform/domains/:id/verify"');
+  assert.match(add, /platformAuth,platformAdmin/);
+  assert.match(add, /normalizeTenantHostname/);
+  assert.match(add, /randomBytes\(24\)/);
+  assert.match(add, /status:'pending'/);
+  const verify = section('app.post("/api/platform/domains/:id/verify"', 'app.delete("/api/platform/domains/:id"');
+  assert.match(verify, /platformAuth,platformAdmin/);
+  assert.match(verify, /resolveTxt/);
+  assert.match(verify, /hasTenantDomainTxtProof/);
+  assert.match(verify, /status='active'/);
+  const remove = section('app.delete("/api/platform/domains/:id"', 'app.get("/api/platform/tenants"');
+  assert.match(remove, /platformAuth,platformAdmin/);
+  assert.match(remove, /DELETE FROM tenant_domains/);
+  const dbSource = fs.readFileSync(path.join(here, "../src/db.js"), "utf8");
+  assert.match(dbSource, /CREATE TABLE IF NOT EXISTS tenant_domains/);
+  const tenancySource = fs.readFileSync(path.join(here, "../src/tenancy.js"), "utf8");
+  assert.match(tenancySource, /d\.status='active'/);
+});
+
+test("platform domain onboarding is exposed once in the operator interface", () => {
+  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  assert.match(page, /Домены автопрокатов/);
+  assert.match(page, /DNS TXT/);
+  assert.ok(page.includes('api("/domains")'));
+  assert.ok(page.includes('api("/tenants/"+$("domainTenant").value+"/domains"'));
+  assert.equal((page.match(/id="refreshAudit"/g)||[]).length,1,"audit panel must not be duplicated");
+  assert.equal((page.match(/id="auditRows"/g)||[]).length,1,"audit table must not be duplicated");
+  assert.equal((page.match(/id="domainForm"/g)||[]).length,1,"domain form must be unique");
+});
