@@ -765,7 +765,6 @@ if (!topAvtoTenant) throw new Error("Не удалось создать орга
 const membershipColumns = new Set(db.pragma("table_info(tenant_memberships)").map(column => column.name));
 if (!membershipColumns.has("loyalty_points")) {
  db.exec("ALTER TABLE tenant_memberships ADD COLUMN loyalty_points INTEGER NOT NULL DEFAULT 0 CHECK(loyalty_points>=0)");
- db.prepare("UPDATE tenant_memberships SET loyalty_points=COALESCE((SELECT loyalty_points FROM users WHERE users.id=tenant_memberships.user_id),0) WHERE tenant_id=?").run(topAvtoTenant.id);
 }
 
 db.prepare(`
@@ -780,6 +779,8 @@ db.prepare(`
   'active'
  FROM users
 `).run(topAvtoTenant.id);
+// Transfer the legacy global balance into the original TopAvto membership only.
+db.prepare("UPDATE tenant_memberships SET loyalty_points=COALESCE((SELECT loyalty_points FROM users WHERE users.id=tenant_memberships.user_id),0) WHERE tenant_id=?").run(topAvtoTenant.id);
 
 // Add tenant ownership to all existing business tables. This migration is
 // additive, preserves every primary key, and defaults legacy writes to the
