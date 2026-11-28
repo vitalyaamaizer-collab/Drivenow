@@ -72,6 +72,7 @@ try {
       missingTenantColumns,
       nullTenantRows,
       invalidTenantRows,
+      missingTenantGuards,
       missingTopAvtoTenant: !tenant,
       usersWithoutMembership: usersWithoutMembership !== null && usersWithoutMembership > 0,
       foreignKeyViolations: foreignKeyViolations > 0
