@@ -139,3 +139,10 @@ Read-only `tenancy:preflight` дополнительно проверяет на
 - Уникальность кодов промокодов и дополнительных услуг перестраивается с глобальной на tenant-local (`tenant_id, code`); ID записей и ссылки дочерних таблиц сохраняются, после миграции выполняется `foreign_key_check`.
 
 - Authenticated sessions now expose `tenantId`, `tenantSlug`, `tenantName`, and `tenantRole` from the selected membership. Staff login authorizes by the current tenant membership, not the legacy global `users.staff_role`; admin and operations portals use `tenantRole` for UI access. When `TENANT_DOMAIN_MAP` is configured, the request hostname selects the tenant by its mapped slug; an explicit tenant selector remains membership-checked.
+
+## Дополнение: платформенные фоновые процессы и резервные копии
+
+- Истечение временных резервов и напоминания об аренде обрабатывают записи разных организаций пакетно, но каждая операция изменения статуса, истории и уведомления сохраняет `tenant_id` исходного бронирования. Общий Telegram-канал пока настроен только для TopAvto; уведомления других организаций нельзя направлять в этот канал без отдельной tenant-local конфигурации.
+- Вспомогательные операции освобождения промокода и начисления/возврата баллов теперь требуют явный `tenantId` и проверяют бронирование по `(id, tenant_id)`. Платёжный webhook передаёт tenant платежа.
+- `/api/internal/backup` — привилегированный платформенный endpoint: `BACKUP_JOB_TOKEN` должен оставаться секретом только серверного планировщика/оператора, не передаваться владельцам tenant. Он формирует копию всей БД и общего каталога файлов; tenant-scoped экспорт ещё не реализован. `/api/admin/backup` не выдаёт такую копию tenant-администраторам.
+- До production-запуска SaaS необходимо вынести платформенный backup в отдельную операторскую инфраструктуру, ограничить сетевой доступ к endpoint, настроить ротацию секрета и проверенное восстановление. Наличие шифрования архива не заменяет эти операционные меры.
