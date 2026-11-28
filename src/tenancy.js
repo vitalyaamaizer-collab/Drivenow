@@ -102,11 +102,11 @@ export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TE
 
   // A registered domain is unavailable until DNS ownership is verified.
   if (host) {
-    const registeredDomain = db.prepare(\`
+    const registeredDomain = db.prepare(`
       SELECT t.id,t.slug,t.name,t.status,d.status AS domainStatus
       FROM tenant_domains d JOIN tenants t ON t.id=d.tenant_id
       WHERE d.hostname=? COLLATE NOCASE
-    \`).get(host);
+    `).get(host);
     if (registeredDomain) {
       if (registeredDomain.domainStatus !== "active" || !["active","trial"].includes(registeredDomain.status)) {
         throw new TenantContextError("TENANT_DOMAIN_NOT_ACTIVE",503,"Адрес автопроката ещё не подтверждён или временно отключён");
