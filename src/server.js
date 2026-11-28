@@ -342,7 +342,8 @@ app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
  if(!p.success)return res.status(400).json({error:"Допустимые типы аккаунта: владелец или управляющий"});
  const r=db.prepare("UPDATE users SET staff_position=?,token_version=token_version+1 WHERE id=? AND staff_role IS NOT NULL AND role='customer'").run(p.data.staffRole,Number(req.params.id));
  if(!r.changes)return res.status(404).json({error:"Рабочий аккаунт не найден"});
- writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:true});
+ db.prepare("UPDATE tenant_memberships SET tenant_role=? WHERE tenant_id=? AND user_id=? AND tenant_role IN ('owner','manager')").run(p.data.staffRole,req.tenant.tenantId,Number(req.params.id));
+ writeAudit(req,"staff.role.update","staff",req.params.id,{staffRole:p.data.staffRole,sessionsRevoked:true,tenantId:req.tenant.tenantId});
  res.json({ok:true,staffRole:p.data.staffRole,sessionsRevoked:true});
 });
 app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
