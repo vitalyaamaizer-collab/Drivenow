@@ -238,3 +238,12 @@ Added explicit tenant filters/writes across the main catalog, availability, flee
 Seven affected JavaScript files passed syntax parsing and the focused static route-scope assertions passed. Full npm tests and green CI are not established: GitHub Actions runs fail with no step summaries and logs return BlobNotFound.
 
 Remaining blockers include vehicle handover/return events and photos, incidents, full finance/deposits/penalties/refunds, every private file path, audit/export/backup, T-Bank webhooks, remaining workers and notification delivery. `app_settings`, global `users.loyalty_points`, and global profile-document uniqueness still need tenant-aware design. Legacy default tenant_id remains temporarily. Do not merge or onboard a second tenant yet.
+
+
+## Дополнение: tenant-local настройки и клиентские балансы
+
+- `tenant_settings` хранит runtime-настройки организации по составному ключу `(tenant_id, key)`. Глобальная `app_settings` оставлена для миграционных маркеров платформы; пользовательская настройка проверки документов перенесена в `tenant_settings`.
+- Баланс лояльности перенесён с глобальной записи `users` на `tenant_memberships.loyalty_points`. Исторический баланс переносится в членство TopAvto при первой миграции; начисление, списание, возврат и CRM-чтение работают в рамках выбранной организации.
+- `profile_documents` пересоздаётся с сохранением ID и файловых имён, но с уникальностью `(tenant_id, user_id, document_type)`, чтобы один пользователь мог иметь отдельные документы в разных организациях.
+- Резервная копия всей базы и общего каталога файлов больше не доступна из tenant-admin endpoint. Внутренний backup endpoint остаётся защищённым отдельным секретом и предназначен оператору платформы; tenant-scoped экспорт ещё предстоит реализовать.
+- Проверены и дополнительно ограничены legacy photo route, штрафы, календарные joins, T-Bank payment updates, contract-signature subqueries и refund joins.
