@@ -361,8 +361,8 @@ const normalizeRuPhone=value=>{let d=String(value||"").replace(/\D/g,"");if(d.le
 const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30),promoCode:z.string().trim().max(32).optional().default(""),extras:z.array(z.object({serviceId:z.number().int().positive(),quantity:z.number().int().min(1).max(10).optional().default(1)})).max(10).optional().default([]),loyaltyPoints:z.number().int().min(0).max(1000000).optional().default(0)});
 const isDateOnly=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;};
 const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
-const getActivePromo=code=>{
- const promo=db.prepare("SELECT * FROM promo_codes WHERE code=? COLLATE NOCASE AND active=1").get(String(code||"").trim().toUpperCase());
+const getActivePromo=(code,tenantId)=>{
+ const promo=db.prepare("SELECT * FROM promo_codes WHERE tenant_id=? AND code=? COLLATE NOCASE AND active=1").get(tenantId,String(code||"").trim().toUpperCase());
  const today=new Date().toISOString().slice(0,10);
  if(!promo|| (promo.starts_at&&today<promo.starts_at) || (promo.ends_at&&today>promo.ends_at) || (promo.max_uses!==null&&promo.used_count>=promo.max_uses))return null;
  return promo;
@@ -507,8 +507,8 @@ app.get("/api/loyalty",auth,(req,res)=>{
  const ledger=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,booking_id bookingId,created_at createdAt FROM loyalty_ledger WHERE user_id=? ORDER BY id DESC LIMIT 50").all(req.user.id);
  res.json({balance:user?.loyaltyPoints||0,pointValueRub:1,settings,ledger});
 });
-app.get("/api/extras",(_,res)=>{
- const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price FROM extra_services WHERE active=1 ORDER BY name").all();
+app.get("/api/extras",(req,res)=>{
+ const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price FROM extra_services WHERE tenant_id=? AND active=1 ORDER BY name").all(req.tenant.tenantId);
  res.json({extras});
 });
 app.post("/api/promos/validate",auth,(req,res)=>{
@@ -518,7 +518,7 @@ app.post("/api/promos/validate",auth,(req,res)=>{
  if(days<1||p.data.startDate<new Date().toISOString().slice(0,10))return res.status(400).json({error:"Укажите корректный период аренды"});
  const car=db.prepare("SELECT * FROM cars WHERE id=? AND tenant_id=? AND active=1").get(p.data.carId,req.tenant.tenantId);
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
- const promo=getActivePromo(p.data.code);
+ const promo=getActivePromo(p.data.code,req.tenant.tenantId);
  if(!promo)return res.status(400).json({error:"Промокод недействителен или исчерпан"});
  const pricePerDay=rentalRateFor(car,days),subtotal=days*pricePerDay,longRentalDiscount=longRentalSavings(car,days,pricePerDay),discountAmount=calculatePromoDiscount(promo,subtotal);
  res.json({code:promo.code,discountAmount,longRentalDiscount,pricePerDay,subtotal,totalPrice:subtotal-discountAmount,discountType:promo.discount_type,discountValue:promo.discount_value});
@@ -541,7 +541,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   if(outstandingReturn)throw new Error("CAR_NOT_RETURNED:"+outstandingReturn.id);
   const maintenanceConflict=db.prepare("SELECT id FROM vehicle_maintenance WHERE tenant_id=? AND car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) LIMIT 1").get(req.tenant.tenantId,carId,endDate,startDate);
   if(maintenanceConflict)throw new Error("CAR_MAINTENANCE_CONFLICT");
-  const promo=promoCode?getActivePromo(promoCode):null;
+  const promo=promoCode?getActivePromo(promoCode,req.tenant.tenantId):null;
   if(promoCode&&!promo)throw new Error("PROMO_INVALID");
   const pricePerDay=rentalRateFor(car,days),subtotal=days*pricePerDay,longRentalDiscount=longRentalSavings(car,days,pricePerDay),discountAmount=calculatePromoDiscount(promo,subtotal);
   const loyaltySettings=getLoyaltySettings(),userPoints=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id)?.loyalty_points||0;
