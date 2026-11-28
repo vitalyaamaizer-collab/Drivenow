@@ -346,7 +346,8 @@ test("platform audit log is available only through the platform operator API", (
 
 
 test("platform audit history is separate from tenant audit data", () => {
-  assert.match(server, /CREATE TABLE IF NOT EXISTS platform_audit_logs/);
+  const dbSource = fs.readFileSync(path.join(here, "../src/db.js"), "utf8");
+  assert.match(dbSource, /CREATE TABLE IF NOT EXISTS platform_audit_logs/);
   assert.match(server, /const writePlatformAudit=/);
   const audit = section('app.get("/api/platform/audit"', 'app.get("/api/platform/tenants"');
   assert.match(audit, /platformAuth,platformAdmin/);
