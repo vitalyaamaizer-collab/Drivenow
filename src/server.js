@@ -965,7 +965,7 @@ app.get("/api/admin/customers",auth,admin,(req,res)=>{
 app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
  const id=Number(req.params.id);
  if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:"Некорректный номер клиента"});
- const customer=db.prepare("SELECT id,name,email,phone,created_at createdAt,loyalty_points loyaltyPoints FROM users u JOIN tenant_memberships tm ON tm.user_id=u.id WHERE u.id=? AND tm.tenant_id=? AND tm.status='active' AND tm.tenant_role='customer' AND u.role='customer'").get(id,req.tenant.tenantId);
+ const customer=db.prepare("SELECT u.id,u.name,u.email,u.phone,u.created_at createdAt,u.loyalty_points loyaltyPoints FROM users u JOIN tenant_memberships tm ON tm.user_id=u.id WHERE u.id=? AND tm.tenant_id=? AND tm.status='active' AND tm.tenant_role='customer' AND u.role='customer'").get(id,req.tenant.tenantId);
  if(!customer)return res.status(404).json({error:"Клиент не найден"});
  const stats=db.prepare(`SELECT COUNT(*) totalBookings,
   SUM(CASE WHEN b.status='completed' THEN 1 ELSE 0 END) completedBookings,
@@ -974,19 +974,19 @@ app.get("/api/admin/customers/:id",auth,admin,(req,res)=>{
   SUM(CASE WHEN b.status='confirmed' AND COALESCE(b.review_status,'approved')='approved' THEN 1 ELSE 0 END) activeBookings,
   COALESCE(SUM(CASE WHEN b.status IN ('confirmed','completed') AND COALESCE(b.review_status,'approved')='approved' THEN b.total_price ELSE 0 END),0) rentalVolume,
   COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.tenant_id=? AND p.user_id=? AND p.status='paid'),0) paidAmount
-  FROM bookings b WHERE b.tenant_id=? AND b.user_id=?`).get(req.tenant.tenantId,id);
+  FROM bookings b WHERE b.tenant_id=? AND b.user_id=?`).get(req.tenant.tenantId,id,req.tenant.tenantId,id);
  const returnReliability=db.prepare(`SELECT
   COUNT(*) completedBookings,
   SUM(CASE WHEN e.id IS NOT NULL THEN 1 ELSE 0 END) documentedReturns,
   SUM(CASE WHEN e.id IS NOT NULL AND date(e.created_at)<=b.end_date THEN 1 ELSE 0 END) onTimeReturns,
   SUM(CASE WHEN e.id IS NOT NULL AND date(e.created_at)>b.end_date THEN 1 ELSE 0 END) lateReturns,
   SUM(CASE WHEN e.id IS NULL THEN 1 ELSE 0 END) returnsWithoutInspection
-  FROM bookings b LEFT JOIN vehicle_events e ON e.booking_id=b.id AND e.event_type='return'
+  FROM bookings b LEFT JOIN vehicle_events e ON e.tenant_id=b.tenant_id AND e.booking_id=b.id AND e.event_type='return'
   WHERE b.tenant_id=? AND b.user_id=? AND b.status='completed'`).get(req.tenant.tenantId,id);
  const reliability=Object.fromEntries(Object.entries(returnReliability).map(([key,value])=>[key,Number(value||0)]));
 const bookings=db.prepare(`SELECT b.id,b.car_id carId,c.name carName,b.start_date startDate,b.end_date endDate,b.days,b.price_per_day pricePerDay,b.total_price totalPrice,b.status,b.review_status reviewStatus,b.rejection_reason rejectionReason,b.created_at createdAt,
-  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.booking_id=b.id AND p.status='paid'),0) paidAmount,
-  (SELECT p.status FROM payments p WHERE p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) paymentStatus
+  COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.tenant_id=b.tenant_id AND p.booking_id=b.id AND p.status='paid'),0) paidAmount,
+  (SELECT p.status FROM payments p WHERE p.tenant_id=b.tenant_id AND p.booking_id=b.id ORDER BY p.id DESC LIMIT 1) paymentStatus
   FROM bookings b JOIN cars c ON c.id=b.car_id AND c.tenant_id=b.tenant_id WHERE b.tenant_id=? AND b.user_id=? ORDER BY b.created_at DESC,b.id DESC LIMIT 100`).all(req.tenant.tenantId,id);
  const profileDocuments=db.prepare("SELECT document_type documentType,mime_type mimeType,created_at createdAt FROM profile_documents WHERE tenant_id=? AND user_id=? ORDER BY document_type").all(req.tenant.tenantId,id);
  const bookingDocuments=db.prepare(`SELECT d.id,d.booking_id bookingId,d.document_type documentType,d.status,d.review_note reviewNote,d.created_at createdAt,b.start_date startDate
