@@ -31,14 +31,14 @@
 <div class="content">
 <div class="heading"><div><h1>Управление автопрокатами</h1><div class="muted">Подключение компаний и контроль доступа к платформе</div></div><button id="refresh" class="btn secondary">Обновить список</button></div>
 <div class="stats"><div class="stat"><span>Всего организаций</span><b id="totalCount">—</b></div><div class="stat"><span>Активные</span><b id="activeCount">—</b></div><div class="stat"><span>На испытательном сроке</span><b id="trialCount">—</b></div></div>
-<section class="panel" style="margin-bottom:18px"><div class="panel-head"><div><h2>Подключить организацию</h2><div class="small">Владелец должен заранее зарегистрировать обычный аккаунт.</div></div></div>
+<section class="panel" style="margin-bottom:18px"><div class="panel-head"><div><h2>Подключить организацию</h2><div class="small">Можно подключить существующий аккаунт или создать новый по имени и email.</div></div></div>
 <form id="createForm" class="form-grid">
 <div class="field"><label for="tenantName">Название компании</label><input id="tenantName" required minlength="2" maxlength="120" placeholder="Например, Автопрокат Север"></div>
 <div class="field"><label for="tenantSlug">Идентификатор</label><input id="tenantSlug" required maxlength="50" pattern="[a-z0-9][a-z0-9-]*[a-z0-9]|[a-z0-9]" placeholder="sever-rent"></div>
 <div class="field"><label for="ownerName">Имя владельца (если новый)</label><input id="ownerName" maxlength="80" placeholder="Имя и фамилия"></div><div class="field"><label for="ownerEmail">Email владельца</label><input id="ownerEmail" type="email" required placeholder="owner@example.com"></div>
 <div class="field"><label for="planCode">Тариф</label><select id="planCode"><option value="starter">Starter</option><option value="business">Business</option><option value="pro">Pro</option></select></div>
 <div class="submit-field"><button id="createButton" class="btn">Создать компанию</button></div>
-</form><div id="createError" class="error"></div><div id="credentialNotice" class="notice hidden"></div><div class="notice">Если аккаунта владельца ещё нет, укажите его имя: система создаст аккаунт и покажет временный пароль один раз. Владелец войдёт по email через рабочий вход и сменит пароль. Для публичного адреса отдельно потребуются DNS, TLS и настройка TENANT_DOMAIN_MAP.</div>
+</form><div id="createError" class="error"></div><div id="credentialNotice" class="notice hidden"></div><div class="notice">Если аккаунта владельца ещё нет, укажите его имя: система создаст аккаунт и покажет временный пароль один раз. Владелец войдёт по email через рабочий вход и сменит пароль. Для публичного адреса добавьте домен в разделе ниже, подтвердите DNS TXT и настройте TLS.</div>
 </section>
 <section class="panel"><div class="panel-head"><div><h2>Реестр организаций</h2><div class="small">Здесь отображаются только данные реестра и число активных сотрудников. Тарифная метка не запускает оплату или биллинг.</div></div><span id="updatedAt" class="small"></span></div>
 <div id="tableState" class="empty">Загрузка списка…</div><div class="table-wrap hidden" id="tableWrap"><table><thead><tr><th>Организация</th><th>Статус</th><th>Тариф</th><th>Сотрудники</th><th>Создана</th><th>Действие</th></tr></thead><tbody id="tenantRows"></tbody></table></div>
