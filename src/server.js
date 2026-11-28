@@ -144,13 +144,13 @@ app.use("/api/admin",(req,res,next)=>{
 });
 
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
-app.get("/api/admin/loyalty/settings",auth,admin,(req,res)=>res.json({settings:getLoyaltySettings()}));
+app.get("/api/admin/loyalty/settings",auth,admin,(req,res)=>res.json({settings:getLoyaltySettings(req.tenant.tenantId)}));
 app.put("/api/admin/loyalty/settings",auth,admin,(req,res)=>{
  const p=z.object({earnPercent:z.number().int().min(0).max(20),maxRedeemPercent:z.number().int().min(0).max(50)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Кэшбэк должен быть 0–20%, списание — 0–50%"});
  db.prepare("UPDATE loyalty_settings SET earn_percent=?,max_redeem_percent=?,updated_at=CURRENT_TIMESTAMP WHERE id=1").run(p.data.earnPercent,p.data.maxRedeemPercent);
  writeAudit(req,"loyalty.settings.update","loyalty_settings","1",p.data);
- res.json({ok:true,settings:getLoyaltySettings()});
+ res.json({ok:true,settings:getLoyaltySettings(req.tenant.tenantId)});
 });
 app.get("/api/admin/extras",auth,admin,(req,res)=>{
  const extras=db.prepare("SELECT id,code,name,description,price_type priceType,price,active,created_at createdAt FROM extra_services ORDER BY name").all().map(x=>({...x,active:!!x.active}));
@@ -404,7 +404,7 @@ const awardLoyaltyForBooking=db.transaction(bookingId=>{
  if(!booking||booking.status!=="completed")return 0;
  const tenantId=booking.tenant_id;
  if(!db.prepare("SELECT id FROM payments WHERE tenant_id=? AND booking_id=? AND status='paid' LIMIT 1").get(tenantId,bookingId))return 0;
- if(!db.prepare("SELECT id FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='earn'").get(tenantId,bookingId))return 0;
+ if(db.prepare("SELECT id FROM loyalty_ledger WHERE tenant_id=? AND booking_id=? AND event_type='earn'").get(tenantId,bookingId))return 0;
  const settings=getLoyaltySettings(tenantId);
  if(!settings.earnPercent)return 0;
  const points=Math.floor(booking.totalPrice*settings.earnPercent/100);
@@ -510,8 +510,8 @@ app.get("/api/cars/:id/availability",(req,res)=>{
 });
 app.get("/api/loyalty",auth,(req,res)=>{
  const user=db.prepare("SELECT loyalty_points loyaltyPoints FROM users WHERE id=?").get(req.user.id);
- const settings=getLoyaltySettings();
- const ledger=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,booking_id bookingId,created_at createdAt FROM loyalty_ledger WHERE user_id=? ORDER BY id DESC LIMIT 50").all(req.user.id);
+ const settings=getLoyaltySettings(req.tenant.tenantId);
+ const ledger=db.prepare("SELECT event_type eventType,points,balance_after balanceAfter,amount_rub amountRub,booking_id bookingId,created_at createdAt FROM loyalty_ledger WHERE tenant_id=? AND user_id=? ORDER BY id DESC LIMIT 50").all(req.tenant.tenantId,req.user.id);
  res.json({balance:user?.loyaltyPoints||0,pointValueRub:1,settings,ledger});
 });
 app.get("/api/extras",(req,res)=>{
@@ -551,7 +551,7 @@ app.post("/api/bookings",auth,(req,res)=>{
   const promo=promoCode?getActivePromo(promoCode,req.tenant.tenantId):null;
   if(promoCode&&!promo)throw new Error("PROMO_INVALID");
   const pricePerDay=rentalRateFor(car,days),subtotal=days*pricePerDay,longRentalDiscount=longRentalSavings(car,days,pricePerDay),discountAmount=calculatePromoDiscount(promo,subtotal);
-  const loyaltySettings=getLoyaltySettings(),userPoints=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id)?.loyalty_points||0;
+  const loyaltySettings=getLoyaltySettings(req.tenant.tenantId),userPoints=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id)?.loyalty_points||0;
   const maxRedeem=Math.floor(Math.max(0,subtotal-discountAmount)*loyaltySettings.maxRedeemPercent/100),loyaltyPointsUsed=p.data.loyaltyPoints,loyaltyDiscount=loyaltyPointsUsed;
   if(loyaltyPointsUsed>userPoints||loyaltyPointsUsed>maxRedeem)throw new Error("LOYALTY_INVALID");
   const extras=p.data.extras.map(item=>{
