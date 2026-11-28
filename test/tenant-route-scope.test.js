@@ -353,6 +353,6 @@ test("platform audit history is separate from tenant audit data", () => {
   assert.match(audit, /platformAuth,platformAdmin/);
   assert.match(audit, /FROM platform_audit_logs/);
   const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
-  assert.match(page, /Журнал платформы/);
+  assert.match(page, /Журнал действий платформы/);
   assert.match(page, /api\("\/audit\?limit=100"\)/);
 });
