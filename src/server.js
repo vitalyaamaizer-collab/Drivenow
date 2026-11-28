@@ -534,12 +534,12 @@ app.post("/api/bookings",auth,(req,res)=>{
  if(!car)return res.status(404).json({error:"Автомобиль не найден"});
  const copiedFiles=[];
  const tx=db.transaction(()=>{
-  for(const item of p.data.extras){if(!db.prepare("SELECT id FROM extra_services WHERE id=? AND tenant_id=? AND active=1").get(item.serviceId))throw new Error("EXTRA_INVALID");}
+  for(const item of p.data.extras){if(!db.prepare("SELECT id FROM extra_services WHERE id=? AND tenant_id=? AND active=1").get(item.serviceId,req.tenant.tenantId))throw new Error("EXTRA_INVALID");}
   const overlap=db.prepare("SELECT id FROM bookings WHERE tenant_id=? AND car_id=? AND status='confirmed' AND start_date<? AND end_date>? LIMIT 1").get(req.tenant.tenantId,carId,endDate,startDate);
   if(overlap)throw new Error("CAR_DATE_CONFLICT");
   const outstandingReturn=db.prepare("SELECT b.id FROM bookings b WHERE b.tenant_id=? AND b.car_id=? AND b.status='confirmed' AND (b.review_status='approved' OR b.review_status IS NULL OR (b.review_status='pending' AND b.created_at>datetime('now','-4 hours'))) AND b.end_date<=? AND NOT EXISTS(SELECT 1 FROM vehicle_events e WHERE e.booking_id=b.id AND e.event_type='return') ORDER BY b.end_date,b.id LIMIT 1").get(req.tenant.tenantId,carId,startDate);
   if(outstandingReturn)throw new Error("CAR_NOT_RETURNED:"+outstandingReturn.id);
-  const maintenanceConflict=db.prepare("SELECT id FROM vehicle_maintenance WHERE tenant_id=? AND car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) LIMIT 1").get(carId,endDate,startDate);
+  const maintenanceConflict=db.prepare("SELECT id FROM vehicle_maintenance WHERE tenant_id=? AND car_id=? AND status='planned' AND blocks_booking=1 AND due_date<? AND (block_until_completed=1 OR COALESCE(end_date,due_date)>?) LIMIT 1").get(req.tenant.tenantId,carId,endDate,startDate);
   if(maintenanceConflict)throw new Error("CAR_MAINTENANCE_CONFLICT");
   const promo=promoCode?getActivePromo(promoCode):null;
   if(promoCode&&!promo)throw new Error("PROMO_INVALID");
@@ -561,13 +561,13 @@ app.post("/api/bookings",auth,(req,res)=>{
   if(promo){
    const used=db.prepare("UPDATE promo_codes SET used_count=used_count+1 WHERE id=? AND active=1 AND (max_uses IS NULL OR used_count<max_uses)").run(promo.id);
    if(!used.changes)throw new Error("PROMO_INVALID");
-   db.prepare("INSERT INTO promo_redemptions(promo_code_id,booking_id,user_id,discount_amount) VALUES(?,?,?,?)").run(promo.id,id,req.user.id,discountAmount);
+   db.prepare("INSERT INTO promo_redemptions(tenant_id,promo_code_id,booking_id,user_id,discount_amount) VALUES(?,?,?,?,?)").run(req.tenant.tenantId,promo.id,id,req.user.id,discountAmount);
   }
   if(loyaltyPointsUsed>0){
    const updated=db.prepare("UPDATE users SET loyalty_points=loyalty_points-? WHERE id=? AND loyalty_points>=?").run(loyaltyPointsUsed,req.user.id,loyaltyPointsUsed);
    if(!updated.changes)throw new Error("LOYALTY_INVALID");
    const balance=db.prepare("SELECT loyalty_points FROM users WHERE id=?").get(req.user.id).loyalty_points;
-   db.prepare("INSERT INTO loyalty_ledger(user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,? ,'redeem',?,?,?)").run(req.user.id,id,-loyaltyPointsUsed,balance,loyaltyDiscount);
+   db.prepare("INSERT INTO loyalty_ledger(tenant_id,user_id,booking_id,event_type,points,balance_after,amount_rub) VALUES(?,?,? ,'redeem',?,?,?)").run(req.tenant.tenantId,req.user.id,id,-loyaltyPointsUsed,balance,loyaltyDiscount);
   }
   for(const extra of extras)db.prepare("INSERT INTO booking_extras(tenant_id,booking_id,service_id,service_name,price_type,price_each,quantity,total_price) VALUES(?,?,?,?,?,?,?,?)").run(req.tenant.tenantId,id,extra.id,extra.name,extra.price_type,extra.price,extra.quantity,extra.total);
   const saved=db.prepare("SELECT * FROM profile_documents WHERE tenant_id=? AND user_id=? ORDER BY document_type").all(req.tenant.tenantId,req.user.id);
@@ -584,7 +584,7 @@ app.post("/api/bookings",auth,(req,res)=>{
  try{
   const result=tx();
   writeAudit(req,"booking.create","booking",result.booking.id,{carId,startDate,endDate,days,totalPrice:result.booking.total_price,discountAmount:result.booking.discount_amount,longRentalDiscount:result.booking.long_rental_discount,loyaltyPointsUsed:result.booking.loyalty_points_used,loyaltyDiscount:result.booking.loyalty_discount,extrasTotal:result.booking.extras_total});
-  const attachedDocuments=db.prepare("SELECT id,document_type documentType,mime_type mimeType FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=?").all(result.booking.id,req.user.id);
+  const attachedDocuments=db.prepare("SELECT id,document_type documentType,mime_type mimeType FROM documents WHERE tenant_id=? AND booking_id=? AND user_id=?").all(req.tenant.tenantId,result.booking.id,req.user.id);
   for(const doc of attachedDocuments)writeAudit(req,"document.booking.attach","document",doc.id,{bookingId:result.booking.id,documentType:doc.documentType,mimeType:doc.mimeType,source:"profile"});
   notifyAdmin(`Новая бронь TopAvto №${result.booking.id}: ${result.booking.car_name}, ${result.booking.start_date} — ${result.booking.end_date}, ${result.booking.total_price} ₽.`);
   if(result.attachedCount)notify(req.user.id,"Документы приложены","Сохранённые документы из профиля автоматически добавлены к бронированию №"+result.booking.id+" и отправлены на проверку.");
