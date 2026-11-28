@@ -75,7 +75,7 @@ export function resolveTenantContext(db, userId, selector = "") {
  * an explicit host-to-slug allowlist is mandatory.
  */
 export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TENANT_DOMAIN_MAP || "") {
-  const host = String(hostname || "").trim().toLowerCase().replace(/\\.$/, "");
+  const host = String(hostname || "").trim().toLowerCase().replace(/\.$/, "");
   if (!host) {
     throw new TenantContextError("TENANT_HOST_REQUIRED", 400, "Не удалось определить адрес автопроката");
   }
@@ -92,7 +92,7 @@ export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TE
     }
     const normalized = Object.fromEntries(
       Object.entries(domainMap).map(([domain, slug]) => [
-        String(domain).trim().toLowerCase().replace(/\\.$/, ""),
+        String(domain).trim().toLowerCase().replace(/\.$/, ""),
         String(slug).trim().toLowerCase()
       ])
     );
