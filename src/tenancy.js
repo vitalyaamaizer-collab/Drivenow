@@ -2,6 +2,23 @@
  * Tenant selection is membership-based. A client may select an organization,
  * but can never gain access merely by supplying its slug or ID.
  */
+import { domainToASCII } from "node:url";
+
+export function normalizeTenantHostname(value) {
+  const raw = String(value || "").trim().toLowerCase().replace(/\.$/, "");
+  if (!raw || raw.length > 253 || raw.includes("://") || raw.includes("/") || raw.includes(":")) return "";
+  const hostname = domainToASCII(raw);
+  if (!hostname || hostname.length > 253 || !hostname.includes(".")) return "";
+  const labels = hostname.split(".");
+  if (labels.some(label => !label || label.length > 63 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label))) return "";
+  if (/^\d+(?:\.\d+){3}$/.test(hostname)) return "";
+  return hostname;
+}
+
+export function hasTenantDomainTxtProof(records, token) {
+  return (records || []).some(chunks => Array.isArray(chunks) && chunks.join("") === String(token || ""));
+}
+
 export class TenantContextError extends Error {
   constructor(code, status, message) {
     super(message);
@@ -77,10 +94,18 @@ export function resolveTenantContext(db, userId, selector = "") {
 const publicTenantContext = tenant => ({...tenant,tenantId:tenant.id,tenantSlug:tenant.slug,tenantName:tenant.name,tenantStatus:tenant.status});
 
 export function resolvePublicTenant(db, hostname, domainMapJson = process.env.TENANT_DOMAIN_MAP || "") {
-  const host = String(hostname || "").trim().toLowerCase().replace(/\.$/, "");
+  const host = normalizeTenantHostname(hostname);
   if (!host) {
-    throw new TenantContextError("TENANT_HOST_REQUIRED", 400, "Не удалось определить адрес автопроката");
+    throw new TenantContextError("TENANT_HOST_REQUIRED", 400, "Не удалось определить корректный адрес автопроката");
   }
+
+  // A domain becomes routable only after an operator has verified its DNS TXT proof.
+  const verifiedDomain = db.prepare(`
+    SELECT t.id,t.slug,t.name,t.status
+    FROM tenant_domains d JOIN tenants t ON t.id=d.tenant_id
+    WHERE d.hostname=? COLLATE NOCASE AND d.status='active' AND t.status IN ('active','trial')
+  `).get(host);
+  if (verifiedDomain) return publicTenantContext(verifiedDomain);
 
   let domainMap = {};
   if (String(domainMapJson || "").trim()) {
