@@ -308,7 +308,7 @@ test("platform operator console uses only platform-scoped endpoints", () => {
   assert.match(page, /\/auth\/change-password/);
   assert.match(page, /\/tenants/);
   assert.match(page, /\/status/);
-  assert.match(page, /TENANT_DOMAIN_MAP/);
+  assert.match(page, /DNS TXT/);
   assert.doesNotMatch(page, /\/api\/admin|\/api\/auth|profile_documents|passport|driver.?license/i);
   assert.match(page, /@media\(max-width:560px\)/);
   const me = section('app.get("/api/platform/auth/me"', "const platformAdmin=");
