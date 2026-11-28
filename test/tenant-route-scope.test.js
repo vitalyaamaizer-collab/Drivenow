@@ -299,3 +299,18 @@ test("platform-only operators can rotate a temporary password without tenant mem
   const guard = section("const platformAdmin=", 'app.get("/api/platform/tenants"');
   assert.match(guard, /mustChangePassword/);
 });
+
+
+test("platform operator console uses only platform-scoped endpoints", () => {
+  const page = fs.readFileSync(path.join(here, "../public/platform.html"), "utf8");
+  assert.match(page, /fetch\("\/api\/platform"/);
+  assert.match(page, /\/auth\/login/);
+  assert.match(page, /\/auth\/change-password/);
+  assert.match(page, /\/tenants/);
+  assert.match(page, /\/status/);
+  assert.match(page, /TENANT_DOMAIN_MAP/);
+  assert.doesNotMatch(page, /\/api\/admin|\/api\/auth|profile_documents|passport|driver.?license/i);
+  assert.match(page, /@media\(max-width:560px\)/);
+  const me = section('app.get("/api/platform/auth/me"', 'app.post("/api/platform/auth/change-password"');
+  assert.match(me, /mustChangePassword/);
+});
