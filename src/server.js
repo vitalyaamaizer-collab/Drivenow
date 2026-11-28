@@ -155,6 +155,13 @@ app.use("/api/admin",(req,res,next)=>{
  next();
 });
 
+const writePlatformAudit=(req,action,entityType,entityId,details={})=>{
+ try{
+  const actor=req?.user||null,actorType=actor?"operator":"service";
+  db.prepare("INSERT INTO platform_audit_logs(actor_user_id,actor_type,action,entity_type,entity_id,details_json) VALUES(?,?,?,?,?,?)")
+   .run(actor?.id??null,actorType,action,entityType,String(entityId??""),JSON.stringify(details||{}));
+ }catch(error){console.error("Platform audit log write failed:",error.message)}
+};
 function platformAuth(req,res,next){
  const token=cookieValue(req,"drivenow_platform_session");
  if(!token)return res.status(401).json({error:"Войдите в кабинет оператора платформы"});
@@ -176,9 +183,11 @@ app.post("/api/platform/auth/login",(req,res)=>{
  if(!db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(user.id))return res.status(403).json({error:"У аккаунта нет полномочий оператора платформы"});
  const token=jwt.sign({sub:user.id,scope:"platform",tokenVersion:user.tokenVersion??0},process.env.JWT_SECRET,{expiresIn:"8h",issuer:"drivenow-api"});
  res.cookie("drivenow_platform_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform",maxAge:8*60*60*1000});
+ writePlatformAudit({user},"platform.auth.login","user",user.id);
  res.json({user:{id:user.id,name:user.name,email:user.email,role:"platform_admin",mustChangePassword:!!user.mustChangePassword}});
 });
 app.post("/api/platform/auth/logout",platformAuth,(req,res)=>{
+ writePlatformAudit(req,"platform.auth.logout","user",req.user.id);
  db.prepare("UPDATE users SET token_version=token_version+1 WHERE id=?").run(req.user.id);
  res.clearCookie("drivenow_platform_session",{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform"});
  res.json({ok:true});
@@ -192,6 +201,7 @@ app.post("/api/platform/auth/change-password",platformAuth,(req,res)=>{
  if(p.data.currentPassword===p.data.newPassword)return res.status(400).json({error:"Новый пароль должен отличаться от текущего"});
  const nextVersion=row.token_version+1;
  db.prepare("UPDATE users SET password_hash=?,token_version=?,must_change_password=0 WHERE id=?").run(bcrypt.hashSync(p.data.newPassword,12),nextVersion,req.user.id);
+ writePlatformAudit(req,"platform.auth.password.change","user",req.user.id);
  const token=jwt.sign({sub:req.user.id,scope:"platform",tokenVersion:nextVersion},process.env.JWT_SECRET,{expiresIn:"8h",issuer:"drivenow-api"});
  res.cookie("drivenow_platform_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform",maxAge:8*60*60*1000});
  res.json({ok:true});
@@ -202,6 +212,12 @@ const platformAdmin=(req,res,next)=>{
  const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(req.user.id);
  return access?next():res.status(403).json({error:"Доступ только оператору платформы"});
 };
+app.get("/api/platform/audit",platformAuth,platformAdmin,(req,res)=>{
+ const p=z.object({limit:z.coerce.number().int().min(1).max(200).optional().default(100)}).safeParse(req.query);
+ if(!p.success)return res.status(400).json({error:"Некорректный лимит журнала"});
+ const events=db.prepare("SELECT l.id,l.actor_type actorType,l.action,l.entity_type entityType,l.entity_id entityId,l.details_json detailsJson,l.created_at createdAt,u.name actorName,u.email actorEmail FROM platform_audit_logs l LEFT JOIN users u ON u.id=l.actor_user_id ORDER BY l.id DESC LIMIT ?").all(p.data.limit);
+ res.json({events:events.map(event=>({...event,details:(()=>{try{return JSON.parse(event.detailsJson)}catch{return {}}})()}))});
+});
 app.get("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  const tenants=db.prepare("SELECT t.id,t.name,t.slug,t.status,t.plan_code planCode,t.created_at createdAt,(SELECT COUNT(*) FROM tenant_memberships m WHERE m.tenant_id=t.id AND m.status='active') activeMembers FROM tenants t ORDER BY t.id").all();
  res.json({tenants});
@@ -224,6 +240,7 @@ app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
   return tenantId;
  });
  const tenantId=create();
+ writePlatformAudit(req,"platform.tenant.create","tenant",tenantId,{slug:p.data.slug,planCode:p.data.planCode,ownerId:owner.id});
  res.status(201).json({tenant:{id:tenantId,name:p.data.name,slug:p.data.slug,status:"trial",planCode:p.data.planCode,owner:{id:owner.id,name:owner.name,email:owner.email}},domainSetupRequired:true});
 });
 app.patch("/api/platform/tenants/:id/plan",platformAuth,platformAdmin,(req,res)=>{
@@ -233,6 +250,7 @@ app.patch("/api/platform/tenants/:id/plan",platformAuth,platformAdmin,(req,res)=
  const tenant=db.prepare("SELECT id FROM tenants WHERE id=?").get(id);
  if(!tenant)return res.status(404).json({error:"Организация не найдена"});
  db.prepare("UPDATE tenants SET plan_code=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.planCode,id);
+ writePlatformAudit(req,"platform.tenant.plan.update","tenant",id,{planCode:p.data.planCode});
  res.json({ok:true,id,planCode:p.data.planCode,billingRequired:true});
 });
 app.patch("/api/platform/tenants/:id/status",platformAuth,platformAdmin,(req,res)=>{
@@ -241,6 +259,7 @@ app.patch("/api/platform/tenants/:id/status",platformAuth,platformAdmin,(req,res
  if(!Number.isSafeInteger(id)||id<=0||!p.success)return res.status(400).json({error:"Некорректная организация или статус"});
  if(db.prepare("SELECT id FROM tenants WHERE id=?").get(id)===undefined)return res.status(404).json({error:"Организация не найдена"});
  db.prepare("UPDATE tenants SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").run(p.data.status,id);
+ writePlatformAudit(req,"platform.tenant.status.update","tenant",id,{status:p.data.status});
  res.json({ok:true,id,status:p.data.status});
 });
 app.get("/api/admin/session",auth,admin,(req,res)=>res.json({user:req.user}));
