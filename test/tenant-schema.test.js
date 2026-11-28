@@ -7,11 +7,22 @@ function fixture() {
   const db = new Database(":memory:");
   db.exec(`
     CREATE TABLE tenants(id INTEGER PRIMARY KEY, slug TEXT NOT NULL UNIQUE);
-    INSERT INTO tenants(id,slug) VALUES(7,'topavto');
+    INSERT INTO tenants(id,slug) VALUES(7,'topavto'),(8,'other-rental');
+    CREATE TABLE users(id INTEGER PRIMARY KEY);
+    INSERT INTO users(id) VALUES(1),(2);
+    CREATE TABLE tenant_memberships(
+      id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, user_id INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active'
+    );
+    INSERT INTO tenant_memberships(id,tenant_id,user_id,status) VALUES(1,7,1,'active'),(2,8,2,'active');
     CREATE TABLE cars(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-    CREATE TABLE bookings(id INTEGER PRIMARY KEY, car_id INTEGER NOT NULL);
+    CREATE TABLE bookings(
+      id INTEGER PRIMARY KEY,
+      car_id INTEGER NOT NULL REFERENCES cars(id),
+      user_id INTEGER REFERENCES users(id)
+    );
     INSERT INTO cars(id,name) VALUES(41,'Honda Freed');
-    INSERT INTO bookings(id,car_id) VALUES(91,41);
+    INSERT INTO bookings(id,car_id,user_id) VALUES(91,41,1);
   `);
   return db;
 }
@@ -55,6 +66,26 @@ test("defaults legacy inserts to TopAvto and rejects unknown tenant IDs", () => 
       () => db.prepare("UPDATE tenants SET id=8 WHERE id=7").run(),
       /Tenant ID cannot change while business data exists/
     );
+  } finally {
+    db.close();
+  }
+});
+
+test("blocks cross-tenant references to cars and users", () => {
+  const db = fixture();
+  try {
+    ensureTenantColumns(db, 7, ["cars", "bookings"]);
+    db.prepare("INSERT INTO cars(id,name,tenant_id) VALUES(51,'Other rental car',8)").run();
+    assert.throws(
+      () => db.prepare("INSERT INTO bookings(id,car_id,user_id) VALUES(92,51,1)").run(),
+      /Cross-tenant relation is not allowed/
+    );
+    assert.throws(
+      () => db.prepare("INSERT INTO bookings(id,car_id,user_id) VALUES(93,41,2)").run(),
+      /Cross-tenant relation is not allowed/
+    );
+    db.prepare("INSERT INTO bookings(id,car_id,user_id,tenant_id) VALUES(94,51,2,8)").run();
+    assert.equal(db.prepare("SELECT tenant_id FROM bookings WHERE id=94").get().tenant_id, 8);
   } finally {
     db.close();
   }
