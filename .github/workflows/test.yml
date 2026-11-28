@@ -6,6 +6,7 @@ on:
     branches:
       - main
       - "feature/**"
+      - "preview/topavto-integrated"
 
 jobs:
   api-tests:
