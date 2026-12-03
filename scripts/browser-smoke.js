@@ -241,9 +241,9 @@ try {
 
   // Provision an isolated platform operator with no tenant membership.
   const testDb=new Database(databaseFile);
-  const operatorEmail="platform-operator@example.test",operatorPassword="platform-operator-password-123";
+  const operatorPhone="+79990000001",operatorEmail="platform-operator@example.test",operatorPassword="platform-operator-password-123";
   const operatorHash=bcrypt.hashSync(operatorPassword,10);
-  const operatorId=Number(testDb.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'customer')").run("Platform Operator",operatorEmail,operatorHash).lastInsertRowid);
+  const operatorId=Number(testDb.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role) VALUES(?,?,?,?,?,'customer')").run("Platform Operator",operatorEmail,operatorPhone,operatorPhone,operatorHash).lastInsertRowid);
   assert.equal(testDb.prepare("SELECT COUNT(*) count FROM tenant_memberships WHERE user_id=?").get(operatorId).count,0);
   testDb.prepare("INSERT INTO platform_admins(user_id,status) VALUES(?,'active')").run(operatorId);
   testDb.close();
@@ -252,7 +252,7 @@ try {
   await trackCsp(platform);
   platform.on("pageerror",e=>errors.push(e.message));
   await platform.goto(base+"/platform.html",{waitUntil:"networkidle"});
-  await platform.locator("#email").fill(operatorEmail);
+  await platform.locator("#phone").fill(operatorPhone);
   await platform.locator("#password").fill(operatorPassword);
   await platform.locator("#loginButton").click();
   await platform.locator("#app:not(.hidden)").waitFor({timeout:10000});
@@ -267,16 +267,16 @@ try {
   assert.equal(tenantCreate,401,"platform session must not authenticate tenant admin endpoints");
   await platform.locator("#tenantName").fill("Browser Test Rental");
   await platform.locator("#tenantSlug").fill("browser-rent");
-  const newOwnerEmail="new-platform-owner@example.test";
+  const newOwnerPhone="+79990000002";
   await platform.locator("#ownerName").fill("Browser Platform Owner");
-  await platform.locator("#ownerEmail").fill(newOwnerEmail);
+  await platform.locator("#ownerPhone").fill(newOwnerPhone);
   await platform.locator("#planCode").selectOption("starter");
   await platform.locator("#createButton").click();
   await platform.locator("#credentialNotice:not(.hidden)").waitFor({timeout:10000});
   const temporaryPassword=await platform.locator("#temporaryPassword").inputValue();
   assert.ok(temporaryPassword.length>=24,"new tenant owner must receive a one-time temporary password");
   const verifyDb=new Database(databaseFile,{readonly:true});
-  const newOwner=verifyDb.prepare("SELECT id,must_change_password mustChangePassword FROM users WHERE email=?").get(newOwnerEmail);
+  const newOwner=verifyDb.prepare("SELECT id,must_change_password mustChangePassword FROM users WHERE phone_e164=?").get(newOwnerPhone);
   assert.ok(newOwner,"platform onboarding must create the owner account");
   assert.equal(newOwner.mustChangePassword,1,"new owner must change the temporary password");
   const ownerMembership=verifyDb.prepare("SELECT tenant_role tenantRole FROM tenant_memberships WHERE tenant_id=(SELECT id FROM tenants WHERE slug=?) AND user_id=?").get("browser-rent",newOwner.id);
@@ -315,9 +315,9 @@ try {
   const secondTenantContext=await browser.newContext();
   const secondTenantPage=await secondTenantContext.newPage();
   await secondTenantPage.goto(base+"/",{waitUntil:"domcontentloaded"});
-  const secondTenantAuth=await secondTenantPage.evaluate(async({email,password,bookingId,carId,documentId})=>{
+  const secondTenantAuth=await secondTenantPage.evaluate(async({phone,password,bookingId,carId,documentId})=>{
     const selector={"X-TopAvto-Tenant":"browser-rent","X-TopAvto-Portal":"staff"};
-    const loginResponse=await fetch("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json",...selector},body:JSON.stringify({email,password,remember:true})});
+    const loginResponse=await fetch("/api/auth/login",{method:"POST",headers:{"Content-Type":"application/json",...selector},body:JSON.stringify({phone,password,remember:true})});
     const loginBody=await loginResponse.json();
     if(!loginResponse.ok)return {stage:"login",status:loginResponse.status,body:loginBody};
     const changeResponse=await fetch("/api/auth/change-password",{method:"POST",headers:{"Content-Type":"application/json",...selector},body:JSON.stringify({currentPassword:password,newPassword:"Browser-SecondTenant-Owner-456"})});
@@ -344,7 +344,7 @@ try {
       platformTenants:await get("/api/platform/tenants"),
       wrongTenantSelection:await get("/api/admin/bookings","topavto")
     };
-  },{email:newOwnerEmail,password:temporaryPassword,bookingId:topAvtoRecord.bookingId,carId:topAvtoRecord.carId,documentId:topAvtoDocumentId});
+  },{phone:newOwnerPhone,password:temporaryPassword,bookingId:topAvtoRecord.bookingId,carId:topAvtoRecord.carId,documentId:topAvtoDocumentId});
   assert.equal(secondTenantAuth.stage,"complete","second tenant login and first-password change: "+JSON.stringify(secondTenantAuth));
   assert.equal(secondTenantAuth.workspace.status,200);
   assert.equal(secondTenantAuth.workspace.body.organization.slug,"browser-rent");
