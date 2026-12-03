@@ -193,7 +193,7 @@ function platformAuth(req,res,next){
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
   if(p.scope!=="platform")return res.status(401).json({error:"Недействительная сессия оператора"});
-  const user=db.prepare("SELECT id,name,email,role,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE id=?").get(p.sub);
+  const user=db.prepare("SELECT id,name,email,phone,role,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE id=?").get(p.sub);
   if(!user||!user.isActive||(p.tokenVersion??0)!==user.tokenVersion)return res.status(401).json({error:"Сессия оператора недействительна"});
   const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(user.id);
   if(!access)return res.status(403).json({error:"Доступ оператора отозван"});
