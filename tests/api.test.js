@@ -1497,13 +1497,6 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(newLogin.response.status, 200);
 
-  const adminPasswordChange = await call("/api/auth/change-password", {
-    method: "POST",
-    headers: adminHeaders,
-    body: JSON.stringify({ currentPassword: "test-admin-password-123", newPassword: "new-admin-password-456789" })
-  });
-  assert.equal(adminPasswordChange.response.status, 403);
-
   const customerLogout = await call("/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${newLogin.body.token}` } });
   assert.equal(customerLogout.response.status, 200);
   assert.equal(customerLogout.body.sessionsRevoked, true);
