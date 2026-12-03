@@ -285,7 +285,7 @@ test("notification helper requires an explicit tenant and active membership", ()
 test("phone login issues a staff session cookie for owner and manager memberships", () => {
   const login = section('app.post("/api/auth/login"', 'app.post("/api/auth/logout"');
   assert.match(login, /setSessionCookie\(res,token,p\.data\.remember,staff\)/);
-  assert.match(login, /const staff=\["owner","manager"\]\.includes\(tenant\.tenantRole\)/);
+  assert.match(login, /staff=\["owner","manager"\]\.includes\(tenant\.tenantRole\)/);
 });
 
 test("password change selects session cookie from tenant membership role", () => {
