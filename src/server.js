@@ -348,7 +348,7 @@ app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  const ownerPhone=normalizeRuPhone(p.data.ownerPhone);
  if(!ownerPhone)return res.status(400).json({error:"Введите корректный российский номер телефона владельца"});
  const readinessBlockers=secondTenantIsolationBlockers();
- if(readinessBlockers.length)return tenantIsolationBlockedResponse(res,readinessBlockers);
+ const initialStatus=readinessBlockers.length?"suspended":"trial";
  const create=db.transaction(()=>{
   if(db.prepare("SELECT 1 FROM tenants WHERE slug=? COLLATE NOCASE").get(p.data.slug))throw Object.assign(new Error("Такой адресный идентификатор уже занят"),{status:409});
   let owner=db.prepare("SELECT id,name,email,phone,role,is_active FROM users WHERE phone_e164=?").get(ownerPhone),temporaryPassword=null;
@@ -361,15 +361,15 @@ app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
     .run(p.data.ownerName,syntheticEmail,ownerPhone,ownerPhone,bcrypt.hashSync(temporaryPassword,12)).lastInsertRowid);
    owner={id:ownerId,name:p.data.ownerName,email:syntheticEmail,phone:ownerPhone,role:"customer",is_active:1};
   }
-  const result=db.prepare("INSERT INTO tenants(name,slug,status,plan_code) VALUES(?,?, 'trial', ?)").run(p.data.name,p.data.slug,p.data.planCode);
+  const result=db.prepare("INSERT INTO tenants(name,slug,status,plan_code) VALUES(?,?,?,?)").run(p.data.name,p.data.slug,initialStatus,p.data.planCode);
   const tenantId=Number(result.lastInsertRowid);
   db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'owner','active')").run(tenantId,owner.id);
   return {tenantId,owner,temporaryPassword,ownerCreated:!!temporaryPassword};
  });
  let created;
  try{created=create()}catch(error){return res.status(error.status||500).json({error:error.message||"Не удалось подключить организацию"});}
- writePlatformAudit(req,"platform.tenant.create","tenant",created.tenantId,{slug:p.data.slug,planCode:p.data.planCode,ownerId:created.owner.id,ownerCreated:created.ownerCreated});
- res.status(201).json({tenant:{id:created.tenantId,name:p.data.name,slug:p.data.slug,status:"trial",planCode:p.data.planCode,owner:{id:created.owner.id,name:created.owner.name,phone:created.owner.phone,created:created.ownerCreated}},temporaryPassword:created.temporaryPassword,domainSetupRequired:true});
+ writePlatformAudit(req,"platform.tenant.create","tenant",created.tenantId,{slug:p.data.slug,planCode:p.data.planCode,ownerId:created.owner.id,ownerCreated:created.ownerCreated,status:initialStatus,activationBlockers:readinessBlockers});
+ res.status(201).json({tenant:{id:created.tenantId,name:p.data.name,slug:p.data.slug,status:initialStatus,planCode:p.data.planCode,owner:{id:created.owner.id,name:created.owner.name,phone:created.owner.phone,created:created.ownerCreated}},temporaryPassword:created.temporaryPassword,domainSetupRequired:true,activationPending:readinessBlockers.length>0,blockers:readinessBlockers});
 });
 app.patch("/api/platform/tenants/:id/plan",platformAuth,platformAdmin,(req,res)=>{
  const p=z.object({planCode:z.enum(["starter","business","pro","founding"])}).safeParse(req.body);
