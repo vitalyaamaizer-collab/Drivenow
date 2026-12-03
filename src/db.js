@@ -123,20 +123,25 @@ if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD) {
  }
  const found = db.prepare("SELECT id,role,phone_e164 FROM users WHERE email=?").get(adminEmail);
  if (!found && !adminPhone) throw new Error("ADMIN_PHONE is required when creating the protected administrator account.");
- if (found && found.role !== "admin") {
-  throw new Error("ADMIN_EMAIL belongs to a non-admin account. Choose a dedicated administrator contact email.");
- }
- if (adminPhone) {
+ if (!adminPhone) {
+  // A missing bootstrap phone must not take down the whole service.
+  // Skip protected-admin provisioning until an authorized phone is configured.
+  console.warn("[ADMIN_BOOTSTRAP_SKIPPED] ADMIN_PHONE is not configured; protected administrator provisioning was skipped.");
+ } else {
+  const found = db.prepare("SELECT id,role,phone_e164 FROM users WHERE email=?").get(adminEmail);
+  if (found && found.role !== "admin") {
+   throw new Error("ADMIN_EMAIL belongs to a non-admin account. Choose a dedicated administrator contact email.");
+  }
   const phoneOwner=db.prepare("SELECT id FROM users WHERE phone_e164=? AND id<>?").get(adminPhone,found?.id||0);
   if(phoneOwner)throw new Error("ADMIN_PHONE is already assigned to another account.");
- }
- const passwordHash = bcrypt.hashSync(adminPassword,12);
- if (found) {
-  db.prepare("UPDATE users SET name=?,password_hash=?,phone=COALESCE(?,phone),phone_e164=COALESCE(?,phone_e164) WHERE id=?")
-   .run(process.env.ADMIN_NAME || "TopAvto Admin", passwordHash, adminPhone, adminPhone, found.id);
- } else {
-  db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role) VALUES(?,?,?,?,?,'admin')")
-   .run(process.env.ADMIN_NAME || "TopAvto Admin", adminEmail, adminPhone, adminPhone, passwordHash);
+  const passwordHash = bcrypt.hashSync(adminPassword,12);
+  if (found) {
+   db.prepare("UPDATE users SET name=?,password_hash=?,phone=COALESCE(?,phone),phone_e164=COALESCE(?,phone_e164) WHERE id=?")
+    .run(process.env.ADMIN_NAME || "TopAvto Admin", passwordHash, adminPhone, adminPhone, found.id);
+  } else {
+   db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role) VALUES(?,?,?,?,?,'admin')")
+    .run(process.env.ADMIN_NAME || "TopAvto Admin", adminEmail, adminPhone, adminPhone, passwordHash);
+  }
  }
 }
 
