@@ -193,7 +193,7 @@ function platformAuth(req,res,next){
  try{
   const p=jwt.verify(token,process.env.JWT_SECRET,{issuer:"drivenow-api"});
   if(p.scope!=="platform")return res.status(401).json({error:"Недействительная сессия оператора"});
-  const user=db.prepare("SELECT id,name,email,role,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE id=?").get(p.sub);
+  const user=db.prepare("SELECT id,name,email,phone,phone_e164,role,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE id=?").get(p.sub);
   if(!user||!user.isActive||(p.tokenVersion??0)!==user.tokenVersion)return res.status(401).json({error:"Сессия оператора недействительна"});
   const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(user.id);
   if(!access)return res.status(403).json({error:"Доступ оператора отозван"});
@@ -201,15 +201,16 @@ function platformAuth(req,res,next){
  }catch{return res.status(401).json({error:"Сессия оператора истекла"});}
 }
 app.post("/api/platform/auth/login",(req,res)=>{
- const p=z.object({email:z.string().trim().email().max(160),password:z.string().min(1).max(100)}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
- const user=db.prepare("SELECT id,name,email,role,password_hash,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE email=? COLLATE NOCASE").get(p.data.email);
+ const phone=normalizePhone(req.body?.phone);
+ const p=z.object({phone:z.string().trim().min(8).max(30),password:z.string().min(1).max(100)}).safeParse(req.body);
+ if(!p.success||!phone)return res.status(400).json({error:"Введите международный номер телефона и пароль"});
+ const user=db.prepare("SELECT id,name,email,phone,phone_e164,role,password_hash,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE phone_e164=?").get(phone);
  if(!user||!user.isActive||!bcrypt.compareSync(p.data.password,user.password_hash))return res.status(401).json({error:"Неверные учётные данные"});
  if(!db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(user.id))return res.status(403).json({error:"У аккаунта нет полномочий оператора платформы"});
  const token=jwt.sign({sub:user.id,scope:"platform",tokenVersion:user.tokenVersion??0},process.env.JWT_SECRET,{expiresIn:"8h",issuer:"drivenow-api"});
  res.cookie("drivenow_platform_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform",maxAge:8*60*60*1000});
  writePlatformAudit({user},"platform.auth.login","user",user.id);
- res.json({user:{id:user.id,name:user.name,email:user.email,role:"platform_admin",mustChangePassword:!!user.mustChangePassword}});
+ res.json({user:{id:user.id,name:user.name,phone:user.phone||user.phone_e164,role:"platform_admin",mustChangePassword:!!user.mustChangePassword}});
 });
 app.post("/api/platform/auth/logout",platformAuth,(req,res)=>{
  writePlatformAudit(req,"platform.auth.logout","user",req.user.id);
@@ -231,7 +232,7 @@ app.post("/api/platform/auth/change-password",platformAuth,(req,res)=>{
  res.cookie("drivenow_platform_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform",maxAge:8*60*60*1000});
  res.json({ok:true});
 });
-app.get("/api/platform/auth/me",platformAuth,(req,res)=>res.json({user:{id:req.user.id,name:req.user.name,email:req.user.email,role:"platform_admin",mustChangePassword:!!req.user.mustChangePassword}}));
+app.get("/api/platform/auth/me",platformAuth,(req,res)=>res.json({user:{id:req.user.id,name:req.user.name,phone:req.user.phone||req.user.phone_e164,role:"platform_admin",mustChangePassword:!!req.user.mustChangePassword}}));
 const platformAdmin=(req,res,next)=>{
  if(req.user.mustChangePassword)return res.status(403).json({error:"Сначала смените временный пароль"});
  const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(req.user.id);
@@ -321,23 +322,25 @@ app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
   name:z.string().trim().min(2).max(120),
   slug:z.string().trim().toLowerCase().regex(/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/),
   ownerName:z.string().trim().min(2).max(80).optional(),
-  ownerEmail:z.string().trim().email().max(160),
+  ownerPhone:z.string().trim().min(8).max(30),
   planCode:z.string().trim().min(2).max(32).regex(/^[a-z0-9_-]+$/).optional().default("starter")
  }).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Проверьте название, адресный идентификатор, email владельца и тариф"});
+ const ownerPhone=p.success?normalizePhone(p.data.ownerPhone):null;
+ if(!p.success||!ownerPhone)return res.status(400).json({error:"Проверьте название, адресный идентификатор, международный номер телефона владельца и тариф"});
  const readinessBlockers=secondTenantIsolationBlockers();
  if(readinessBlockers.length)return tenantIsolationBlockedResponse(res,readinessBlockers);
  const create=db.transaction(()=>{
   if(db.prepare("SELECT 1 FROM tenants WHERE slug=? COLLATE NOCASE").get(p.data.slug))throw Object.assign(new Error("Такой адресный идентификатор уже занят"),{status:409});
-  let owner=db.prepare("SELECT id,name,email,role,is_active FROM users WHERE email=? COLLATE NOCASE").get(p.data.ownerEmail),temporaryPassword=null;
+  let owner=db.prepare("SELECT id,name,email,phone,phone_e164,role,is_active FROM users WHERE phone_e164=?").get(ownerPhone),temporaryPassword=null;
   if(owner){
-   if(owner.role!=="customer"||!owner.is_active)throw Object.assign(new Error("Этот email уже принадлежит неактивному аккаунту или аккаунту другого типа"),{status:409});
+   if(owner.role!=="customer"||!owner.is_active)throw Object.assign(new Error("Этот номер уже принадлежит неактивному аккаунту или аккаунту другого типа"),{status:409});
   }else{
    if(!p.data.ownerName)throw Object.assign(new Error("Для нового владельца укажите имя. Если аккаунт уже существует, имя не требуется."),{status:400});
    temporaryPassword=crypto.randomBytes(24).toString("base64url");
-   const ownerId=Number(db.prepare("INSERT INTO users(name,email,password_hash,role,is_active,must_change_password) VALUES(?,?,?,'customer',1,1)")
-    .run(p.data.ownerName,p.data.ownerEmail,bcrypt.hashSync(temporaryPassword,12)).lastInsertRowid);
-   owner={id:ownerId,name:p.data.ownerName,email:p.data.ownerEmail,role:"customer",is_active:1};
+   const ownerEmail=internalEmailForPhone(ownerPhone);
+   const ownerId=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role,is_active,must_change_password) VALUES(?,?,?,?,?,'customer',1,1)")
+    .run(p.data.ownerName,ownerEmail,ownerPhone,ownerPhone,bcrypt.hashSync(temporaryPassword,12)).lastInsertRowid);
+   owner={id:ownerId,name:p.data.ownerName,email:ownerEmail,phone:ownerPhone,phone_e164:ownerPhone,role:"customer",is_active:1};
   }
   const result=db.prepare("INSERT INTO tenants(name,slug,status,plan_code) VALUES(?,?, 'trial', ?)").run(p.data.name,p.data.slug,p.data.planCode);
   const tenantId=Number(result.lastInsertRowid);
@@ -347,7 +350,7 @@ app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  let created;
  try{created=create()}catch(error){return res.status(error.status||500).json({error:error.message||"Не удалось подключить организацию"});}
  writePlatformAudit(req,"platform.tenant.create","tenant",created.tenantId,{slug:p.data.slug,planCode:p.data.planCode,ownerId:created.owner.id,ownerCreated:created.ownerCreated});
- res.status(201).json({tenant:{id:created.tenantId,name:p.data.name,slug:p.data.slug,status:"trial",planCode:p.data.planCode,owner:{id:created.owner.id,name:created.owner.name,email:created.owner.email,created:created.ownerCreated}},temporaryPassword:created.temporaryPassword,domainSetupRequired:true});
+ res.status(201).json({tenant:{id:created.tenantId,name:p.data.name,slug:p.data.slug,status:"trial",planCode:p.data.planCode,owner:{id:created.owner.id,name:created.owner.name,phone:created.owner.phone||created.owner.phone_e164,created:created.ownerCreated}},temporaryPassword:created.temporaryPassword,domainSetupRequired:true});
 });
 app.patch("/api/platform/tenants/:id/plan",platformAuth,platformAdmin,(req,res)=>{
  const p=z.object({planCode:z.enum(["starter","business","pro","founding"])}).safeParse(req.body);
@@ -559,41 +562,42 @@ app.get("/api/admin/audit/export",auth,admin,(req,res)=>{
  res.send("\uFEFF"+lines.join("\r\n"));
 });
 app.get("/api/admin/staff",auth,admin,(req,res)=>{
- const staff=db.prepare("SELECT u.id,u.name,u.email,u.phone,tm.tenant_role staffRole,CASE WHEN tm.status='active' AND u.is_active=1 THEN 1 ELSE 0 END isActive,u.created_at createdAt,(u.role='admin') isProtected FROM tenant_memberships tm JOIN users u ON u.id=tm.user_id WHERE tm.tenant_id=? AND tm.tenant_role IN ('owner','manager') ORDER BY CASE WHEN tm.tenant_role='owner' THEN 0 ELSE 1 END,u.name")
+ const staff=db.prepare("SELECT u.id,u.name,u.phone,u.phone_e164,tm.tenant_role staffRole,CASE WHEN tm.status='active' AND u.is_active=1 THEN 1 ELSE 0 END isActive,u.created_at createdAt,(u.role='admin') isProtected FROM tenant_memberships tm JOIN users u ON u.id=tm.user_id WHERE tm.tenant_id=? AND tm.tenant_role IN ('owner','manager') ORDER BY CASE WHEN tm.tenant_role='owner' THEN 0 ELSE 1 END,u.name")
   .all(req.tenant.tenantId).map(user=>({...user,isActive:!!user.isActive,isProtected:!!user.isProtected}));
  res.json({staff});
 });
 app.post("/api/admin/staff",auth,admin,(req,res)=>{
  const p=z.object({
   name:z.string().trim().min(2).max(80),
-  email:z.string().trim().email().max(160),
+  phone:z.string().trim().min(8).max(30),
   password:z.string().min(12).max(100),
-  phone:z.string().trim().max(30).optional().default(""),
   staffRole:z.enum(["owner","manager"])
  }).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Проверьте имя, email, пароль (не менее 12 символов) и тип аккаунта"});
- if(db.prepare("SELECT id FROM users WHERE email=?").get(p.data.email))return res.status(409).json({error:"Пользователь с таким email уже существует"});
+ const phone=p.success?normalizePhone(p.data.phone):null;
+ if(!p.success||!phone)return res.status(400).json({error:"Проверьте имя, международный номер телефона, пароль (не менее 12 символов) и тип аккаунта"});
+ if(db.prepare("SELECT id FROM users WHERE phone_e164=?").get(phone))return res.status(409).json({error:"Пользователь с таким номером уже существует"});
  const createStaff=db.transaction(()=>{
-  const r=db.prepare("INSERT INTO users(name,email,phone,password_hash,role,staff_role,staff_position,must_change_password) VALUES(?,?,?,?, 'customer', 'manager', ?, 1)").run(p.data.name,p.data.email,p.data.phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
+  const r=db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role,staff_role,staff_position,must_change_password) VALUES(?,?,?,?,?, 'customer', 'manager', ?, 1)").run(p.data.name,internalEmailForPhone(phone),phone,phone,bcrypt.hashSync(p.data.password,12),p.data.staffRole);
   const id=Number(r.lastInsertRowid);
   db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,?,'active')").run(req.tenant.tenantId,id,p.data.staffRole);
   return id;
  });
  const staffId=createStaff();writeAudit(req,"staff.create","staff",staffId,{staffRole:p.data.staffRole,tenantId:req.tenant.tenantId});
- res.status(201).json({staff:{id:staffId,name:p.data.name,email:p.data.email,phone:p.data.phone,staffRole:p.data.staffRole}});
+ res.status(201).json({staff:{id:staffId,name:p.data.name,phone,staffRole:p.data.staffRole}});
 });
 app.post("/api/admin/staff/link",auth,admin,(req,res)=>{
  const p=z.object({
-  email:z.string().trim().email().max(160),
+  phone:z.string().trim().min(8).max(30),
   staffRole:z.enum(["owner","manager"])
  }).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Укажите корректный email и роль сотрудника"});
- const target=db.prepare("SELECT id,name,email,phone,role,is_active FROM users WHERE email=? COLLATE NOCASE").get(p.data.email);
+ const phone=p.success?normalizePhone(p.data.phone):null;
+ if(!p.success||!phone)return res.status(400).json({error:"Укажите корректный международный номер телефона и роль сотрудника"});
+ const target=db.prepare("SELECT id,name,email,phone,phone_e164,role,is_active FROM users WHERE phone_e164=?").get(phone);
  if(!target||target.role!=="customer"||!target.is_active)return res.status(404).json({error:"Активный пользователь не найден"});
  if(db.prepare("SELECT 1 FROM tenant_memberships WHERE tenant_id=? AND user_id=?").get(req.tenant.tenantId,target.id))return res.status(409).json({error:"Пользователь уже подключён к этой организации"});
  db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,?,'active')").run(req.tenant.tenantId,target.id,p.data.staffRole);
  writeAudit(req,"staff.link","staff",target.id,{staffRole:p.data.staffRole,tenantId:req.tenant.tenantId});
- res.status(201).json({staff:{id:target.id,name:target.name,email:target.email,phone:target.phone,staffRole:p.data.staffRole}});
+ res.status(201).json({staff:{id:target.id,name:target.name,phone:target.phone||target.phone_e164,staffRole:p.data.staffRole}});
 });
 app.patch("/api/admin/staff/:id/role",auth,admin,(req,res)=>{
  const p=z.object({staffRole:z.enum(["owner","manager"])}).safeParse(req.body);
@@ -617,7 +621,8 @@ app.patch("/api/admin/staff/:id/status",auth,admin,(req,res)=>{
  res.json({ok:true,active:p.data.active,sessionsRevoked:true,revocationScope:"all_user_sessions"});
 });
 
-const normalizeRuPhone=value=>{let d=String(value||"").replace(/\D/g,"");if(d.length===11&&d[0]==="8")d="7"+d.slice(1);if(d.length===10)d="7"+d;return /^7\d{10}$/.test(d)?"+"+d:null;};
+const normalizePhone=value=>{const raw=String(value||"").trim();let d=raw.replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length===11&&d[0]==="8"&&!raw.startsWith("+"))d="7"+d.slice(1);if(d.length===10&&!raw.startsWith("+"))d="7"+d;const explicit=raw.startsWith("+")||raw.startsWith("00")||(d.length===11&&d[0]==="7"&&raw.replace(/\D/g,"").length===11);return explicit&&/^\d{8,15}$/.test(d)?"+"+d:null;};
+const internalEmailForPhone=phone=>"phone."+phone.replace(/\D/g,"")+"@phone.topavto.local";
 const booking=z.object({carId:z.number().int().positive(),startDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),endDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),customerName:z.string().trim().min(2).max(80),customerPhone:z.string().trim().min(7).max(30),promoCode:z.string().trim().max(32).optional().default(""),extras:z.array(z.object({serviceId:z.number().int().positive(),quantity:z.number().int().min(1).max(10).optional().default(1)})).max(10).optional().default([]),loyaltyPoints:z.number().int().min(0).max(1000000).optional().default(0)});
 const isDateOnly=s=>{if(typeof s!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const d=new Date(s+"T00:00:00Z");return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s;};
 const diff=(a,b)=>Math.round((Date.parse(b+"T00:00:00Z")-Date.parse(a+"T00:00:00Z"))/86400000);
@@ -690,37 +695,37 @@ const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.star
 const getBookingExtras=(bookingId,tenantId)=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE tenant_id=? AND booking_id=?").all(tenantId,bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
-const staffLogin=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
-// Keep password login for administrators and staff consoles; customer login is phone OTP only.
 app.post("/api/auth/register",(req,res)=>{
- const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().min(10).max(30),password:z.string().min(8).max(100)}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Укажите имя, корректный российский номер и пароль не короче 8 символов"});
- const phone=normalizeRuPhone(p.data.phone);if(!phone)return res.status(400).json({error:"Введите российский номер в формате +7 900 000-00-00"});
+ const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().min(8).max(30),password:z.string().min(8).max(100)}).safeParse(req.body);
+ const phone=p.success?normalizePhone(p.data.phone):null;
+ if(!p.success||!phone)return res.status(400).json({error:"Укажите имя, номер в международном формате и пароль не короче 8 символов"});
  if(db.prepare("SELECT id FROM users WHERE phone_e164=?").get(phone))return res.status(409).json({error:"Этот номер уже зарегистрирован. Войдите в аккаунт"});
- const email="phone."+phone.slice(1)+"@phone.topavto.local";
  let publicTenant;
- try {
-  // Public signup is routed by the verified request host / configured domain
-  // map. A client-supplied tenant header must never choose the signup tenant.
-  publicTenant=resolvePublicTenant(db,req.hostname);
- } catch(error) {
-  if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});
-  throw error;
- }
- if(publicTenant.slug!=="topavto" && tenantRegistryCount()>1){
-  const blockers=secondTenantIsolationBlockers();
-  if(blockers.length)return tenantIsolationBlockedResponse(res,blockers);
- }
- try{const createCustomer=db.transaction(()=>{
-  const id=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash) VALUES(?,?,?,?,?)").run(p.data.name,email,phone,phone,bcrypt.hashSync(p.data.password,12)).lastInsertRowid);
-  db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'customer','active')").run(publicTenant.id,id);
-  return id;
- });const id=createCustomer();const row=db.prepare("SELECT * FROM users WHERE id=?").get(id);const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:publicTenant.id,tenantSlug:publicTenant.slug,tenantName:publicTenant.name,tenantRole:"customer",tokenVersion:row.token_version||0,mustChangePassword:false,isActive:true};const token=sign(user,"30d");setSessionCookie(res,token,true,false);res.status(201).json({user});}catch(error){if(String(error.message).includes("UNIQUE"))return res.status(409).json({error:"Этот номер уже зарегистрирован"});throw error;}
+ try{publicTenant=resolvePublicTenant(db,req.hostname);}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}
+ if(publicTenant.slug!=="topavto"&&tenantRegistryCount()>1){const blockers=secondTenantIsolationBlockers();if(blockers.length)return tenantIsolationBlockedResponse(res,blockers);}
+ try{
+  const createCustomer=db.transaction(()=>{
+   const id=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash) VALUES(?,?,?,?,?)").run(p.data.name,internalEmailForPhone(phone),phone,phone,bcrypt.hashSync(p.data.password,12)).lastInsertRowid);
+   db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'customer','active')").run(publicTenant.id,id);
+   return id;
+  });
+  const id=createCustomer(),row=db.prepare("SELECT * FROM users WHERE id=?").get(id);
+  const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,tenantId:publicTenant.id,tenantSlug:publicTenant.slug,tenantName:publicTenant.name,tenantRole:"customer",tokenVersion:row.token_version||0,mustChangePassword:false,isActive:true};
+  const token=sign(user,"30d");setSessionCookie(res,token,true,false);res.status(201).json({user});
+ }catch(error){if(String(error.message).includes("UNIQUE"))return res.status(409).json({error:"Этот номер уже зарегистрирован"});throw error;}
 });
+const phoneLogin=z.object({phone:z.string().trim().min(8).max(30),password:z.string().min(1).max(100),remember:z.boolean().optional().default(true)});
+// Every account type authenticates with a phone number and password; SMS is not required.
 app.post("/api/auth/login",(req,res)=>{
- const phone=normalizeRuPhone(req.body?.phone);
- if(phone){const p=z.object({phone:z.string().min(10).max(30),password:z.string().min(1).max(100),remember:z.boolean().optional().default(true)}).safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите номер телефона и пароль"});const row=db.prepare("SELECT * FROM users WHERE phone_e164=?").get(phone);if(!row||row.role!=="customer"||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});let tenant;try{tenant=resolveTenantContext(db,row.id,tenantSelectorForRequest(req));}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:tenant.tenantId,tenantSlug:tenant.tenantSlug,tenantName:tenant.tenantName,tenantRole:tenant.tenantRole,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const token=sign(user,p.data.remember?"30d":"7d");setSessionCookie(res,token,p.data.remember,["owner","manager"].includes(tenant.tenantRole));return res.json({user});}
- const p=staffLogin.safeParse(req.body);if(!p.success)return res.status(400).json({error:"Введите рабочий email и пароль"});const row=db.prepare("SELECT * FROM users WHERE email=?").get(p.data.email);if(!row||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверные учётные данные"});let tenant;try{tenant=resolveTenantContext(db,row.id,tenantSelectorForRequest(req));}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}if(!["owner","manager"].includes(tenant.tenantRole))return res.status(403).json({error:"У этой организации нет рабочего доступа"});const user={id:row.id,name:row.name,email:row.email,phone:row.phone,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:tenant.tenantId,tenantSlug:tenant.tenantSlug,tenantName:tenant.tenantName,tenantRole:tenant.tenantRole,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};const remember=p.data.remember,token=sign(user,remember?"30d":"7d");setSessionCookie(res,token,remember,true);res.json({user});});
+ const p=phoneLogin.safeParse(req.body),phone=p.success?normalizePhone(p.data.phone):null;
+ if(!p.success||!phone)return res.status(400).json({error:"Введите международный номер телефона и пароль"});
+ const row=db.prepare("SELECT * FROM users WHERE phone_e164=?").get(phone);
+ if(!row||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});
+ let tenant;try{tenant=resolveTenantContext(db,row.id,tenantSelectorForRequest(req));}catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}
+ const isStaff=["owner","manager"].includes(tenant.tenantRole);
+ const user={id:row.id,name:row.name,email:row.email,phone:row.phone||row.phone_e164,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:tenant.tenantId,tenantSlug:tenant.tenantSlug,tenantName:tenant.tenantName,tenantRole:tenant.tenantRole,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};
+ const token=sign(user,p.data.remember?"30d":"7d");setSessionCookie(res,token,p.data.remember,isStaff);return res.json({user});
+});
 app.post("/api/auth/logout",auth,(req,res)=>{
  db.prepare("UPDATE users SET token_version=token_version+1 WHERE id=?").run(req.user.id);
  writeAudit(req,"auth.logout","user",req.user.id,{sessionsRevoked:true});
@@ -746,7 +751,7 @@ app.post("/api/auth/change-password",auth,(req,res)=>{
 app.patch("/api/profile",auth,(req,res)=>{
  const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().max(30).optional().default("")}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Проверьте имя и телефон"});
- if(normalizeRuPhone(p.data.phone)!==req.user.phone_e164)return res.status(409).json({error:"Для смены номера обратитесь в поддержку TopAvto, чтобы сохранить безопасность аккаунта"});
+ if(normalizePhone(p.data.phone)!==req.user.phone_e164)return res.status(409).json({error:"Для смены номера обратитесь в поддержку TopAvto, чтобы сохранить безопасность аккаунта"});
  db.prepare("UPDATE users SET name=? WHERE id=?").run(p.data.name,req.user.id);
  const user=db.prepare("SELECT id,name,email,phone,role FROM users WHERE id=?").get(req.user.id);
  res.json({user});

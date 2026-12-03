@@ -34,6 +34,7 @@ jobs:
           JWT_SECRET: test-only-secret-that-is-longer-than-thirty-two-characters
           DATABASE_FILE: /tmp/drivenow-legacy.sqlite
           ADMIN_EMAIL: ci-admin@example.com
+          ADMIN_PHONE: +79990000012
           ADMIN_PASSWORD: ci-only-password
           PORT: 3211
         run: |
@@ -82,6 +83,7 @@ jobs:
           JWT_SECRET: test-only-secret-that-is-longer-than-thirty-two-characters
           DATABASE_FILE: /tmp/drivenow-ci.sqlite
           ADMIN_EMAIL: ci-admin@example.com
+          ADMIN_PHONE: +79990000012
           ADMIN_PASSWORD: ci-only-password
           PORT: 3210
         run: |

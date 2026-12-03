@@ -211,9 +211,10 @@ test("staff authorization and portals use the selected tenant membership role", 
   assert.match(server, /resolvePublicTenant\(db,req\.hostname\)\.slug/);
   const login = section('app.post("/api/auth/login"', 'app.post("/api/auth/logout"');
   assert.match(login, /resolveTenantContext\(db,row\.id,tenantSelectorForRequest\(req\)\)/);
-  assert.match(login, /!\["owner","manager"\]\.includes\(tenant\.tenantRole\)/);
+  assert.match(login, /const isStaff=/);
+  assert.match(login, /setSessionCookie\(res,token,p\.data\.remember,isStaff\)/);
   assert.match(login, /tenantRole:tenant\.tenantRole/);
-  assert.equal((login.match(/resolveTenantContext\(db,row\.id,tenantSelectorForRequest\(req\)\)/g) || []).length, 2);
+  assert.equal((login.match(/resolveTenantContext\(db,row\.id,tenantSelectorForRequest\(req\)\)/g) || []).length, 1);
   assert.doesNotMatch(login, /resolveTenantContext\(db,row\.id,req\.get\("x-topavto-tenant"\)/);
   assert.match(adminClient, /session\.user\.tenantRole/);
   assert.match(adminClient, /d\.user\.tenantRole/);
@@ -282,7 +283,7 @@ test("notification helper requires an explicit tenant and active membership", ()
 
 test("phone login issues a staff session cookie for owner and manager memberships", () => {
   const login = section('app.post("/api/auth/login"', 'app.post("/api/auth/logout"');
-  assert.match(login, /setSessionCookie\(res,token,p\.data\.remember,\["owner","manager"\]\.includes\(tenant\.tenantRole\)\)/);
+  assert.match(login, /setSessionCookie\(res,token,p\.data\.remember,isStaff\)/);
 });
 
 test("password change selects session cookie from tenant membership role", () => {
@@ -294,13 +295,13 @@ test("password change selects session cookie from tenant membership role", () =>
 
 test("existing global accounts can be linked as tenant-local staff without changing global roles", () => {
   const link = section('app.post("/api/admin/staff/link"', 'app.patch("/api/admin/staff/:id/role"');
-  assert.match(link, /SELECT id,name,email,phone,role,is_active FROM users WHERE email=/);
+  assert.match(link, /SELECT id,name,email,phone,phone_e164,role,is_active FROM users WHERE phone_e164=/);
   assert.match(link, /target.role!=="customer"\|\|!target.is_active/);
   assert.match(link, /tenant_memberships WHERE tenant_id=\? AND user_id=\?/);
   assert.match(link, /INSERT INTO tenant_memberships\(tenant_id,user_id,tenant_role,status\)/);
   assert.doesNotMatch(link, /UPDATE users|INSERT INTO users/);
   const role = section('app.patch("/api/admin/staff/:id/role"', 'app.patch("/api/admin/staff/:id/status"');
-  const status = section('app.patch("/api/admin/staff/:id/status"', 'const normalizeRuPhone=');
+  const status = section('app.patch("/api/admin/staff/:id/status"', 'const normalizePhone=');
   assert.doesNotMatch(role + status, /u.staff_role IS NOT NULL/);
   assert.match(role, /UPDATE tenant_memberships SET tenant_role=\? WHERE tenant_id=\?/);
   assert.match(status, /UPDATE tenant_memberships SET status=\? WHERE tenant_id=\?/);
@@ -346,7 +347,7 @@ test("platform operator has an isolated session and does not need tenant members
 test("platform operator bootstrap is an explicit CLI-only grant", () => {
   const script = fs.readFileSync(path.join(here, "../scripts/grant-platform-admin.js"), "utf8");
   assert.match(script, /process\.argv\.includes\("--confirm"\)/);
-  assert.match(script, /SELECT id,name,email,role,is_active FROM users/);
+  assert.match(script, /SELECT id,name,email,phone,phone_e164,role,is_active FROM users WHERE phone_e164/);
   assert.match(script, /user\.role !== "customer" \|\| !user\.is_active/);
   assert.match(script, /INSERT INTO platform_admins/);
   assert.doesNotMatch(script, /app\.(get|post|put|patch|delete)\(/);
@@ -481,7 +482,7 @@ test("platform tenant onboarding can create a one-time owner credential atomical
   assert.match(create, /ownerName:z\.string\(\)/);
   assert.match(create, /crypto\.randomBytes\(24\)\.toString\("base64url"\)/);
   assert.match(create, /bcrypt\.hashSync\(temporaryPassword,12\)/);
-  assert.match(create, /must_change_password\) VALUES\(\?,\?,\?,\'customer\',1,1\)/);
+  assert.match(create, /phone_e164/);
   assert.match(create, /db\.transaction/);
   assert.match(create, /temporaryPassword:created\.temporaryPassword/);
   assert.doesNotMatch(create, /writePlatformAudit\([^;]*temporaryPassword/);

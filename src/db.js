@@ -79,8 +79,12 @@ if (!rentalPriceColumns.has("price_14_plus")) db.exec("ALTER TABLE cars ADD COLU
 // Phone/password authentication migration; user IDs and booking relations remain unchanged.
 const phoneUserColumns=new Set(db.prepare("PRAGMA table_info(users)").all().map(c=>c.name));
 if(!phoneUserColumns.has("phone_e164"))db.exec("ALTER TABLE users ADD COLUMN phone_e164 TEXT");
-const normalizeRuPhone=value=>{let d=String(value||"").replace(/\D/g,"");if(d.length===11&&d[0]==="8")d="7"+d.slice(1);if(d.length===10)d="7"+d;return /^7\d{10}$/.test(d)?"+"+d:null;};
-const existingPhones=db.prepare("SELECT id,phone FROM users WHERE phone IS NOT NULL AND TRIM(phone)<>''").all();const counts=new Map();for(const u of existingPhones){const p=normalizeRuPhone(u.phone);if(p)counts.set(p,(counts.get(p)||0)+1);}const setPhone=db.prepare("UPDATE users SET phone_e164=? WHERE id=?");for(const u of existingPhones){const p=normalizeRuPhone(u.phone);if(p&&counts.get(p)===1)setPhone.run(p,u.id);}
+const normalizePhone=value=>{const raw=String(value||"").trim();let d=raw.replace(/\D/g,"");if(d.startsWith("00"))d=d.slice(2);if(d.length===11&&d[0]==="8"&&!raw.startsWith("+"))d="7"+d.slice(1);if(d.length===10&&!raw.startsWith("+"))d="7"+d;const explicit=raw.startsWith("+")||raw.startsWith("00")||(d.length===11&&d[0]==="7"&&raw.replace(/\D/g,"").length===11);return explicit&&/^\d{8,15}$/.test(d)?"+"+d:null;};
+const existingPhones=db.prepare("SELECT id,phone_e164,phone FROM users WHERE (phone_e164 IS NOT NULL AND TRIM(phone_e164)<>'') OR (phone IS NOT NULL AND TRIM(phone)<>'')").all();
+const counts=new Map(),normalized=new Map();
+for(const u of existingPhones){const p=normalizePhone(u.phone_e164||u.phone);if(p){normalized.set(u.id,p);counts.set(p,(counts.get(p)||0)+1);}}
+const migratePhones=db.transaction(()=>{db.prepare("UPDATE users SET phone_e164=NULL").run();const setPhone=db.prepare("UPDATE users SET phone_e164=? WHERE id=?");for(const [id,p] of normalized){if(counts.get(p)===1)setPhone.run(p,id);}});
+migratePhones();
 db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_e164 ON users(phone_e164) WHERE phone_e164 IS NOT NULL");
 
 // Safe additive migration for existing demo databases.
@@ -107,23 +111,32 @@ if (!paymentColumns.has("payment_url")) db.exec("ALTER TABLE payments ADD COLUMN
 if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD) {
  const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
  const adminPassword = String(process.env.ADMIN_PASSWORD || "");
+ const adminPhone = process.env.ADMIN_PHONE ? normalizePhone(process.env.ADMIN_PHONE) : null;
  if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
-  throw new Error("ADMIN_EMAIL must be a valid email when configuring the admin account.");
+  throw new Error("ADMIN_EMAIL must be a valid contact email when configuring the protected administrator account.");
  }
  if (adminPassword.length < 12 || adminPassword.length > 100) {
-  throw new Error("ADMIN_PASSWORD must be between 12 and 100 characters when configuring the admin account.");
+  throw new Error("ADMIN_PASSWORD must be between 12 and 100 characters when configuring the protected administrator account.");
  }
- const found = db.prepare("SELECT id,role FROM users WHERE email=?").get(adminEmail);
- const passwordHash = bcrypt.hashSync(adminPassword,12);
+ if (process.env.ADMIN_PHONE && !adminPhone) {
+  throw new Error("ADMIN_PHONE must be a valid E.164 or supported Russian phone number.");
+ }
+ const found = db.prepare("SELECT id,role,phone_e164 FROM users WHERE email=?").get(adminEmail);
+ if (!found && !adminPhone) throw new Error("ADMIN_PHONE is required when creating the protected administrator account.");
  if (found && found.role !== "admin") {
-  throw new Error("ADMIN_EMAIL belongs to a non-admin account. Choose a dedicated administrator email.");
+  throw new Error("ADMIN_EMAIL belongs to a non-admin account. Choose a dedicated administrator contact email.");
  }
+ if (adminPhone) {
+  const phoneOwner=db.prepare("SELECT id FROM users WHERE phone_e164=? AND id<>?").get(adminPhone,found?.id||0);
+  if(phoneOwner)throw new Error("ADMIN_PHONE is already assigned to another account.");
+ }
+ const passwordHash = bcrypt.hashSync(adminPassword,12);
  if (found) {
-  db.prepare("UPDATE users SET name=?,password_hash=? WHERE id=?")
-   .run(process.env.ADMIN_NAME || "DriveNow Admin", passwordHash, found.id);
+  db.prepare("UPDATE users SET name=?,password_hash=?,phone=COALESCE(?,phone),phone_e164=COALESCE(?,phone_e164) WHERE id=?")
+   .run(process.env.ADMIN_NAME || "TopAvto Admin", passwordHash, adminPhone, adminPhone, found.id);
  } else {
-  db.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'admin')")
-   .run(process.env.ADMIN_NAME || "DriveNow Admin", adminEmail, passwordHash);
+  db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role) VALUES(?,?,?,?,?,'admin')")
+   .run(process.env.ADMIN_NAME || "TopAvto Admin", adminEmail, adminPhone, adminPhone, passwordHash);
  }
 }
 

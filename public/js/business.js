@@ -13,7 +13,7 @@ function render(data,overview){
  $('userName').textContent=account.name||account.email;$('userRole').textContent=roleName(account.role);
  $('avatar').textContent=(account.name||account.email||'U').trim().slice(0,1).toUpperCase();
  $('accountAvatar').textContent=$('avatar').textContent;$('accountName').textContent=account.name||'—';
- $('accountRole').textContent=roleName(account.role);$('accountEmail').textContent=account.email||'Не указан';
+ $('accountRole').textContent=roleName(account.role);$('accountEmail').textContent=account.email&&!account.email.endsWith('@phone.topavto.local')?account.email:'Не указан';
  $('accountPhone').textContent=account.phone||'Не указан';$('accountPermissions').textContent='Доступ к управлению своей организацией';
  $('carsCount').textContent=metrics.cars.active;$('carsNote').textContent='активных из '+metrics.cars.total;
  $('bookingsCount').textContent=metrics.bookings.total;$('bookingsNote').textContent=metrics.bookings.confirmed+' подтверждено';
@@ -39,7 +39,7 @@ async function boot(){
 $('loginForm').addEventListener('submit',async event=>{
  event.preventDefault();$('loginError').textContent='';
  try{
-  const result=await api('/auth/login',{method:'POST',body:JSON.stringify({email:$('login').value,password:$('password').value,remember:$('remember').checked})});
+  const result=await api('/auth/login',{method:'POST',body:JSON.stringify({phone:$('login').value,password:$('password').value,remember:$('remember').checked})});
   if(!['owner','manager'].includes(result.user.tenantRole))throw new Error('У этой учётной записи нет прав владельца или управляющего');
   if(result.user.mustChangePassword){location.href='/operations.html';return}
   currentUser=result.user;showApp();
