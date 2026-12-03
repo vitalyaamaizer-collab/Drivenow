@@ -12,7 +12,8 @@
     "tenancy:preflight": "node scripts/tenant-migration-preflight.js",
     "platform:grant-admin": "node scripts/grant-platform-admin.js",
     "phone:preflight": "node scripts/phone-auth-preflight.js",
-    "phone:assign": "node scripts/assign-account-phone.js"
+    "phone:assign": "node scripts/assign-account-phone.js",
+    "platform:bootstrap-admin": "node scripts/bootstrap-platform-admin.js"
   },
   "engines": {
     "node": ">=20"
