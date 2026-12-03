@@ -534,14 +534,14 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(releasedCarBooking.response.status, 201, "the car must become bookable again after the four-hour hold expires");
 
   const temporaryCredential = "ci-only-staff-secret";
-  const createStaff = async (name, email, staffRole) => {
+  const createStaff = async (name, email, phone, staffRole) => {
     const created = await call("/api/admin/staff", {
       method: "POST", headers: adminHeaders,
-      body: JSON.stringify({ name, email, password: temporaryCredential, staffRole })
+      body: JSON.stringify({ name, email, phone, password: temporaryCredential, staffRole })
     });
     assert.equal(created.response.status, 201);
     const login = await call("/api/auth/login", {
-      method: "POST", body: JSON.stringify({ email, password: temporaryCredential, remember: false })
+      method: "POST", body: JSON.stringify({ phone, password: temporaryCredential, remember: false })
     });
     assert.equal(login.response.status, 200);
     assert.equal(login.body.apiReturnedToken, false);
@@ -567,17 +567,17 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
 
   const weakStaffPassword = await call("/api/admin/staff", {
     method: "POST", headers: adminHeaders,
-    body: JSON.stringify({ name: "Слабый пароль", email: "weak-staff@example.test", password: "short123", staffRole: "manager" })
+    body: JSON.stringify({ name: "Слабый пароль", email: "weak-staff@example.test", phone: "+79990000101", password: "short123", staffRole: "manager" })
   });
   assert.equal(weakStaffPassword.response.status, 400);
   const legacyRoleRejected = await call("/api/admin/staff", {
     method: "POST", headers: adminHeaders,
-    body: JSON.stringify({ name: "Старая роль", email: "legacy-role@example.test", password: temporaryCredential, staffRole: "operator" })
+    body: JSON.stringify({ name: "Старая роль", email: "legacy-role@example.test", phone: "+79990000102", password: temporaryCredential, staffRole: "operator" })
   });
   assert.equal(legacyRoleRejected.response.status, 400);
 
-  const ownerAccount = await createStaff("Владелец тест", "owner@example.test", "owner");
-  const manager = await createStaff("Управляющий тест", "manager@example.test", "manager");
+  const ownerAccount = await createStaff("Владелец тест", "owner@example.test", "+79990000103", "owner");
+  const manager = await createStaff("Управляющий тест", "manager@example.test", "+79990000104", "manager");
 
   // Both account types can manage staff and each other; no permission hierarchy remains.
   const ownerStaffList = await call("/api/admin/staff", { headers: ownerAccount.headers });
@@ -586,7 +586,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.ok(ownerStaffList.body.staff.some(item => item.isProtected && item.staffRole === "owner"));
   const ownerCreatesManager = await call("/api/admin/staff", {
     method: "POST", headers: ownerAccount.headers,
-    body: JSON.stringify({ name: "Дополнительный управляющий", email: "manager-two@example.test", password: temporaryCredential, staffRole: "manager" })
+    body: JSON.stringify({ name: "Дополнительный управляющий", email: "manager-two@example.test", phone: "+79990000105", password: temporaryCredential, staffRole: "manager" })
   });
   assert.equal(ownerCreatesManager.response.status, 201);
   const managerCreatesOwner = await call("/api/admin/staff", {
