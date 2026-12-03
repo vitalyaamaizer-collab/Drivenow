@@ -92,7 +92,7 @@ app.use("/api/auth",rateLimit({windowMs:15*60*1000,limit:Number(process.env.AUTH
 app.use("/api/platform/auth",rateLimit({windowMs:15*60*1000,limit:Number(process.env.PLATFORM_AUTH_RATE_LIMIT||10),standardHeaders:"draft-7"}));
 app.use(express.static(path.resolve(here,"../public")));
 
-const sign=(user,expiresIn="7d")=>jwt.sign({sub:user.id,role:user.role,email:user.email,tokenVersion:user.tokenVersion??0},process.env.JWT_SECRET,{expiresIn,issuer:"drivenow-api"});
+const sign=(user,expiresIn="7d")=>jwt.sign({sub:user.id,role:user.role,email:user.email,tenantSlug:user.tenantSlug||null,tokenVersion:user.tokenVersion??0},process.env.JWT_SECRET,{expiresIn,issuer:"drivenow-api"});
 function cookieValue(req,name){
  const prefix=name+"=";
  for(const part of (req.headers.cookie||"").split(";")){
@@ -107,7 +107,7 @@ function setSessionCookie(res,token,remember=false,staff=false){
  res.cookie(staff?"drivenow_staff_session":"drivenow_customer_session",token,options);
 }
 function tenantSelectorForRequest(req){
- const explicit=String(req.get("x-topavto-tenant")||"").trim();
+ const explicit=String(req.get("x-topavto-tenant")||req.body?.tenantSlug||"").trim();
  if(explicit)return explicit;
  try {
   // A verified custom hostname selects its tenant during login as well as signup.
@@ -133,7 +133,7 @@ function auth(req,res,next){
   u.mustChangePassword=!!u.mustChangePassword;
   try {
    // The optional selector only chooses among verified memberships; it never grants access.
-   req.tenant=resolveTenantContext(db,u.id,tenantSelectorForRequest(req));
+   req.tenant=resolveTenantContext(db,u.id,tenantSelectorForRequest(req)||p.tenantSlug||"");
    if(req.tenant.tenantSlug!=="topavto" && tenantRegistryCount()>1){
     const blockers=secondTenantIsolationBlockers();
     if(blockers.length)return tenantIsolationBlockedResponse(res,blockers);
@@ -748,7 +748,7 @@ app.post("/api/auth/login",(req,res)=>{
  if(!row||row.role!=="customer"||!bcrypt.compareSync(p.data.password,row.password_hash)||row.is_active===0)return res.status(401).json({error:"Неверный номер телефона или пароль"});
  let tenant;
  try{tenant=resolveTenantContext(db,row.id,tenantSelectorForRequest(req));}
- catch(error){if(error instanceof TenantContextError)return res.status(error.status).json({error:error.message,code:error.code});throw error;}
+ catch(error){if(error instanceof TenantContextError){if(error.code==="TENANT_SELECTION_REQUIRED"){const tenants=db.prepare("SELECT t.slug,t.name,t.status,tm.tenant_role tenantRole FROM tenant_memberships tm JOIN tenants t ON t.id=tm.tenant_id WHERE tm.user_id=? AND tm.status='active' AND t.status IN ('active','trial') ORDER BY t.name").all(row.id);return res.status(409).json({error:error.message,code:error.code,tenants});}return res.status(error.status).json({error:error.message,code:error.code});}throw error;}
  const user={id:row.id,name:row.name,email:row.email,phone:row.phone,phone_e164:row.phone_e164,role:row.role,staffRole:row.staff_position||row.staff_role||null,tenantId:tenant.tenantId,tenantSlug:tenant.tenantSlug,tenantName:tenant.tenantName,tenantRole:tenant.tenantRole,tokenVersion:row.token_version||0,mustChangePassword:!!row.must_change_password,isActive:true};
  const token=sign(user,p.data.remember?"30d":"7d"),staff=["owner","manager"].includes(tenant.tenantRole);
  setSessionCookie(res,token,p.data.remember,staff);
