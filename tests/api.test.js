@@ -583,7 +583,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const ownerStaffList = await call("/api/admin/staff", { headers: ownerAccount.headers });
   assert.equal(ownerStaffList.response.status, 200);
   assert.ok(ownerStaffList.body.staff.some(item => item.staffRole === "manager"));
-  assert.ok(ownerStaffList.body.staff.some(item => item.isProtected && item.staffRole === "owner"));
+  assert.ok(ownerStaffList.body.staff.some(item => item.staffRole === "owner" && item.phone === "+79990000103"));
   const ownerCreatesManager = await call("/api/admin/staff", {
     method: "POST", headers: ownerAccount.headers,
     body: JSON.stringify({ name: "Дополнительный управляющий", email: "manager-two@example.test", phone: "+79990000105", password: temporaryCredential, staffRole: "manager" })
