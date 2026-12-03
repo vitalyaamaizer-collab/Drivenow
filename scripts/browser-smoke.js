@@ -131,7 +131,7 @@ try {
   await admin.locator("#loginForm button").click();
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
   await admin.locator("#metrics .metric").first().waitFor();
-  assert.match(await admin.locator("#adminEmail").innerText(),/\\+79990000000/);
+  assert.equal(await admin.locator("#adminEmail").innerText(),"+79990000000");
   await admin.goto(base+"/business.html",{waitUntil:"networkidle"});
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
   assert.match(await admin.locator("#welcomeTitle").innerText(),/Добро пожаловать/);
@@ -238,7 +238,7 @@ try {
 
   await staff.goto(base+"/admin.html",{waitUntil:"networkidle"});
   await staff.locator("#app:not(.hidden)").waitFor({timeout:10000});
-  assert.match(await staff.locator("#adminEmail").innerText(),/\\+79990000003/);
+  assert.equal(await staff.locator("#adminEmail").innerText(),"+79990000003");
   await staff.locator("[data-tab=staff]").click();
   await staff.locator("#staffRows").waitFor();
   assert.match(await staff.locator("#staffRows").innerText(),/Browser Test Manager/);
