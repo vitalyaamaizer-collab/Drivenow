@@ -605,7 +605,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(disabledStaff.body.sessionsRevoked, true);
   assert.equal((await call("/api/auth/me", { headers: manager.headers })).response.status, 401);
   const disabledLogin = await call("/api/auth/login", {
-    method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
+    method: "POST", body: JSON.stringify({ phone: "+79990000104", password: "staff-first-login-password-456", remember: false })
   });
   assert.equal(disabledLogin.response.status, 403);
   const enabledStaff = await call("/api/admin/staff/" + manager.id + "/status", {
