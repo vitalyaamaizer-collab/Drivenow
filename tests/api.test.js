@@ -591,7 +591,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(ownerCreatesManager.response.status, 201);
   const managerCreatesOwner = await call("/api/admin/staff", {
     method: "POST", headers: manager.headers,
-    body: JSON.stringify({ name: "Второй владелец", email: "owner-two@example.test", password: temporaryCredential, staffRole: "owner" })
+    body: JSON.stringify({ name: "Второй владелец", email: "owner-two@example.test", phone: "+79990000106", password: temporaryCredential, staffRole: "owner" })
   });
   assert.equal(managerCreatesOwner.response.status, 201);
 
