@@ -121,8 +121,6 @@ if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD) {
  if (process.env.ADMIN_PHONE && !adminPhone) {
   throw new Error("ADMIN_PHONE must be a valid E.164 or supported Russian phone number.");
  }
- const found = db.prepare("SELECT id,role,phone_e164 FROM users WHERE email=?").get(adminEmail);
- if (!found && !adminPhone) throw new Error("ADMIN_PHONE is required when creating the protected administrator account.");
  if (!adminPhone) {
   // A missing bootstrap phone must not take down the whole service.
   // Skip protected-admin provisioning until an authorized phone is configured.
