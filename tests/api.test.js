@@ -613,7 +613,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(enabledStaff.response.status, 200);
   const managerRelogin = await call("/api/auth/login", {
-    method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
+    method: "POST", body: JSON.stringify({ phone: "+79990000104", password: "staff-first-login-password-456", remember: false })
   });
   assert.equal(managerRelogin.response.status, 200);
   assert.equal(managerRelogin.body.user.staffRole, "manager");
@@ -626,7 +626,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(roleChange.body.revocationScope, "all_user_sessions");
   assert.equal((await call("/api/auth/me", { headers: managerReloginHeaders })).response.status, 401);
   const changedRoleLogin = await call("/api/auth/login", {
-    method: "POST", body: JSON.stringify({ email: "manager@example.test", password: "staff-first-login-password-456", remember: false })
+    method: "POST", body: JSON.stringify({ phone: "+79990000104", password: "staff-first-login-password-456", remember: false })
   });
   assert.equal(changedRoleLogin.response.status, 200);
   assert.equal(changedRoleLogin.body.user.tenantRole, "owner");
