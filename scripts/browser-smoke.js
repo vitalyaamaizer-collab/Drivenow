@@ -17,12 +17,11 @@ async function freePort() {
 }
 const dir=await mkdtemp(path.join(tmpdir(),"topavto-browser-"));
 const port=await freePort(), base=`http://127.0.0.1:${port}`, databaseFile=path.join(dir,"browser.sqlite");
-const adminEmail="browser-admin@example.test", adminPassword="browser-admin-password-123";
+const adminPhone="+79990000000", adminPassword="browser-admin-password-123";
 const server=spawn(process.execPath,["src/server.js"],{cwd:process.cwd(),env:{
   ...process.env,NODE_ENV:"development",TENANT_ISOLATION_PREFLIGHT_SKIP_FOR_TESTS:"true",PORT:String(port),AUTH_RATE_LIMIT:"100",
   DATABASE_FILE:databaseFile,PRIVATE_UPLOADS_DIR:path.join(dir,"uploads"),
   JWT_SECRET:"browser-test-secret-that-is-longer-than-thirty-two-characters",
-  ADMIN_EMAIL:adminEmail,ADMIN_PASSWORD:adminPassword
 },stdio:["ignore","pipe","pipe"]});
 let output="";
 server.stdout.on("data",x=>output+=x.toString());server.stderr.on("data",x=>output+=x.toString());
@@ -65,6 +64,12 @@ try {
     await new Promise(r=>setTimeout(r,150));
   }
   assert.ok(ready,"server did not start: "+output);
+  const ownerDb=new Database(databaseFile);
+  const topAvtoTenant=ownerDb.prepare("SELECT id FROM tenants WHERE slug='topavto'").get();
+  const ownerEmail="phone.79990000000@phone.topavto.local";
+  const ownerId=Number(ownerDb.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role,is_active) VALUES(?,?,?,?,?,'customer',1)").run("Browser Test Owner",ownerEmail,adminPhone,adminPhone,bcrypt.hashSync(adminPassword,12)).lastInsertRowid);
+  ownerDb.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?, ?, 'owner', 'active')").run(topAvtoTenant.id,ownerId);
+  ownerDb.close();
   browser=await chromium.launch({headless:true});
   const mobile=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
   const errors=[],cspViolations=[];
@@ -121,12 +126,12 @@ try {
   await trackCsp(admin);
   admin.on("pageerror",e=>errors.push(e.message));
   await admin.goto(base+"/admin.html",{waitUntil:"networkidle"});
-  await admin.locator("#email").fill(adminEmail);
+  await admin.locator("#email").fill(adminPhone);
   await admin.locator("#password").fill(adminPassword);
   await admin.locator("#loginForm button").click();
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
   await admin.locator("#metrics .metric").first().waitFor();
-  assert.match(await admin.locator("#adminEmail").innerText(),/browser-admin@example.test/);
+  assert.match(await admin.locator("#adminEmail").innerText(),/\\+79990000000/);
   await admin.goto(base+"/business.html",{waitUntil:"networkidle"});
   await admin.locator("#app:not(.hidden)").waitFor({timeout:10000});
   assert.match(await admin.locator("#welcomeTitle").innerText(),/Добро пожаловать/);
@@ -162,7 +167,7 @@ try {
   }
 
   const staffCreated=await admin.evaluate(async()=>{
-    const r=await fetch("/api/admin/staff",{method:"POST",headers:{"Content-Type":"application/json","X-TopAvto-Portal":"staff"},body:JSON.stringify({name:"Browser Test Manager",email:"browser-manager@example.test",password:"TopAvto-Manager-Temp-123",staffRole:"manager"})});
+    const r=await fetch("/api/admin/staff",{method:"POST",headers:{"Content-Type":"application/json","X-TopAvto-Portal":"staff"},body:JSON.stringify({name:"Browser Test Manager",phone:"+79990000003",password:"TopAvto-Manager-Temp-123",staffRole:"manager"})});
     return {status:r.status,body:await r.json()};
   });
   assert.equal(staffCreated.status,201,"admin must be able to provision a manager account");
@@ -172,7 +177,7 @@ try {
   await trackCsp(staff);
   staff.on("pageerror",e=>errors.push(e.message));
   await staff.goto(base+"/operations.html",{waitUntil:"networkidle"});
-  await staff.locator("#staffLoginEmail").fill("browser-manager@example.test");
+  await staff.locator("#staffLoginEmail").fill("+79990000003");
   await staff.locator("#staffLoginPassword").fill("TopAvto-Manager-Temp-123");
   await Promise.all([staff.waitForNavigation({waitUntil:"networkidle"}),staff.locator("#staffLoginForm button[type=submit]").click()]);
   await staff.locator("#staffPasswordForm").waitFor();
@@ -233,7 +238,7 @@ try {
 
   await staff.goto(base+"/admin.html",{waitUntil:"networkidle"});
   await staff.locator("#app:not(.hidden)").waitFor({timeout:10000});
-  assert.match(await staff.locator("#adminEmail").innerText(),/browser-manager@example.test/);
+  assert.match(await staff.locator("#adminEmail").innerText(),/\\+79990000003/);
   await staff.locator("[data-tab=staff]").click();
   await staff.locator("#staffRows").waitFor();
   assert.match(await staff.locator("#staffRows").innerText(),/Browser Test Manager/);
