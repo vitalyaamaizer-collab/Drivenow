@@ -366,7 +366,7 @@ try {
   const csrfProbe=await fetch(base+"/api/profile",{method:"PATCH",headers:{"Content-Type":"application/json","Cookie":"drivenow_staff_session="+secondTenantStaffCookie.value,"Origin":"https://attacker.example"},body:JSON.stringify({name:"CSRF probe",phone:""})});
   assert.equal(csrfProbe.status,403,"cross-origin cookie-authenticated mutation must be rejected");
   const platformLoginProbe=await secondTenantPage.evaluate(async()=>{
-    const r=await fetch("/api/platform/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:"new-platform-owner@example.test",password:"Browser-SecondTenant-Owner-456"})});
+    const r=await fetch("/api/platform/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({phone:"+79990000002",password:"Browser-SecondTenant-Owner-456"})});
     return r.status;
   });
   assert.equal(platformLoginProbe,403,"second-tenant owner must be denied platform-operator login");
