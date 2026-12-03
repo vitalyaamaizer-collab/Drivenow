@@ -714,8 +714,7 @@ const bookingOut=b=>({id:b.id,carId:b.car_id,carName:b.car_name,startDate:b.star
 const getBookingExtras=(bookingId,tenantId)=>db.prepare("SELECT service_id serviceId,service_name name,price_type priceType,price_each priceEach,quantity,total_price totalPrice FROM booking_extras WHERE tenant_id=? AND booking_id=?").all(tenantId,bookingId);
 
 app.get("/api/health",(_,res)=>res.json({ok:true,service:"drivenow-api"}));
-const staffLogin=z.object({email:z.string().trim().email(),password:z.string().min(1).max(100),remember:z.boolean().optional().default(false)});
-// Keep password login for administrators and staff consoles; customer login is phone OTP only.
+// All tenant account types authenticate with a normalized phone number and password.
 app.post("/api/auth/register",(req,res)=>{
  const p=z.object({name:z.string().trim().min(2).max(80),phone:z.string().trim().min(10).max(30),password:z.string().min(8).max(100)}).safeParse(req.body);
  if(!p.success)return res.status(400).json({error:"Укажите имя, корректный российский номер и пароль не короче 8 символов"});
