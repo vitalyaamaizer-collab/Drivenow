@@ -201,15 +201,17 @@ function platformAuth(req,res,next){
  }catch{return res.status(401).json({error:"Сессия оператора истекла"});}
 }
 app.post("/api/platform/auth/login",(req,res)=>{
- const p=z.object({email:z.string().trim().email().max(160),password:z.string().min(1).max(100)}).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Введите email и пароль"});
- const user=db.prepare("SELECT id,name,email,role,password_hash,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE email=? COLLATE NOCASE").get(p.data.email);
+ const phone=normalizeRuPhone(req.body?.phone ?? req.body?.email ?? req.body?.login);
+ if(!phone)return res.status(400).json({error:"Введите номер телефона и пароль"});
+ const p=z.object({phone:z.string().min(10).max(30),password:z.string().min(1).max(100)}).safeParse({...req.body,phone});
+ if(!p.success)return res.status(400).json({error:"Введите номер телефона и пароль"});
+ const user=db.prepare("SELECT id,name,email,phone,role,password_hash,token_version tokenVersion,is_active isActive,must_change_password mustChangePassword FROM users WHERE phone_e164=?").get(phone);
  if(!user||!user.isActive||!bcrypt.compareSync(p.data.password,user.password_hash))return res.status(401).json({error:"Неверные учётные данные"});
  if(!db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(user.id))return res.status(403).json({error:"У аккаунта нет полномочий оператора платформы"});
  const token=jwt.sign({sub:user.id,scope:"platform",tokenVersion:user.tokenVersion??0},process.env.JWT_SECRET,{expiresIn:"8h",issuer:"drivenow-api"});
  res.cookie("drivenow_platform_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform",maxAge:8*60*60*1000});
  writePlatformAudit({user},"platform.auth.login","user",user.id);
- res.json({user:{id:user.id,name:user.name,email:user.email,role:"platform_admin",mustChangePassword:!!user.mustChangePassword}});
+ res.json({user:{id:user.id,name:user.name,email:user.email,phone:user.phone,role:"platform_admin",mustChangePassword:!!user.mustChangePassword}});
 });
 app.post("/api/platform/auth/logout",platformAuth,(req,res)=>{
  writePlatformAudit(req,"platform.auth.logout","user",req.user.id);
@@ -231,7 +233,7 @@ app.post("/api/platform/auth/change-password",platformAuth,(req,res)=>{
  res.cookie("drivenow_platform_session",token,{httpOnly:true,secure:process.env.NODE_ENV!=="development",sameSite:"strict",path:"/api/platform",maxAge:8*60*60*1000});
  res.json({ok:true});
 });
-app.get("/api/platform/auth/me",platformAuth,(req,res)=>res.json({user:{id:req.user.id,name:req.user.name,email:req.user.email,role:"platform_admin",mustChangePassword:!!req.user.mustChangePassword}}));
+app.get("/api/platform/auth/me",platformAuth,(req,res)=>res.json({user:{id:req.user.id,name:req.user.name,email:req.user.email,phone:req.user.phone,role:"platform_admin",mustChangePassword:!!req.user.mustChangePassword}}));
 const platformAdmin=(req,res,next)=>{
  if(req.user.mustChangePassword)return res.status(403).json({error:"Сначала смените временный пароль"});
  const access=db.prepare("SELECT 1 FROM platform_admins WHERE user_id=? AND status='active'").get(req.user.id);
@@ -312,6 +314,24 @@ app.get("/api/platform/readiness",platformAuth,platformAdmin,(req,res)=>{
  const blockers=getTenantIsolationBlockers(db);
  res.json({ready:blockers.length===0,blockers,tenantCount:tenantRegistryCount(),checkedAt:new Date().toISOString()});
 });
+app.get("/api/platform/overview",platformAuth,platformAdmin,(req,res)=>{
+ const totals=db.prepare(`SELECT
+  COUNT(*) total,
+  SUM(status='active') active,
+  SUM(status='trial') trial,
+  SUM(status='suspended') suspended
+  FROM tenants`).get();
+ const cars=db.prepare("SELECT COUNT(*) total FROM cars").get().total;
+ const bookings=db.prepare("SELECT COUNT(*) total,SUM(status='pending_review') pending,SUM(status='confirmed') confirmed FROM bookings").get();
+ const members=db.prepare("SELECT COUNT(DISTINCT user_id) total FROM tenant_memberships WHERE status='active'").get().total;
+ const recent=db.prepare(`SELECT t.id,t.name,t.slug,t.status,t.plan_code planCode,t.created_at createdAt,
+  (SELECT COUNT(*) FROM tenant_memberships m WHERE m.tenant_id=t.id AND m.status='active') activeMembers,
+  (SELECT COUNT(*) FROM cars c WHERE c.tenant_id=t.id) cars,
+  (SELECT COUNT(*) FROM bookings b WHERE b.tenant_id=t.id) bookings,
+  (SELECT COUNT(*) FROM bookings b WHERE b.tenant_id=t.id AND b.status='pending_review') pendingBookings
+  FROM tenants t ORDER BY t.id DESC`).all();
+ res.json({organizations:{total:Number(totals.total||0),active:Number(totals.active||0),trial:Number(totals.trial||0),suspended:Number(totals.suspended||0)},usage:{cars:Number(cars||0),bookings:Number(bookings.total||0),pendingBookings:Number(bookings.pending||0),confirmedBookings:Number(bookings.confirmed||0),members:Number(members||0)},billing:{enabled:false,message:"Биллинг подписок пока не подключён"},recent});
+});
 app.get("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  const tenants=db.prepare("SELECT t.id,t.name,t.slug,t.status,t.plan_code planCode,t.created_at createdAt,(SELECT COUNT(*) FROM tenant_memberships m WHERE m.tenant_id=t.id AND m.status='active') activeMembers FROM tenants t ORDER BY t.id").all();
  res.json({tenants});
@@ -320,24 +340,26 @@ app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  const p=z.object({
   name:z.string().trim().min(2).max(120),
   slug:z.string().trim().toLowerCase().regex(/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/),
-  ownerName:z.string().trim().min(2).max(80).optional(),
-  ownerEmail:z.string().trim().email().max(160),
-  planCode:z.string().trim().min(2).max(32).regex(/^[a-z0-9_-]+$/).optional().default("starter")
+  ownerName:z.string().trim().min(2).max(80),
+  ownerPhone:z.string().trim().min(10).max(30),
+  planCode:z.enum(["starter","business","pro","founding"]).optional().default("starter")
  }).safeParse(req.body);
- if(!p.success)return res.status(400).json({error:"Проверьте название, адресный идентификатор, email владельца и тариф"});
+ if(!p.success)return res.status(400).json({error:"Укажите название автопроката, адресный идентификатор, имя и телефон владельца"});
+ const ownerPhone=normalizeRuPhone(p.data.ownerPhone);
+ if(!ownerPhone)return res.status(400).json({error:"Введите корректный российский номер телефона владельца"});
  const readinessBlockers=secondTenantIsolationBlockers();
  if(readinessBlockers.length)return tenantIsolationBlockedResponse(res,readinessBlockers);
  const create=db.transaction(()=>{
   if(db.prepare("SELECT 1 FROM tenants WHERE slug=? COLLATE NOCASE").get(p.data.slug))throw Object.assign(new Error("Такой адресный идентификатор уже занят"),{status:409});
-  let owner=db.prepare("SELECT id,name,email,role,is_active FROM users WHERE email=? COLLATE NOCASE").get(p.data.ownerEmail),temporaryPassword=null;
+  let owner=db.prepare("SELECT id,name,email,phone,role,is_active FROM users WHERE phone_e164=?").get(ownerPhone),temporaryPassword=null;
   if(owner){
-   if(owner.role!=="customer"||!owner.is_active)throw Object.assign(new Error("Этот email уже принадлежит неактивному аккаунту или аккаунту другого типа"),{status:409});
+   if(owner.role!=="customer"||!owner.is_active)throw Object.assign(new Error("Этот телефон уже принадлежит неактивному аккаунту или аккаунту другого типа"),{status:409});
   }else{
-   if(!p.data.ownerName)throw Object.assign(new Error("Для нового владельца укажите имя. Если аккаунт уже существует, имя не требуется."),{status:400});
    temporaryPassword=crypto.randomBytes(24).toString("base64url");
-   const ownerId=Number(db.prepare("INSERT INTO users(name,email,password_hash,role,is_active,must_change_password) VALUES(?,?,?,'customer',1,1)")
-    .run(p.data.ownerName,p.data.ownerEmail,bcrypt.hashSync(temporaryPassword,12)).lastInsertRowid);
-   owner={id:ownerId,name:p.data.ownerName,email:p.data.ownerEmail,role:"customer",is_active:1};
+   const syntheticEmail="phone+"+ownerPhone.replace(/\D/g,"")+"@topavto.local";
+   const ownerId=Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role,is_active,must_change_password) VALUES(?,?,?,?,?,'customer',1,1)")
+    .run(p.data.ownerName,syntheticEmail,ownerPhone,ownerPhone,bcrypt.hashSync(temporaryPassword,12)).lastInsertRowid);
+   owner={id:ownerId,name:p.data.ownerName,email:syntheticEmail,phone:ownerPhone,role:"customer",is_active:1};
   }
   const result=db.prepare("INSERT INTO tenants(name,slug,status,plan_code) VALUES(?,?, 'trial', ?)").run(p.data.name,p.data.slug,p.data.planCode);
   const tenantId=Number(result.lastInsertRowid);
@@ -347,7 +369,7 @@ app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
  let created;
  try{created=create()}catch(error){return res.status(error.status||500).json({error:error.message||"Не удалось подключить организацию"});}
  writePlatformAudit(req,"platform.tenant.create","tenant",created.tenantId,{slug:p.data.slug,planCode:p.data.planCode,ownerId:created.owner.id,ownerCreated:created.ownerCreated});
- res.status(201).json({tenant:{id:created.tenantId,name:p.data.name,slug:p.data.slug,status:"trial",planCode:p.data.planCode,owner:{id:created.owner.id,name:created.owner.name,email:created.owner.email,created:created.ownerCreated}},temporaryPassword:created.temporaryPassword,domainSetupRequired:true});
+ res.status(201).json({tenant:{id:created.tenantId,name:p.data.name,slug:p.data.slug,status:"trial",planCode:p.data.planCode,owner:{id:created.owner.id,name:created.owner.name,phone:created.owner.phone,created:created.ownerCreated}},temporaryPassword:created.temporaryPassword,domainSetupRequired:true});
 });
 app.patch("/api/platform/tenants/:id/plan",platformAuth,platformAdmin,(req,res)=>{
  const p=z.object({planCode:z.enum(["starter","business","pro","founding"])}).safeParse(req.body);
