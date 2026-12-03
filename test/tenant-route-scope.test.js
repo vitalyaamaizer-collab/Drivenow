@@ -354,7 +354,7 @@ test("platform operator has an isolated session and does not need tenant members
 test("platform operator bootstrap is restricted to explicit provisioning paths", () => {
   const script = fs.readFileSync(path.join(here, "../scripts/grant-platform-admin.js"), "utf8");
   assert.match(script, /process\.argv\.includes\("--confirm"\)/);
-  assert.match(script, /SELECT id,name,email,role,is_active FROM users/);
+  assert.match(script, /SELECT id,name,phone,phone_e164,role,is_active FROM users WHERE phone_e164=\?/);
   assert.match(script, /user\.role !== "customer" \|\| !user\.is_active/);
   assert.match(script, /INSERT INTO platform_admins/);
   assert.doesNotMatch(script, /app\.(get|post|put|patch|delete)\(/);
