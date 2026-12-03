@@ -860,19 +860,4 @@ if ((process.env.TOPAVTO_BOOTSTRAP_OWNER_PHONE || process.env.TOPAVTO_BOOTSTRAP_
 }
 
 
-// One-time grant for the SaaS platform owner account. The phone must belong
-// to an existing active ordinary user; no account or password is created here.
-const platformOwnerPhone = normalizeRuPhone(process.env.TOPAVTO_PLATFORM_OWNER_PHONE);
-if (process.env.TOPAVTO_PLATFORM_OWNER_PHONE) {
- if (!platformOwnerPhone) throw new Error("TopAvto platform owner phone is invalid.");
- const platformBootstrapKey = "topavto_platform_owner_bootstrap_" + platformOwnerPhone;
- if (!db.prepare("SELECT value FROM app_settings WHERE key=?").get(platformBootstrapKey)) {
-  const grant = db.transaction(() => {
-   const owner = db.prepare("SELECT id,role,is_active FROM users WHERE phone_e164=?").get(platformOwnerPhone);
-   if (!owner || owner.role !== "customer" || !owner.is_active) throw new Error("Platform owner phone must belong to an existing active customer account.");
-   db.prepare("INSERT INTO platform_admins(user_id,status) VALUES(?,'active') ON CONFLICT(user_id) DO UPDATE SET status='active'").run(owner.id);
-   db.prepare("INSERT INTO app_settings(key,value) VALUES(?,?)").run(platformBootstrapKey,"done");
-  });
-  grant();
- }
-}
+
