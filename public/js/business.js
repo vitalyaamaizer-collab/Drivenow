@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 let currentUser=null,workspace=null;
-async function api(url,options={}){const response=await fetch('/api'+url,{...options,headers:{'Content-Type':'application/json','X-TopAvto-Portal':'staff',...(options.headers||{})}});let data={};try{data=await response.json()}catch{}if(!response.ok)throw new Error(data.error||'Не удалось выполнить запрос');return data}
+async function api(url,options={}){const response=await fetch('/api'+url,{...options,headers:{'Content-Type':'application/json','X-TopAvto-Portal':'staff',...(options.headers||{})}});let data={};try{data=await response.json()}catch{}if(!response.ok){const error=new Error(data.error||'Не удалось выполнить запрос');error.code=data.code;error.tenants=data.tenants||[];throw error}return data}
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const roleName=role=>({owner:'Владелец автопроката',manager:'Управляющий автопроката'}[role]||role||'Сотрудник');
 const statusName=status=>({trial:'Пробный период',active:'Активна',suspended:'Приостановлена'}[status]||status||'Неизвестно');
@@ -40,13 +40,13 @@ async function boot(){
 $('loginForm').addEventListener('submit',async event=>{
  event.preventDefault();$('loginError').textContent='';
  try{
-  const result=await api('/auth/login',{method:'POST',body:JSON.stringify({phone:$('login').value,password:$('password').value,remember:$('remember').checked})});
+  const result=await api('/auth/login',{method:'POST',body:JSON.stringify({phone:$('login').value,password:$('password').value,remember:$('remember').checked,tenantSlug:$('tenantSlug').value||undefined})});
   if(!['owner','manager'].includes(result.user.tenantRole))throw new Error('У этой учётной записи нет прав владельца или управляющего');
   if(result.user.mustChangePassword){showPassword();return}
   currentUser=result.user;showApp();
   const [business,overview]=await Promise.all([api('/business/workspace'),api('/admin/overview')]);
   workspace=business;render(business,overview);
- }catch(error){showLogin(error.message)}
+ }catch(error){if(error.code==='TENANT_SELECTION_REQUIRED'&&error.tenants.length){$('tenantSlug').innerHTML=error.tenants.map(t=>'<option value="'+esc(t.slug)+'">'+esc(t.name)+' · '+esc(roleName(t.tenantRole))+'</option>').join('');$('tenantChoice').classList.remove('hidden');$('loginError').textContent='Выберите автопрокат и нажмите «Войти» ещё раз.'}else showLogin(error.message)}
 });
 $('passwordForm').addEventListener('submit',async event=>{event.preventDefault();$('passwordError').textContent='';try{await api('/auth/change-password',{method:'POST',body:JSON.stringify({currentPassword:$('currentPassword').value,newPassword:$('newPassword').value})});toastBusiness('Пароль изменён');await boot()}catch(error){$('passwordError').textContent=error.message}});
 function toastBusiness(message){const node=document.createElement('div');node.textContent=message;node.className='business-toast';document.body.appendChild(node);setTimeout(()=>node.remove(),3000)}
