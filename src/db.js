@@ -833,3 +833,26 @@ db.prepare("INSERT OR IGNORE INTO tenant_settings(tenant_id,key,value) SELECT te
 db.prepare("INSERT OR IGNORE INTO tenant_settings(tenant_id,key,value) SELECT tenant_id,'loyalty_max_redeem_percent',CAST(max_redeem_percent AS TEXT) FROM loyalty_settings WHERE tenant_id=?").run(topAvtoTenant.id);
 
 
+
+
+// One-time Preview owner bootstrap. Clear the environment values after provisioning.
+const bootstrapOwnerPhone = normalizeRuPhone(process.env.TOPAVTO_BOOTSTRAP_OWNER_PHONE);
+const bootstrapOwnerPassword = String(process.env.TOPAVTO_BOOTSTRAP_OWNER_PASSWORD || "");
+const bootstrapOwnerName = String(process.env.TOPAVTO_BOOTSTRAP_OWNER_NAME || "Владелец TopAvto").trim();
+if (process.env.TOPAVTO_BOOTSTRAP_OWNER_PHONE || process.env.TOPAVTO_BOOTSTRAP_OWNER_PASSWORD) {
+ if (!bootstrapOwnerPhone || bootstrapOwnerPassword.length < 14 || bootstrapOwnerPassword.length > 100 || !bootstrapOwnerName) throw new Error("TopAvto owner bootstrap configuration is invalid.");
+ const provisionOwner = db.transaction(() => {
+  let owner = db.prepare("SELECT id,role,email FROM users WHERE phone_e164=?").get(bootstrapOwnerPhone);
+  const passwordHash = bcrypt.hashSync(bootstrapOwnerPassword, 12);
+  if (owner) {
+   if (owner.role !== "customer") throw new Error("The requested phone belongs to a non-customer account.");
+   db.prepare("UPDATE users SET name=?,phone=?,password_hash=?,is_active=1,must_change_password=0,token_version=token_version+1 WHERE id=?").run(bootstrapOwnerName, bootstrapOwnerPhone, passwordHash, owner.id);
+  } else {
+   const email = "owner+" + bootstrapOwnerPhone.replace(/\\D/g, "") + "@topavto.local";
+   const id = Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role,is_active,must_change_password) VALUES(?,?,?,?,?,'customer',1,0)").run(bootstrapOwnerName, email, bootstrapOwnerPhone, bootstrapOwnerPhone, passwordHash).lastInsertRowid);
+   owner = { id, role: "customer", email };
+  }
+  db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'owner','active') ON CONFLICT(tenant_id,user_id) DO UPDATE SET tenant_role='owner',status='active'").run(topAvtoTenant.id, owner.id);
+ });
+ provisionOwner();
+}
