@@ -55,9 +55,9 @@ $('staffLoginForm').onsubmit=async e=>{
  try{
   const response=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({phone:$('staffLoginEmail').value.trim(),password:$('staffLoginPassword').value,remember:false})});
   const data=await response.json().catch(()=>({}));
-  if(!response.ok)throw Error(data.error||'Не удалось войти');
+  if(!response.ok){const error=Error(data.error||'Не удалось войти');error.code=data.code;throw error}
   location.reload();
- }catch(err){$('staffLoginError').textContent=err.message}
+ }catch(err){if(err.code==='TENANT_SELECTION_REQUIRED'){location.href='/business.html'}else $('staffLoginError').textContent=err.message}
 };
 document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{if(b.classList.contains('hidden'))return;document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));document.querySelectorAll('.view').forEach(x=>x.classList.toggle('hidden',x.id!==b.dataset.tab||!x.dataset.roles.split(',').includes(currentRole)));({calendar:loadCalendar,operations:loadOperations,conditionHistory:loadConditionHistory,penalties:loadPenalties,incidents:loadIncidents,payments:loadPayments,maintenance:loadMaintenance,economy:loadEconomy,signatures:loadSignatures}[b.dataset.tab])()});$('staffPasswordForm').onsubmit=async e=>{
  e.preventDefault();$('staffPasswordMessage').textContent='';
