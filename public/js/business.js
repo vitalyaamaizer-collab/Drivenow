@@ -5,8 +5,9 @@ const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&
 const roleName=role=>({owner:'Владелец автопроката',manager:'Управляющий автопроката'}[role]||role||'Сотрудник');
 const statusName=status=>({trial:'Пробный период',active:'Активна',suspended:'Приостановлена'}[status]||status||'Неизвестно');
 const date=value=>value?new Date(value.replace(' ','T')+'Z').toLocaleDateString('ru-RU'):'—';
-function showLogin(message=''){$('loginView').classList.remove('hidden');$('app').classList.add('hidden');$('loginError').textContent=message}
-function showApp(){ $('loginView').classList.add('hidden');$('app').classList.remove('hidden') }
+function showLogin(message=''){$('loginView').classList.remove('hidden');$('passwordView').classList.add('hidden');$('app').classList.add('hidden');$('loginError').textContent=message}
+function showPassword(){$('loginView').classList.add('hidden');$('app').classList.add('hidden');$('passwordView').classList.remove('hidden')}
+function showApp(){ $('loginView').classList.add('hidden');$('passwordView').classList.add('hidden');$('app').classList.remove('hidden') }
 function render(data,overview){
  const org=data.organization,account=data.account,metrics=data.metrics;
  $('sideOrgName').textContent=org.name;$('welcomeTitle').textContent='Добро пожаловать, '+(account.name||'управляющий');
@@ -30,7 +31,7 @@ async function boot(){
  try{
   const session=await api('/auth/me');
   if(!['owner','manager'].includes(session.user.tenantRole))throw new Error('Для входа нужен аккаунт владельца или управляющего автопроката');
-  if(session.user.mustChangePassword){location.href='/operations.html';return}
+  if(session.user.mustChangePassword){showPassword();return}
   currentUser=session.user;showApp();
   const [business,overview]=await Promise.all([api('/business/workspace'),api('/admin/overview')]);
   workspace=business;render(business,overview);
@@ -41,11 +42,13 @@ $('loginForm').addEventListener('submit',async event=>{
  try{
   const result=await api('/auth/login',{method:'POST',body:JSON.stringify({phone:$('login').value,password:$('password').value,remember:$('remember').checked})});
   if(!['owner','manager'].includes(result.user.tenantRole))throw new Error('У этой учётной записи нет прав владельца или управляющего');
-  if(result.user.mustChangePassword){location.href='/operations.html';return}
+  if(result.user.mustChangePassword){showPassword();return}
   currentUser=result.user;showApp();
   const [business,overview]=await Promise.all([api('/business/workspace'),api('/admin/overview')]);
   workspace=business;render(business,overview);
  }catch(error){showLogin(error.message)}
 });
+$('passwordForm').addEventListener('submit',async event=>{event.preventDefault();$('passwordError').textContent='';try{await api('/auth/change-password',{method:'POST',body:JSON.stringify({currentPassword:$('currentPassword').value,newPassword:$('newPassword').value})});toastBusiness('Пароль изменён');await boot()}catch(error){$('passwordError').textContent=error.message}});
+function toastBusiness(message){const node=document.createElement('div');node.textContent=message;node.className='business-toast';document.body.appendChild(node);setTimeout(()=>node.remove(),3000)}
 $('logout').addEventListener('click',async()=>{try{await api('/auth/logout',{method:'POST'})}finally{location.href='/business.html'}});
 boot();
