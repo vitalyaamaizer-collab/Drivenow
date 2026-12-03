@@ -211,9 +211,11 @@ test("staff authorization and portals use the selected tenant membership role", 
   assert.match(server, /resolvePublicTenant\(db,req\.hostname\)\.slug/);
   const login = section('app.post("/api/auth/login"', 'app.post("/api/auth/logout"');
   assert.match(login, /resolveTenantContext\(db,row\.id,tenantSelectorForRequest\(req\)\)/);
-  assert.match(login, /!\["owner","manager"\]\.includes\(tenant\.tenantRole\)/);
+  assert.match(login, /phone_e164=\?/);
+  assert.match(login, /normalizeRuPhone\(req\.body\?\.phone\)/);
+  assert.doesNotMatch(login, /staffLogin|WHERE email=/);
   assert.match(login, /tenantRole:tenant\.tenantRole/);
-  assert.equal((login.match(/resolveTenantContext\(db,row\.id,tenantSelectorForRequest\(req\)\)/g) || []).length, 2);
+  assert.equal((login.match(/resolveTenantContext\(db,row\.id,tenantSelectorForRequest\(req\)\)/g) || []).length, 1);
   assert.doesNotMatch(login, /resolveTenantContext\(db,row\.id,req\.get\("x-topavto-tenant"\)/);
   assert.match(adminClient, /session\.user\.tenantRole/);
   assert.match(adminClient, /d\.user\.tenantRole/);
@@ -282,7 +284,8 @@ test("notification helper requires an explicit tenant and active membership", ()
 
 test("phone login issues a staff session cookie for owner and manager memberships", () => {
   const login = section('app.post("/api/auth/login"', 'app.post("/api/auth/logout"');
-  assert.match(login, /setSessionCookie\(res,token,p\.data\.remember,\["owner","manager"\]\.includes\(tenant\.tenantRole\)\)/);
+  assert.match(login, /setSessionCookie\(res,token,p\.data\.remember,staff\)/);
+  assert.match(login, /const staff=\["owner","manager"\]\.includes\(tenant\.tenantRole\)/);
 });
 
 test("password change selects session cookie from tenant membership role", () => {
@@ -294,7 +297,8 @@ test("password change selects session cookie from tenant membership role", () =>
 
 test("existing global accounts can be linked as tenant-local staff without changing global roles", () => {
   const link = section('app.post("/api/admin/staff/link"', 'app.patch("/api/admin/staff/:id/role"');
-  assert.match(link, /SELECT id,name,email,phone,role,is_active FROM users WHERE email=/);
+  assert.match(link, /SELECT id,name,email,phone,role,is_active FROM users WHERE phone_e164=/);
+  assert.match(link, /normalizeRuPhone\(p\.data\.phone\)/);
   assert.match(link, /target.role!=="customer"\|\|!target.is_active/);
   assert.match(link, /tenant_memberships WHERE tenant_id=\? AND user_id=\?/);
   assert.match(link, /INSERT INTO tenant_memberships\(tenant_id,user_id,tenant_role,status\)/);
@@ -304,6 +308,10 @@ test("existing global accounts can be linked as tenant-local staff without chang
   assert.doesNotMatch(role + status, /u.staff_role IS NOT NULL/);
   assert.match(role, /UPDATE tenant_memberships SET tenant_role=\? WHERE tenant_id=\?/);
   assert.match(status, /UPDATE tenant_memberships SET status=\? WHERE tenant_id=\?/);
+  const create = section('app.post("/api/admin/staff",auth,admin', 'app.post("/api/admin/staff/link"');
+  assert.match(create, /phone_e164/);
+  assert.match(create, /normalizeRuPhone\(p\.data\.phone\)/);
+  assert.match(create, /must_change_password/);
 });
 
 
