@@ -839,7 +839,8 @@ db.prepare("INSERT OR IGNORE INTO tenant_settings(tenant_id,key,value) SELECT te
 const bootstrapOwnerPhone = normalizeRuPhone(process.env.TOPAVTO_BOOTSTRAP_OWNER_PHONE);
 const bootstrapOwnerPassword = String(process.env.TOPAVTO_BOOTSTRAP_OWNER_PASSWORD || "");
 const bootstrapOwnerName = String(process.env.TOPAVTO_BOOTSTRAP_OWNER_NAME || "Владелец TopAvto").trim();
-if (process.env.TOPAVTO_BOOTSTRAP_OWNER_PHONE || process.env.TOPAVTO_BOOTSTRAP_OWNER_PASSWORD) {
+const ownerBootstrapKey = "topavto_owner_bootstrap_" + (bootstrapOwnerPhone || "invalid");
+if ((process.env.TOPAVTO_BOOTSTRAP_OWNER_PHONE || process.env.TOPAVTO_BOOTSTRAP_OWNER_PASSWORD) && !db.prepare("SELECT value FROM app_settings WHERE key=?").get(ownerBootstrapKey)) {
  if (!bootstrapOwnerPhone || bootstrapOwnerPassword.length < 14 || bootstrapOwnerPassword.length > 100 || !bootstrapOwnerName) throw new Error("TopAvto owner bootstrap configuration is invalid.");
  const provisionOwner = db.transaction(() => {
   let owner = db.prepare("SELECT id,role,email FROM users WHERE phone_e164=?").get(bootstrapOwnerPhone);
@@ -855,4 +856,5 @@ if (process.env.TOPAVTO_BOOTSTRAP_OWNER_PHONE || process.env.TOPAVTO_BOOTSTRAP_O
   db.prepare("INSERT INTO tenant_memberships(tenant_id,user_id,tenant_role,status) VALUES(?,?,'owner','active') ON CONFLICT(tenant_id,user_id) DO UPDATE SET tenant_role='owner',status='active'").run(topAvtoTenant.id, owner.id);
  });
  provisionOwner();
+ db.prepare("INSERT INTO app_settings(key,value) VALUES(?,?)").run(ownerBootstrapKey, "done");
 }
