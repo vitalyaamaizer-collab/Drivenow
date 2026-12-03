@@ -13,7 +13,7 @@
   <h1>Кабинет автопроката</h1>
   <p class="muted">Войдите в аккаунт владельца или управляющего своей организации.</p><p class="portal-switch"><a href="/platform.html">Вы владелец платформы TopAvto? Перейти в центральный кабинет →</a></p>
   <label for="login">Номер телефона</label><input id="login" type="tel" inputmode="tel" autocomplete="username" required placeholder="+7 999 123-45-67">
-  <label for="password">Пароль</label><input id="password" type="password" autocomplete="current-password" required placeholder="Ваш пароль">
+  <label for="password">Пароль</label><input id="password" type="password" autocomplete="current-password" required placeholder="Ваш пароль"><div id="tenantChoice" class="tenant-choice hidden"><label for="tenantSlug">Выберите автопрокат</label><select id="tenantSlug"></select><p class="muted">У этого номера несколько организаций. Выберите, в какой кабинет войти.</p></div>
   <label class="remember"><input id="remember" type="checkbox" checked> Оставаться в системе на этом устройстве</label>
   <div id="loginError" class="error" role="alert"></div>
   <button class="btn primary" type="submit">Войти в кабинет</button>
