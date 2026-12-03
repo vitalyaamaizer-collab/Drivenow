@@ -63,8 +63,9 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
       JWT_SECRET: "test-only-secret-that-is-longer-than-thirty-two-characters",
       BACKUP_ENCRYPTION_KEY: backupEncryptionKey,
       BACKUP_JOB_TOKEN: backupJobToken,
-      ADMIN_EMAIL: "admin@example.test",
-      ADMIN_PASSWORD: "test-admin-password-123",
+      TOPAVTO_BOOTSTRAP_OWNER_PHONE: "+79990000009",
+      TOPAVTO_BOOTSTRAP_OWNER_PASSWORD: "test-topavto-owner-password-123",
+      TOPAVTO_BOOTSTRAP_OWNER_NAME: "Test TopAvto Owner",
       TBANK_TERMINAL_KEY: "test-terminal",
       TBANK_PASSWORD: "test-password",
       TBANK_API_URL: `http://127.0.0.1:${tbankPort}`
@@ -269,8 +270,8 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const adminLogin = await call("/api/auth/login", {
     method: "POST",
     body: JSON.stringify({
-      email: "admin@example.test",
-      password: "test-admin-password-123",
+      phone: "+79990000009",
+      password: "test-topavto-owner-password-123",
       remember: false
     })
   });
