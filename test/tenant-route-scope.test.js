@@ -481,7 +481,7 @@ test("platform tenant onboarding can create a one-time owner credential atomical
   assert.match(create, /ownerName:z\.string\(\)/);
   assert.match(create, /crypto\.randomBytes\(24\)\.toString\("base64url"\)/);
   assert.match(create, /bcrypt\.hashSync\(temporaryPassword,12\)/);
-  assert.match(create, /INSERT INTO users\(name,email,phone,phone_e164,password_hash\) VALUES\(\?,\?,\?,\?,\?,\'customer\',1,1\)/);
+  assert.match(create, /INSERT INTO users\(name,email,phone,phone_e164,password_hash,role,is_active,must_change_password\) VALUES\(\?,\?,\?,\?,\?,\'customer\',1,1\)/);
   assert.match(create, /ownerPhone:z\.string\(\)/);
   assert.match(create, /phone_e164=\?/);
   assert.match(create, /db\.transaction/);
