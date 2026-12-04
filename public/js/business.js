@@ -7,6 +7,34 @@ const statusName=status=>({trial:'Пробный период',active:'Акти�
 const date=value=>value?new Date(value.replace(' ','T')+'Z').toLocaleDateString('ru-RU'):'—';
 function showLogin(message=''){$('loginView').classList.remove('hidden');$('app').classList.add('hidden');$('loginError').textContent=message}
 function showApp(){ $('loginView').classList.add('hidden');$('app').classList.remove('hidden') }
+function showForcedPasswordChange(){
+ const root=$('loginView');
+ root.classList.remove('hidden');
+ $('app').classList.add('hidden');
+ root.innerHTML=`<form id="forcedPasswordForm" class="login-card">
+  <div class="brand-mark">TOP<span>AVTO</span></div>
+  <div class="eyebrow">БЕЗОПАСНОСТЬ АККАУНТА</div>
+  <h1>Смените временный пароль</h1>
+  <p class="muted">Для продолжения работы задайте постоянный пароль длиной не менее 12 символов.</p>
+  <label for="forcedCurrentPassword">Временный пароль</label><input id="forcedCurrentPassword" type="password" autocomplete="current-password" minlength="8" required>
+  <label for="forcedNewPassword">Новый пароль</label><input id="forcedNewPassword" type="password" autocomplete="new-password" minlength="12" maxlength="100" required>
+  <label for="forcedConfirmPassword">Повторите новый пароль</label><input id="forcedConfirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="100" required>
+  <p id="forcedPasswordError" class="error" role="alert"></p>
+  <button id="forcedPasswordSubmit" class="btn primary" type="submit">Сохранить пароль</button>
+ </form>`;
+ $('forcedPasswordForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const currentPassword=$('forcedCurrentPassword').value;
+  const newPassword=$('forcedNewPassword').value;
+  if(newPassword!==$('forcedConfirmPassword').value){$('forcedPasswordError').textContent='Новые пароли не совпадают';return}
+  if(currentPassword===newPassword){$('forcedPasswordError').textContent='Новый пароль должен отличаться от временного';return}
+  $('forcedPasswordSubmit').disabled=true;$('forcedPasswordError').textContent='';
+  try{
+   await api('/auth/change-password',{method:'POST',body:JSON.stringify({currentPassword,newPassword})});
+   await boot();
+  }catch(error){$('forcedPasswordError').textContent=error.message;$('forcedPasswordSubmit').disabled=false}
+ });
+}
 function render(data,overview){
  const org=data.organization,account=data.account,metrics=data.metrics;
  $('sideOrgName').textContent=org.name;$('welcomeTitle').textContent='Добро пожаловать, '+(account.name||'управляющий');
@@ -30,7 +58,7 @@ async function boot(){
  try{
   const session=await api('/auth/me');
   if(!['owner','manager'].includes(session.user.tenantRole))throw new Error('Для входа нужен аккаунт владельца или управляющего автопроката');
-  if(session.user.mustChangePassword){location.href='/operations.html';return}
+  if(session.user.mustChangePassword){showForcedPasswordChange();return}
   currentUser=session.user;showApp();
   const [business,overview]=await Promise.all([api('/business/workspace'),api('/admin/overview')]);
   workspace=business;render(business,overview);
@@ -41,7 +69,7 @@ $('loginForm').addEventListener('submit',async event=>{
  try{
   const result=await api('/auth/login',{method:'POST',body:JSON.stringify({phone:$('login').value,password:$('password').value,remember:$('remember').checked})});
   if(!['owner','manager'].includes(result.user.tenantRole))throw new Error('У этой учётной записи нет прав владельца или управляющего');
-  if(result.user.mustChangePassword){location.href='/operations.html';return}
+  if(result.user.mustChangePassword){showForcedPasswordChange();return}
   currentUser=result.user;showApp();
   const [business,overview]=await Promise.all([api('/business/workspace'),api('/admin/overview')]);
   workspace=business;render(business,overview);
