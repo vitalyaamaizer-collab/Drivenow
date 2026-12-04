@@ -112,6 +112,9 @@ async function applyPromo(){
  finally{promoPending=false;updateTotal()}
 }
 function updateTotal(){
+ // Async availability/extras responses and the submit finally-block may finish after the modal closes.
+ // Ignore stale updates once the selected car and booking controls are gone.
+ if(!selectedCar||!$("#startDate")||!$("#endDate")||!$("#totalLabel")||!$("#totalPrice")||!$("#sendBooking"))return;
  const start=$("#startDate").value,end=$("#endDate").value,n=daysBetween(start,end);
  const conflict=n>0&&availabilityRanges.some(x=>x.startDate<end&&x.endDate>start);
  if(appliedPromo&&(appliedPromo.carId!==selectedCar.id||appliedPromo.startDate!==start||appliedPromo.endDate!==end)){
