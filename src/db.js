@@ -108,12 +108,12 @@ if (!paymentColumns.has("payment_url")) db.exec("ALTER TABLE payments ADD COLUMN
  const tx = db.transaction(items => items.forEach(r => ins.run(...r)));
  tx(rows);
 }
-if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD) {
- const adminEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD || process.env.ADMIN_PHONE) {
+ const configuredEmail = String(process.env.ADMIN_EMAIL || "").trim().toLowerCase();
  const adminPassword = String(process.env.ADMIN_PASSWORD || "");
  const adminPhone = process.env.ADMIN_PHONE ? normalizePhone(process.env.ADMIN_PHONE) : null;
- if (!adminEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
-  throw new Error("ADMIN_EMAIL must be a valid contact email when configuring the protected administrator account.");
+ if (configuredEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(configuredEmail)) {
+  throw new Error("ADMIN_EMAIL must be a valid contact email when provided.");
  }
  if (adminPassword.length < 12 || adminPassword.length > 100) {
   throw new Error("ADMIN_PASSWORD must be between 12 and 100 characters when configuring the protected administrator account.");
@@ -123,19 +123,19 @@ if (process.env.ADMIN_EMAIL || process.env.ADMIN_PASSWORD) {
  }
  if (!adminPhone) {
   // A missing bootstrap phone must not take down the whole service.
-  // Skip protected-admin provisioning until an authorized phone is configured.
   console.warn("[ADMIN_BOOTSTRAP_SKIPPED] ADMIN_PHONE is not configured; protected administrator provisioning was skipped.");
  } else {
-  const found = db.prepare("SELECT id,role,phone_e164 FROM users WHERE email=?").get(adminEmail);
+  const adminEmail = configuredEmail || `phone.${adminPhone.replace(/\D/g,"")}@phone.topavto.local`;
+  const found = db.prepare("SELECT id,role,phone_e164 FROM users WHERE phone_e164=?").get(adminPhone);
   if (found && found.role !== "admin") {
-   throw new Error("ADMIN_EMAIL belongs to a non-admin account. Choose a dedicated administrator contact email.");
+   throw new Error("ADMIN_PHONE belongs to a non-admin account. Use a dedicated administrator phone.");
   }
-  const phoneOwner=db.prepare("SELECT id FROM users WHERE phone_e164=? AND id<>?").get(adminPhone,found?.id||0);
-  if(phoneOwner)throw new Error("ADMIN_PHONE is already assigned to another account.");
+  const emailOwner=db.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE AND id<>?").get(adminEmail,found?.id||0);
+  if(emailOwner)throw new Error("ADMIN_EMAIL is already assigned to another account.");
   const passwordHash = bcrypt.hashSync(adminPassword,12);
   if (found) {
-   db.prepare("UPDATE users SET name=?,password_hash=?,phone=COALESCE(?,phone),phone_e164=COALESCE(?,phone_e164) WHERE id=?")
-    .run(process.env.ADMIN_NAME || "TopAvto Admin", passwordHash, adminPhone, adminPhone, found.id);
+   db.prepare("UPDATE users SET name=?,email=?,password_hash=?,phone=COALESCE(?,phone),phone_e164=? WHERE id=?")
+    .run(process.env.ADMIN_NAME || "TopAvto Admin", adminEmail, passwordHash, adminPhone, adminPhone, found.id);
   } else {
    db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role) VALUES(?,?,?,?,?,'admin')")
     .run(process.env.ADMIN_NAME || "TopAvto Admin", adminEmail, adminPhone, adminPhone, passwordHash);
