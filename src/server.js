@@ -382,7 +382,7 @@ app.get("/api/business/workspace",auth,admin,(req,res)=>{
  const team=db.prepare("SELECT COUNT(*) count FROM tenant_memberships WHERE tenant_id=? AND tenant_role IN ('owner','manager') AND status='active'").get(tenantId).count;
  const customers=db.prepare("SELECT COUNT(*) count FROM tenant_memberships WHERE tenant_id=? AND tenant_role='customer' AND status='active'").get(tenantId).count;
  const cars=db.prepare("SELECT COUNT(*) total,SUM(active=1) active FROM cars WHERE tenant_id=?").get(tenantId);
- const bookings=db.prepare("SELECT COUNT(*) total,SUM(status='pending_review') pending,SUM(status='confirmed') confirmed FROM bookings WHERE tenant_id=?").get(tenantId);
+ const bookings=db.prepare("SELECT COUNT(*) total,SUM(status='confirmed' AND review_status='pending') pending,SUM(status='confirmed' AND review_status='approved') confirmed FROM bookings WHERE tenant_id=?").get(tenantId);
  const domains=db.prepare("SELECT hostname,status,created_at createdAt,verified_at verifiedAt FROM tenant_domains WHERE tenant_id=? ORDER BY id DESC").all(tenantId);
  res.json({
   organization:{...tenant,planCode:tenant.plan_code,createdAt:tenant.createdAt},
