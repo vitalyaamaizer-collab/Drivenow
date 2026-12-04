@@ -323,7 +323,7 @@ app.post("/api/platform/tenants",platformAuth,platformAdmin,(req,res)=>{
   slug:z.string().trim().toLowerCase().regex(/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/),
   ownerName:z.string().trim().min(2).max(80).optional(),
   ownerPhone:z.string().trim().min(8).max(30),
-  planCode:z.string().trim().min(2).max(32).regex(/^[a-z0-9_-]+$/).optional().default("starter")
+  planCode:z.enum(["starter","business","pro","founding"]).optional().default("starter")
  }).safeParse(req.body);
  const ownerPhone=p.success?normalizePhone(p.data.ownerPhone):null;
  if(!p.success||!ownerPhone)return res.status(400).json({error:"Проверьте название, адресный идентификатор, международный номер телефона владельца и тариф"});
