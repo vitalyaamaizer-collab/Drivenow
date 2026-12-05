@@ -28,6 +28,8 @@ test("tenant readiness gate rejects orphaned tenant-owned records", () => {
     db.exec("INSERT INTO cars(id,tenant_id) VALUES(1,999)");
     const blockers = getTenantIsolationBlockers(db);
     assert.ok(blockers.includes("invalid tenant_id rows: cars (1)"));
+    assert.ok(blockers.includes("invalid tenant insert guard: cars"));
+    assert.ok(blockers.includes("invalid tenant update guard: cars"));
   } finally {
     db.close();
   }
@@ -75,6 +77,33 @@ test("tenant readiness detects existing cross-tenant foreign-key and user-member
     const relationBlockers = blockers.filter(item => item.startsWith("cross-tenant relation rows: bookings"));
     assert.equal(relationBlockers.length, 2);
     assert.ok(relationBlockers.every(item => item.endsWith("(1)")));
+  } finally {
+    db.close();
+  }
+});
+
+
+test("tenant readiness rejects no-op guards but accepts guards that validate tenant ownership", () => {
+  const db = new Database(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE tenants(id INTEGER PRIMARY KEY, slug TEXT UNIQUE, status TEXT);
+      INSERT INTO tenants(id,slug,status) VALUES(1,'topavto','active');
+      CREATE TABLE cars(id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL);
+      CREATE TRIGGER trg_cars_tenant_insert BEFORE INSERT ON cars
+        WHEN NEW.tenant_id IS NULL OR NOT EXISTS (SELECT 1 FROM tenants WHERE id=NEW.tenant_id)
+        BEGIN SELECT RAISE(ABORT, 'Invalid tenant_id'); END;
+      CREATE TRIGGER trg_cars_tenant_update BEFORE UPDATE OF tenant_id ON cars
+        WHEN NEW.tenant_id IS NULL OR NOT EXISTS (SELECT 1 FROM tenants WHERE id=NEW.tenant_id)
+        BEGIN SELECT RAISE(ABORT, 'Invalid tenant_id'); END;
+    `);
+    const blockers = getTenantIsolationBlockers(db);
+    assert.ok(!blockers.includes("invalid tenant insert guard: cars"));
+    assert.ok(!blockers.includes("invalid tenant update guard: cars"));
+
+    db.exec("DROP TRIGGER trg_cars_tenant_insert; CREATE TRIGGER trg_cars_tenant_insert BEFORE INSERT ON cars BEGIN SELECT 1; END;");
+    const tampered = getTenantIsolationBlockers(db);
+    assert.ok(tampered.includes("invalid tenant insert guard: cars"));
   } finally {
     db.close();
   }
