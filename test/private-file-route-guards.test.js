@@ -9,7 +9,7 @@ const source = fs.readFileSync(path.resolve(here, "../src/server.js"), "utf8");
 
 function routeSource(routePath) {
   const escaped = routePath.replaceAll("/", "\\/");
-  const pattern = "app\\.(?:get|post|put|patch|delete)\\(\\s*['\"]" + escaped + "['\"]([\\s\\S]*?)(?=\\napp\\.|\\n\\s*\\}\\);|$)";
+  const pattern = "app\.(?:get|post|put|patch|delete)\(\s*['\"]" + escaped + "['\"]([\s\\S]*?)(?=\\napp\.|\\n\s*\\}\);|$)";
   const match = source.match(new RegExp(pattern));
   assert.ok(match, "expected route " + routePath + " to exist");
   return match[0];
@@ -25,13 +25,13 @@ test("customer booking documents are scoped to the authenticated customer and te
 test("profile documents are restricted to the authenticated customer and hide stored filenames", () => {
   const list = routeSource("/api/profile/documents");
   assert.match(list, /auth/);
-  assert.match(list, /profile_documents\\s+WHERE\\s+tenant_id=\\?\\s+AND\\s+user_id=\\?/);
+  assert.match(list, /profile_documents\s+WHERE\s+tenant_id=\?\s+AND\s+user_id=\?/);
   assert.match(list, /storedName/);
-  assert.match(list, /\\(\\{storedName,\\.\\.\\.doc\\}\\)/);
+  assert.match(list, /\(\\{storedName,\.\.\.doc\\}\)/);
 
   const remove = routeSource("/api/profile/documents/:type");
   assert.match(remove, /auth/);
-  assert.match(remove, /profile_documents\\s+WHERE\\s+tenant_id=\\?\\s+AND\\s+user_id=\\?/);
+  assert.match(remove, /profile_documents\s+WHERE\s+tenant_id=\?\s+AND\s+user_id=\?/);
 });
 
 test("admin document file access is tenant-scoped and non-cacheable", () => {
