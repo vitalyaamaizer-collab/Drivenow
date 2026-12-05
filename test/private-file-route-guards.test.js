@@ -22,6 +22,18 @@ test("customer booking documents are scoped to the authenticated customer and te
   assert.match(route, /user_id=\?/);
 });
 
+test("profile documents are restricted to the authenticated customer and hide stored filenames", () => {
+  const list = routeSource("/api/profile/documents");
+  assert.match(list, /auth/);
+  assert.match(list, /profile_documents\\s+WHERE\\s+tenant_id=\\?\\s+AND\\s+user_id=\\?/);
+  assert.match(list, /storedName/);
+  assert.match(list, /\\(\\{storedName,\\.\\.\\.doc\\}\\)/);
+
+  const remove = routeSource("/api/profile/documents/:type");
+  assert.match(remove, /auth/);
+  assert.match(remove, /profile_documents\\s+WHERE\\s+tenant_id=\\?\\s+AND\\s+user_id=\\?/);
+});
+
 test("admin document file access is tenant-scoped and non-cacheable", () => {
   const route = routeSource("/api/admin/documents/:id/file");
   assert.match(route, /auth\s*,\s*admin/);
