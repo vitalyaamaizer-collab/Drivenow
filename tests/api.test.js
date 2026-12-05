@@ -29,12 +29,14 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   const port = await freePort();
   const tbankPort = await freePort();
   const mockPaymentId = "900001";
+  let mockOrderId = "";
   let mockPaymentSequence = 900001;
   const tbankServer = createServer((req,res)=>{
     let body="";
     req.on("data",chunk=>{body+=chunk.toString()});
     req.on("end",()=>{
       if(req.url==="/v2/Init"){
+        mockOrderId = JSON.parse(body).OrderId;
         res.writeHead(200,{"Content-Type":"application/json"});
         res.end(JSON.stringify({Success:true,PaymentURL:"https://payments.example.test/checkout",PaymentId:String(mockPaymentSequence++)}));
       }else{
@@ -936,7 +938,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   assert.equal(checkoutAfterApproval.response.status, 201);
   const checkout = checkoutAfterApproval;
   const notificationPayload = {
-    TerminalKey: "test-terminal", PaymentId: mockPaymentId,
+    TerminalKey: "test-terminal", PaymentId: mockPaymentId, OrderId: mockOrderId,
     Amount: earnBooking.body.booking.totalPrice * 100, Status: "CONFIRMED", Success: true
   };
   const tokenValues = Object.entries(notificationPayload).map(([key,value])=>[key,String(value)]);
