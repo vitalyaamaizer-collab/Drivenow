@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "playwright/test";
 import { platformCredentials, assertNoHorizontalOverflow } from "./helpers.js";
 
 test("platform operator opens the central SaaS console", async ({ page }) => {
