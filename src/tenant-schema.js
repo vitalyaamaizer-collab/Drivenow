@@ -5,7 +5,7 @@
  * req.tenant.tenantId explicitly.
  */
 export const TENANT_OWNED_TABLES = [
-  "cars", "bookings", "documents", "payments", "notifications", "tenant_settings",
+  "cars", "bookings", "documents", "payments", "notifications", "tenant_settings", "tenant_domains",
   "profile_documents", "vehicle_events", "vehicle_event_photos", "penalties",
   "contract_signatures", "vehicle_event_odometer_corrections", "vehicle_maintenance",
   "vehicle_expenses", "booking_status_history", "promo_codes", "promo_redemptions",
