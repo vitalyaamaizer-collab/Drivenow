@@ -3,6 +3,10 @@
  * credentials in business tables. Secrets are supplied only through Render
  * environment variables.
  */
+export function isTelegramDeliverySuccessful(httpOk, payload) {
+  return httpOk === true && payload?.ok === true;
+}
+
 export function getTenantTelegramConfig(tenantSlug, env = process.env) {
   const slug = String(tenantSlug || "").trim().toLowerCase();
   if (!slug) return null;
