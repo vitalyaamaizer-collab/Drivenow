@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "playwright/test";
 import { assertNoHorizontalOverflow } from "./helpers.js";
 
 test("customer app loads the fleet and remains usable on mobile widths", async ({ page }) => {
