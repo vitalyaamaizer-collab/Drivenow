@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect } from "playwright/test";
 import { loginTenantAdmin, assertNoHorizontalOverflow } from "./helpers.js";
 
 test("rental admin loads tenant metrics and role-specific navigation", async ({ page }) => {
