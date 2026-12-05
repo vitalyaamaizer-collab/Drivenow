@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { TENANT_OWNED_TABLES } from "../src/tenant-schema.js";
+import { classifyTenantTables } from "../src/tenant-readiness.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dbFile = path.resolve(process.env.DATABASE_FILE || path.join(here, "../data/drivenow.sqlite"));
@@ -16,6 +17,7 @@ try {
   const tenantRegistryExists = tableNames.has("tenants");
   const triggerNames = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().map(row => row.name));
   const tenantOwned = new Set(tenantTables);
+  const unclassifiedTables = classifyTenantTables(tableNames);
   const tenant = tenantRegistryExists
     ? db.prepare("SELECT id,slug,status FROM tenants WHERE slug='topavto'").get()
     : null;
