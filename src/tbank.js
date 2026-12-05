@@ -76,3 +76,12 @@ export function matchesTbankPaymentNotification(payload, payment) {
     String(payment.currency ?? "").toUpperCase() === "RUB"
   );
 }
+
+
+export function findTbankPayment(db, payload) {
+  const paymentId = String(payload?.PaymentId ?? "");
+  const orderId = String(payload?.OrderId ?? "");
+  if (!paymentId || !orderId) return null;
+  const sql = "SELECT p.* FROM payments p JOIN bookings b ON b.id=p.booking_id AND b.tenant_id=p.tenant_id JOIN tenants t ON t.id=p.tenant_id WHERE p.provider='tbank' AND p.provider_session_id=? AND p.provider_order_id=? AND t.status IN ('active','trial') LIMIT 1";
+  return db.prepare(sql).get(paymentId, orderId) || null;
+}
