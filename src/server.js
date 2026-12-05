@@ -19,7 +19,7 @@ import { encryptBackupFile } from "./backup-crypto.js";
 import { db } from "./db.js";
 import { resolveTenantContext, resolvePublicTenant, normalizeTenantHostname, hasTenantDomainTxtProof, TenantContextError } from "./tenancy.js";
 import { getTenantIsolationBlockers } from "./tenant-readiness.js";
-import { getTenantTelegramConfig } from "./tenant-notifications.js";
+import { getTenantTelegramConfig, isTelegramDeliverySuccessful } from "./tenant-notifications.js";
 import { createPrivateFileResolver, createPrivateFileTargetResolver } from "./private-file.js";
 import { csvCell } from "./csv.js";
 import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification, matchesTbankPaymentNotification, findTbankPayment } from "./tbank.js";
@@ -1361,8 +1361,11 @@ const notifyAdmin=(message,tenantId=null)=>{
  if(!tenant)return;
  const config=getTenantTelegramConfig(tenant.slug);
  if(!config)return;
- fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:config.chatId,text:message,disable_web_page_preview:true})})
-  .then(response=>{if(!response.ok)throw new Error("Telegram API returned non-success");})
+ fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({chat_id:config.chatId,text:message,disable_web_page_preview:true}),signal:AbortSignal.timeout(10000)})
+  .then(async response=>{
+   const payload=await response.json().catch(()=>null);
+   if(!isTelegramDeliverySuccessful(response.ok,payload))throw new Error("Telegram API rejected notification");
+  })
   .catch(()=>console.error("Tenant operations notification failed"));
 };
 // A document-review request reserves the selected car for four hours only.
