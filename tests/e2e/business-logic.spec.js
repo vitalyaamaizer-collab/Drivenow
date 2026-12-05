@@ -1,10 +1,15 @@
 import { test, expect, request } from "playwright/test";
 const baseURL = "http://127.0.0.1:4179";
-const hostHeaders = { "x-forwarded-host": "topavto.test" };
+const hostHeaders = { "x-forwarded-host": "topavto.test", origin: baseURL };
 const owner = { phone: "+79990000008", password: "browser-admin-password-123" };
 const manager = { phone: "+79990000010", password: "browser-manager-password-123" };
 const platform = { phone: "+79990000009", password: "platform-operator-password-123" };
-async function apiContext() { return request.newContext({ baseURL, extraHTTPHeaders: hostHeaders }); }
+async function apiContext(portal = "customer") {
+  return request.newContext({ baseURL, extraHTTPHeaders: {
+    ...hostHeaders,
+    ...(portal === "staff" ? { "x-topavto-portal": "staff" } : {})
+  }});
+}
 async function login(context, credentials, tenant = "topavto") {
   const response = await context.post("/api/auth/login", { headers: { "x-topavto-tenant": tenant }, data: { ...credentials, remember: true } });
   expect(response.status(), "phone/password login").toBe(200);
@@ -13,7 +18,7 @@ async function login(context, credentials, tenant = "topavto") {
 function dateAfter(days) { const date = new Date(); date.setUTCDate(date.getUTCDate() + days); return date.toISOString().slice(0, 10); }
 
 test("owner and manager have equivalent tenant admin access; tenant selection never grants membership", async () => {
-  const ownerApi = await apiContext(), managerApi = await apiContext();
+  const ownerApi = await apiContext("staff"), managerApi = await apiContext("staff");
   try {
     await login(ownerApi, owner);
     await login(managerApi, manager);
@@ -33,7 +38,7 @@ test("owner and manager have equivalent tenant admin access; tenant selection ne
 });
 
 test("booking stays pending until passport and driver license are approved", async () => {
-  const customerApi = await apiContext(), managerApi = await apiContext();
+  const customerApi = await apiContext(), managerApi = await apiContext("staff");
   try {
     const customer = { phone: "+79991112244", password: "customer-e2e-password-123" };
     expect((await customerApi.post("/api/auth/register", { data: { name: "Document Flow Customer", ...customer } })).status()).toBe(201);
@@ -77,7 +82,7 @@ test("booking stays pending until passport and driver license are approved", asy
 });
 
 test("rental duration uses fixed 7–13 and 14+ day base rates", async () => {
-  const managerApi = await apiContext(), customerApi = await apiContext();
+  const managerApi = await apiContext("staff"), customerApi = await apiContext();
   try {
     await login(managerApi, manager);
     const carResponse = await managerApi.post("/api/admin/cars", { headers: { "x-topavto-tenant": "topavto" }, data: {
