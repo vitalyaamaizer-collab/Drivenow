@@ -42,7 +42,7 @@ export function createPrivateFileTargetResolver(directory) {
 
   return storedName => {
     const name = String(storedName || "");
-    if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\\\") || name.includes(String.fromCharCode(0))) return null;
+    if (!name || name === "." || name === ".." || name.includes("/") || name.includes("\\") || name.includes(String.fromCharCode(0))) return null;
     const resolved = path.resolve(privateDir, name);
     if (!resolved.startsWith(privateDir + path.sep)) return null;
     try {
