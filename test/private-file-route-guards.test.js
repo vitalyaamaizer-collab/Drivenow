@@ -12,7 +12,7 @@ function routeSource(routePath) {
   const position = source.indexOf(marker);
   assert.notEqual(position, -1, "expected route " + routePath + " to exist");
   const start = source.lastIndexOf("app.", position);
-  const next = source.indexOf("\napp.", position);
+  const next = source.indexOf("\n app.", position);
   const end = next === -1 ? source.length : next;
   return source.slice(start, end);
 }
