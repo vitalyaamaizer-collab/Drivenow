@@ -51,3 +51,28 @@ export function tbankInit(payload) {
 export function tbankGetState(paymentId) {
   return callApi("GetState", { PaymentId: String(paymentId) });
 }
+
+
+/**
+ * Bind a verified provider callback to the exact tenant-owned payment row.
+ * The signature proves the callback came from the configured terminal; these
+ * checks additionally prevent a valid callback for another order/payment from
+ * being applied to a locally selected payment.
+ */
+export function matchesTbankPaymentNotification(payload, payment) {
+  if (!payload || !payment) return false;
+  const paymentId = String(payload.PaymentId ?? "");
+  const orderId = String(payload.OrderId ?? "");
+  const amount = Number(payload.Amount);
+  return Boolean(
+    paymentId &&
+    orderId &&
+    payment.provider === "tbank" &&
+    String(payment.provider_session_id ?? "") === paymentId &&
+    String(payment.provider_order_id ?? "") === orderId &&
+    Number.isSafeInteger(amount) &&
+    amount > 0 &&
+    amount === Number(payment.amount) * 100 &&
+    String(payment.currency ?? "").toUpperCase() === "RUB"
+  );
+}
