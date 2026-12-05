@@ -19,7 +19,13 @@ export function classifyTenantTables(tableNames) {
 export function getTenantIsolationBlockers(db) {
   const blockers = [];
   const tableNames = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
-  const triggerNames = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().map(row => row.name));
+  const triggerRows = db.prepare("SELECT name,sql FROM sqlite_master WHERE type='trigger'").all();
+  const triggerNames = new Set(triggerRows.map(row => row.name));
+  const triggerSql = new Map(triggerRows.map(row => [row.name, String(row.sql || "").replace(/[\\"`]/g, "").toLowerCase()]));
+  const isEnforcingGuard = (name, required) => {
+    const sql = triggerSql.get(name) || "";
+    return required.every(fragment => sql.includes(fragment.toLowerCase())) && sql.includes("raise(abort");
+  };
   const tenantOwned = new Set(TENANT_OWNED_TABLES);
   for (const table of classifyTenantTables(tableNames)) blockers.push("unclassified application table: " + table);
 
@@ -35,8 +41,13 @@ export function getTenantIsolationBlockers(db) {
       continue;
     }
     if (tenantIdColumn.dflt_value !== null) blockers.push("tenant_id default: " + table);
-    if (!triggerNames.has("trg_" + table + "_tenant_insert")) blockers.push("missing tenant insert guard: " + table);
-    if (!triggerNames.has("trg_" + table + "_tenant_update")) blockers.push("missing tenant update guard: " + table);
+    const insertGuard = "trg_" + table + "_tenant_insert";
+    const updateGuard = "trg_" + table + "_tenant_update";
+    const tenantGuardFragments = ["new.tenant_id", "tenants"];
+    if (!triggerNames.has(insertGuard)) blockers.push("missing tenant insert guard: " + table);
+    else if (!isEnforcingGuard(insertGuard, tenantGuardFragments)) blockers.push("invalid tenant insert guard: " + table);
+    if (!triggerNames.has(updateGuard)) blockers.push("missing tenant update guard: " + table);
+    else if (!isEnforcingGuard(updateGuard, tenantGuardFragments)) blockers.push("invalid tenant update guard: " + table);
 
     const nullRows = db.prepare('SELECT COUNT(*) AS count FROM "' + table + '" WHERE tenant_id IS NULL').get().count;
     if (nullRows > 0) blockers.push("null tenant_id rows: " + table + " (" + nullRows + ")");
@@ -54,9 +65,20 @@ export function getTenantIsolationBlockers(db) {
     }
     for (const [foreignKeyId, group] of relationGroups) {
       const base = "trg_" + table + "_tenant_fk_" + foreignKeyId;
-      if (!triggerNames.has(base + "_insert")) blockers.push("missing relation insert guard: " + table + " #" + foreignKeyId);
-      if (!triggerNames.has(base + "_update")) blockers.push("missing relation update guard: " + table + " #" + foreignKeyId);
-      if (group[0]?.table !== "users" && !triggerNames.has(base + "_parent_update")) blockers.push("missing parent update guard: " + table + " #" + foreignKeyId);
+      const parentTable = group[0]?.table;
+      const relationFragments = parentTable === "users"
+        ? ["new.tenant_id", "tenant_memberships"]
+        : ["new.tenant_id", "parent.tenant_id=new.tenant_id"];
+      for (const suffix of ["_insert", "_update"]) {
+        const name = base + suffix;
+        if (!triggerNames.has(name)) blockers.push("missing relation " + suffix.slice(1) + " guard: " + table + " #" + foreignKeyId);
+        else if (!isEnforcingGuard(name, relationFragments)) blockers.push("invalid relation " + suffix.slice(1) + " guard: " + table + " #" + foreignKeyId);
+      }
+      if (parentTable !== "users") {
+        const parentGuard = base + "_parent_update";
+        if (!triggerNames.has(parentGuard)) blockers.push("missing parent update guard: " + table + " #" + foreignKeyId);
+        else if (!isEnforcingGuard(parentGuard, ["child.tenant_id<>new.tenant_id"])) blockers.push("invalid parent update guard: " + table + " #" + foreignKeyId);
+      }
 
       const parentTable = group[0]?.table;
       const validIdentifiers = group.every(part => /^[a-z][a-z0-9_]*$/i.test(part.from) && /^[a-z][a-z0-9_]*$/i.test(part.to));
