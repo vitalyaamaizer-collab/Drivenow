@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const server = fs.readFileSync(path.join(here, "../src/server.js"), "utf8");
+const tbank = fs.readFileSync(path.join(here, "../src/tbank.js"), "utf8");
 const privateFile = fs.readFileSync(path.join(here, "../src/private-file.js"), "utf8");
 const adminClient = fs.readFileSync(path.join(here, "../public/js/admin.js"), "utf8");
 const operationsClient = fs.readFileSync(path.join(here, "../public/js/operations.js"), "utf8");
