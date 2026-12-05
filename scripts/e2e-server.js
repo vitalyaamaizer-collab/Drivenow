@@ -2,7 +2,6 @@ import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import net from "node:net";
 import Database from "better-sqlite3";
 import bcrypt from "bcryptjs";
 
