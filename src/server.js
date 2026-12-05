@@ -22,7 +22,7 @@ import { getTenantIsolationBlockers } from "./tenant-readiness.js";
 import { getTenantTelegramConfig } from "./tenant-notifications.js";
 import { createPrivateFileResolver, createPrivateFileTargetResolver } from "./private-file.js";
 import { csvCell } from "./csv.js";
-import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification, matchesTbankPaymentNotification } from "./tbank.js";
+import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification, matchesTbankPaymentNotification, findTbankPayment } from "./tbank.js";
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
 const app=express(), PORT=Number(process.env.PORT||3000), here=path.dirname(fileURLToPath(import.meta.url));
@@ -1394,7 +1394,7 @@ app.post("/api/admin/booking-reminders/run",auth,operationsAccess,(req,res)=>{
 app.post("/api/payments/tbank/notification",(req,res)=>{
  const payload=req.body||{};
  if(!verifyTbankNotification(payload))return res.status(403).type("text/plain").send("Invalid token");
- const payment=db.prepare("SELECT p.* FROM payments p JOIN bookings b ON b.id=p.booking_id AND b.tenant_id=p.tenant_id WHERE p.provider='tbank' AND p.provider_session_id=? AND p.tenant_id IN (SELECT id FROM tenants WHERE status IN ('active','trial'))").get(String(payload.PaymentId||""));
+  const payment=findTbankPayment(db,payload);
  if(!payment)return res.status(404).type("text/plain").send("Payment not found");
  if(!matchesTbankPaymentNotification(payload,payment))return res.status(400).type("text/plain").send("Payment binding mismatch");
  const status=String(payload.Status||"");
