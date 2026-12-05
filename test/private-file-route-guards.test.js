@@ -26,7 +26,7 @@ test("profile documents are restricted to the authenticated customer and hide st
   const list = routeSource("/api/profile/documents");
   assert.match(list, /auth/);
   assert.match(list, /profile_documents\s+WHERE\s+tenant_id=\?\s+AND\s+user_id=\?/);
-  assert.match(list, /storedName/);
+  assert.ok(list.includes("({storedName,...doc})"));
   assert.match(list, /\(\\{storedName,\.\.\.doc\\}\)/);
 
   const remove = routeSource("/api/profile/documents/:type");
