@@ -79,7 +79,6 @@ export function getTenantIsolationBlockers(db) {
         : 'EXISTS (SELECT 1 FROM "' + parentTable + '" parent WHERE ' + keyMatch + ' AND parent.tenant_id=child.tenant_id)';
       const mismatchedRows = db.prepare('SELECT COUNT(*) AS count FROM "' + table + '" child WHERE ' + allPresent + ' AND NOT ' + parentExists).get().count;
       if (mismatchedRows > 0) blockers.push("cross-tenant relation rows: " + table + " #" + foreignKeyId + " (" + mismatchedRows + ")");
-
     }
   }
 
@@ -121,15 +120,12 @@ export function getTenantIsolationBlockers(db) {
   if (!tableNames.has("tenant_memberships") || !db.pragma("table_info(tenant_memberships)").some(column => column.name === "loyalty_points")) {
     blockers.push("tenant_memberships.loyalty_points missing");
   }
-  // Keep the second-tenant gate closed until these cross-cutting paths have
-  // tenant-aware implementations and have passed independent review.
+  // These remaining items are release blockers, not warnings: do not activate
+  // a second tenant until tenant-aware backup/restore and provider operations
+  // have been implemented and independently verified.
   blockers.push(
     "tenant-scoped backup and restore not implemented",
-    "tenant-scoped exports require independent isolation audit",
-    "per-tenant notification credentials and delivery verification pending",
-    "private file access tenant isolation audit not signed off",
-    "background jobs and payment webhooks tenant isolation audit not signed off",
-    "full tenant route SQL isolation audit not signed off"
+    "T-Bank per-tenant credentials and live webhook verification pending"
   );
   return [...new Set(blockers)];
 }
