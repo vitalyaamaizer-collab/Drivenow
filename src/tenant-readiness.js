@@ -1,5 +1,17 @@
 import { TENANT_OWNED_TABLES } from "./tenant-schema.js";
 
+export const TENANT_GLOBAL_TABLES = Object.freeze([
+  "users", "tenants", "tenant_memberships", "platform_admins",
+  "platform_audit_logs", "app_settings"
+]);
+
+export function classifyTenantTables(tableNames) {
+  const known = new Set([...TENANT_OWNED_TABLES, ...TENANT_GLOBAL_TABLES]);
+  return [...tableNames]
+    .filter(name => !String(name).startsWith("sqlite_") && !known.has(name))
+    .sort();
+}
+
 /**
  * Read-only gate used before exposing a second organization to customer traffic.
  * It mirrors the critical isolation checks from scripts/tenant-migration-preflight.js.
@@ -9,6 +21,7 @@ export function getTenantIsolationBlockers(db) {
   const tableNames = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
   const triggerNames = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='trigger'").all().map(row => row.name));
   const tenantOwned = new Set(TENANT_OWNED_TABLES);
+  for (const table of classifyTenantTables(tableNames)) blockers.push("unclassified application table: " + table);
 
   for (const table of TENANT_OWNED_TABLES) {
     if (!tableNames.has(table)) {
