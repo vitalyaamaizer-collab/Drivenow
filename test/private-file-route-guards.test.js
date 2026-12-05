@@ -8,13 +8,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const source = fs.readFileSync(path.resolve(here, "../src/server.js"), "utf8");
 
 function routeSource(routePath) {
-  const escaped = routePath.replaceAll("/", "\\/");
-  const pattern = "app\.(?:get|post|put|patch|delete)\(\s*['\"]" + escaped + "['\"]([\s\\S]*?)(?=\\napp\.|\\n\s*\\}\);|$)";
-  const match = source.match(new RegExp(pattern));
-  assert.ok(match, "expected route " + routePath + " to exist");
-  return match[0];
+  const marker = '"' + routePath + '"';
+  const position = source.indexOf(marker);
+  assert.notEqual(position, -1, "expected route " + routePath + " to exist");
+  const start = source.lastIndexOf("app.", position);
+  const next = source.indexOf("\\napp.", position);
+  const end = next === -1 ? source.length : next;
+  return source.slice(start, end);
 }
-
 test("customer booking documents are scoped to the authenticated customer and tenant", () => {
   const route = routeSource("/api/bookings/:id/documents");
   assert.match(route, /auth/);
