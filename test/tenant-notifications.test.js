@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getTenantTelegramConfig } from "../src/tenant-notifications.js";
+import { getTenantTelegramConfig, isTelegramDeliverySuccessful } from "../src/tenant-notifications.js";
 
 test("tenant Telegram settings are selected by tenant slug", () => {
   const env = {
@@ -40,4 +40,13 @@ test("missing, malformed and incomplete tenant settings fail closed", () => {
     TELEGRAM_BOT_TOKEN: "legacy-token",
     TELEGRAM_CHAT_ID: "legacy-chat"
   }), null);
+});
+
+
+test("Telegram delivery requires both HTTP success and Telegram ok=true", () => {
+  assert.equal(isTelegramDeliverySuccessful(true, { ok: true, result: { message_id: 1 } }), true);
+  assert.equal(isTelegramDeliverySuccessful(true, { ok: false, description: "chat not found" }), false);
+  assert.equal(isTelegramDeliverySuccessful(false, { ok: true }), false);
+  assert.equal(isTelegramDeliverySuccessful(true, null), false);
+  assert.equal(isTelegramDeliverySuccessful(true, {}), false);
 });
