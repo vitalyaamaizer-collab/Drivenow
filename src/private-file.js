@@ -22,8 +22,8 @@ export function createPrivateFileResolver(directory) {
       if (stat.isSymbolicLink() || !stat.isFile()) return null;
       const real = fs.realpathSync(resolved);
       if (!real.startsWith(privateDirReal + path.sep)) return null;
-    } catch (error) {
-      if (error.code !== "ENOENT") return null;
+    } catch {
+      return null;
     }
     return resolved;
   };
