@@ -977,7 +977,7 @@ test("API smoke: registration, auth, availability, booking conflicts and admin a
   });
   assert.equal(refundCheckout.response.status, 201);
   const refundNotificationPayload = {
-    TerminalKey: "test-terminal", PaymentId: "900002",
+    TerminalKey: "test-terminal", PaymentId: "900002", OrderId: mockOrderId,
     Amount: refundBooking.body.booking.totalPrice * 100, Status: "CONFIRMED", Success: true
   };
   const refundTokenValues = Object.entries(refundNotificationPayload).map(([key,value])=>[key,String(value)]);
