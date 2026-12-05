@@ -23,5 +23,7 @@ jobs:
         run: npm ci
       - name: Install Chromium
         run: npx playwright install chromium
-      - name: Run mobile customer and admin browser smoke
+      - name: Run independent cabinet E2E suites
+        run: npm run test:e2e
+      - name: Run full integration browser smoke
         run: npm run test:browser
