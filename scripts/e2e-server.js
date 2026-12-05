@@ -60,7 +60,7 @@ if (!ready) { await stop(); throw new Error("TopAvto E2E server did not become r
 
 const db = new Database(databaseFile);
 const operatorHash = bcrypt.hashSync(operatorPassword, 10);
-const operatorId = Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role) VALUES(?,?,?,?,?,'customer')")
+const operatorId = Number(db.prepare("INSERT INTO users(name,email,phone,phone_e164,password_hash,role,must_change_password) VALUES(?,?,?,?,?,'customer',0)")
   .run("Playwright Platform Operator", "playwright-operator@example.test", operatorPhone, operatorPhone, operatorHash).lastInsertRowid);
 db.prepare("INSERT INTO platform_admins(user_id,status) VALUES(?,'active')").run(operatorId);
 
