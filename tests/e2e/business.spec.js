@@ -12,6 +12,6 @@ test("business workspace authenticates a rental-company owner and shows tenant s
 
 test("business workspace links into rental administration", async ({ page }) => {
   await loginTenantAdmin(page, "/business.html");
-  await expect(page.locator('a[href="/admin.html?tab=bookings"]')).toBeVisible();
+  await expect(page.locator('a[href="/admin.html?tab=bookings"]').first()).toBeVisible();
   await expect(page.locator('a[href="/admin.html"]')).toBeVisible();
 });
