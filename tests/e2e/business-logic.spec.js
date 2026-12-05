@@ -34,6 +34,7 @@ test("owner and manager have equivalent tenant admin access; tenant selection ne
     const secondCars = await managerApi.get("/api/admin/cars", { headers: { "x-topavto-tenant": "second-rental" } });
     expect((await secondCars.json()).cars.map(car => car.name)).toContain("Second Tenant Exclusive Car");
     expect((await ownerApi.get("/api/business/workspace", { headers: { "x-topavto-tenant": "second-rental" } })).status()).toBe(403);
+    expect((await ownerApi.get("/api/admin/documents/1/file", { headers: { "x-topavto-tenant": "second-rental" } })).status()).toBe(403);
   } finally { await ownerApi.dispose(); await managerApi.dispose(); }
 });
 
@@ -121,6 +122,8 @@ test("platform plan validation rejects unsupported plan codes", async () => {
   const platformApi = await apiContext();
   try {
     expect((await platformApi.post("/api/platform/auth/login", { data: platform })).status()).toBe(200);
+    expect((await platformApi.patch("/api/platform/tenants/1/plan", { headers: { origin: "" }, data: { planCode: "starter" } })).status()).toBe(403);
+    expect((await platformApi.get("/api/admin/session")).status()).toBe(401);
     expect((await platformApi.patch("/api/platform/tenants/1/plan", { data: { planCode: "enterprise" } })).status()).toBe(400);
   } finally { await platformApi.dispose(); }
 });
