@@ -81,7 +81,7 @@ test("booking stays pending until passport and driver license are approved", asy
   } finally { await customerApi.dispose(); await managerApi.dispose(); }
 });
 
-test("rental duration uses fixed 7–13 and 14+ day base rates", async () => {
+test("rental duration uses fixed 7–13 and 14+ day base rates", async ({}, testInfo) => {
   const managerApi = await apiContext("staff"), customerApi = await apiContext();
   try {
     await login(managerApi, manager);
@@ -92,7 +92,7 @@ test("rental duration uses fixed 7–13 and 14+ day base rates", async () => {
     }});
     expect(carResponse.status()).toBe(201);
     const carId = (await carResponse.json()).car.id;
-    const customer = { phone: "+79991112245", password: "customer-e2e-password-124" };
+    const customer = { phone: "+79991112240", password: "customer-e2e-password-124" };
     expect((await customerApi.post("/api/auth/register", { data: { name: "Tiered Rate Customer", ...customer } })).status()).toBe(201);
     const short = await customerApi.post("/api/bookings", { data: {
       carId, startDate: dateAfter(150), endDate: dateAfter(157),
@@ -103,6 +103,8 @@ test("rental duration uses fixed 7–13 and 14+ day base rates", async () => {
     expect(shortBooking.days).toBe(7);
     expect(shortBooking.pricePerDay).toBe(2100);
     expect(shortBooking.totalPrice).toBe(14700);
+    const released = await customerApi.patch("/api/bookings/" + shortBooking.id + "/cancel");
+    expect(released.status()).toBe(200);
     const long = await customerApi.post("/api/bookings", { data: {
       carId, startDate: dateAfter(170), endDate: dateAfter(184),
       customerName: "Tiered Rate Customer", customerPhone: customer.phone
