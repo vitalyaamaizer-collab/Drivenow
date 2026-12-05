@@ -98,5 +98,5 @@ test("private file resolver blocks traversal, nested paths and symlinks", async 
   assert.equal(resolve("../secret.pdf"), null);
   assert.equal(resolve("nested/hidden.pdf"), null);
   assert.equal(resolve("linked.pdf"), null);
-  assert.equal(resolve("missing.pdf"), path.join(root, "missing.pdf"));
+  assert.equal(resolve("missing.pdf"), null);
 });
