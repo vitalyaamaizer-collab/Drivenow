@@ -20,7 +20,7 @@ import { db } from "./db.js";
 import { resolveTenantContext, resolvePublicTenant, normalizeTenantHostname, hasTenantDomainTxtProof, TenantContextError } from "./tenancy.js";
 import { getTenantIsolationBlockers } from "./tenant-readiness.js";
 import { getTenantTelegramConfig } from "./tenant-notifications.js";
-import { createPrivateFileResolver } from "./private-file.js";
+import { createPrivateFileResolver, createPrivateFileTargetResolver } from "./private-file.js";
 import { csvCell } from "./csv.js";
 import { tbankConfigured, tbankInit, tbankGetState, verifyTbankNotification } from "./tbank.js";
 
@@ -856,7 +856,7 @@ app.post("/api/bookings",auth,(req,res)=>{
    const source=privateFilePath(doc.stored_name);
    if(!source||!fs.existsSync(source))continue;
    const storedName=crypto.randomUUID()+path.extname(doc.original_name).toLowerCase();
-   const destination=privateFilePath(storedName);if(!destination)throw new Error("Invalid generated document filename");
+   const destination=privateFileTargetPath(storedName);if(!destination)throw new Error("Invalid generated document filename");
    fs.copyFileSync(source,destination);copiedFiles.push(storedName);
    db.prepare("INSERT INTO documents(tenant_id,booking_id,user_id,document_type,original_name,stored_name,mime_type,status) VALUES(?,?,?,?,?,?,?, 'pending')")
     .run(req.tenant.tenantId,id,req.user.id,doc.document_type,doc.original_name,storedName,doc.mime_type);
@@ -1294,7 +1294,7 @@ app.post("/api/admin/customers/:id/offer",auth,admin,(req,res)=>{
 });
 // Stage 5: secure document workflow, payment status, contracts and notifications
 const privateDir=path.resolve(process.env.PRIVATE_UPLOADS_DIR||path.join(here,"../private_uploads"));fs.mkdirSync(privateDir,{recursive:true});
-const privateFilePath=createPrivateFileResolver(privateDir);
+const privateFilePath=createPrivateFileResolver(privateDir),privateFileTargetPath=createPrivateFileTargetResolver(privateDir);
 const upload=multer({storage:multer.diskStorage({destination:privateDir,filename:(req,file,cb)=>cb(null,crypto.randomUUID()+path.extname(file.originalname).toLowerCase())}),limits:{fileSize:8*1024*1024,files:8},fileFilter:(req,file,cb)=>{
  const ok=["application/pdf","image/jpeg","image/png"].includes(file.mimetype)&&/\.(pdf|jpe?g|png)$/i.test(file.originalname);
  cb(ok?null:new Error("Разрешены только PDF, JPG и PNG"),ok);
