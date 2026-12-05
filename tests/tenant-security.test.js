@@ -12,7 +12,7 @@ import {
   resolveTenantContext,
   TenantContextError
 } from "../src/tenancy.js";
-import { createPrivateFileResolver } from "../src/private-file.js";
+import { createPrivateFileResolver, createPrivateFileTargetResolver } from "../src/private-file.js";
 import { classifyTenantTables, TENANT_GLOBAL_TABLES } from "../src/tenant-readiness.js";
 import { TENANT_OWNED_TABLES } from "../src/tenant-schema.js";
 
@@ -94,9 +94,14 @@ test("private file resolver blocks traversal, nested paths and symlinks", async 
   await writeFile(path.join(root, "nested", "hidden.pdf"), "%PDF-1.4 nested");
   await symlink(secretFile, path.join(root, "linked.pdf"));
   const resolve = createPrivateFileResolver(root);
+  const target = createPrivateFileTargetResolver(root);
   assert.equal(resolve("safe.pdf"), safeFile);
   assert.equal(resolve("../secret.pdf"), null);
   assert.equal(resolve("nested/hidden.pdf"), null);
   assert.equal(resolve("linked.pdf"), null);
   assert.equal(resolve("missing.pdf"), null);
+  assert.equal(target("new-upload.pdf"), path.join(root, "new-upload.pdf"));
+  assert.equal(target("safe.pdf"), null);
+  assert.equal(target("linked.pdf"), null);
+  assert.equal(target("../outside.pdf"), null);
 });
