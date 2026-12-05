@@ -14,7 +14,8 @@
     "phone:preflight": "node scripts/phone-auth-preflight.js",
     "phone:assign": "node scripts/assign-account-phone.js",
     "platform:bootstrap-admin": "node scripts/bootstrap-platform-admin.js",
-    "test:browser": "node scripts/browser-smoke.js"
+    "test:browser": "node scripts/browser-smoke.js",
+    "test:e2e": "playwright test"
   },
   "engines": {
     "node": ">=20"
