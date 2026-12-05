@@ -3,7 +3,8 @@ export const platformCredentials = { phone: "+79990000009", password: "platform-
 
 export async function loginTenantAdmin(page, path = "/admin.html") {
   await page.goto(path, { waitUntil: "networkidle" });
-  await page.locator("#phone").fill(adminCredentials.phone);
+  const phoneSelector = path.includes("/business") ? "#login" : "#phone";
+  await page.locator(phoneSelector).fill(adminCredentials.phone);
   await page.locator("#password").fill(adminCredentials.password);
   await page.locator("#loginForm button").first().click();
   await page.locator("#app:not(.hidden)").waitFor();
