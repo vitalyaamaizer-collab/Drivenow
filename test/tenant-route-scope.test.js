@@ -251,7 +251,10 @@ test("booking promo and loyalty helpers require the tenant context", () => {
 
 test("T-Bank webhook resolves the payment through its tenant-owned booking and only transitions pending payments", () => {
   const webhook = section('app.post("/api/payments/tbank/notification"', 'app.get("/api/profile/documents"');
-  assert.match(webhook, /JOIN bookings b ON b\.id=p\.booking_id AND b\.tenant_id=p\.tenant_id/);
+  assert.match(webhook, /findTbankPayment\(db,payload\)/);
+  assert.match(tbank, /JOIN bookings b ON b\.id=p\.booking_id AND b\.tenant_id=p\.tenant_id/);
+  assert.match(tbank, /p\.provider_session_id=\? AND p\.provider_order_id=\?/);
+  assert.match(tbank, /t\.status IN \([\x27]active[\x27],[\x27]trial[\x27]\)/);
   assert.match(webhook, /payment\.status==="pending"/);
   assert.match(webhook, /WHERE id=\? AND tenant_id=\? AND status='pending'/);
   assert.match(webhook, /if\(updated\.changes\)/);
