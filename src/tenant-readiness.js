@@ -80,7 +80,6 @@ export function getTenantIsolationBlockers(db) {
         else if (!isEnforcingGuard(parentGuard, ["child.tenant_id<>new.tenant_id"])) blockers.push("invalid parent update guard: " + table + " #" + foreignKeyId);
       }
 
-      const parentTable = group[0]?.table;
       const validIdentifiers = group.every(part => /^[a-z][a-z0-9_]*$/i.test(part.from) && /^[a-z][a-z0-9_]*$/i.test(part.to));
       if (!validIdentifiers || !tableNames.has(parentTable)) {
         blockers.push("invalid or missing relation parent: " + table + " #" + foreignKeyId);
