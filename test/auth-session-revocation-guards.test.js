@@ -16,11 +16,10 @@ function section(startMarker, endMarker) {
 }
 
 function route(routePath) {
-  const marker = '"' + routePath + '"';
-  const position = source.indexOf(marker);
-  assert.notEqual(position, -1, "expected route " + routePath);
-  const start = source.lastIndexOf("app.", position);
-  const next = source.indexOf("\napp.", position);
+  const marker = 'app.post("' + routePath + '"';
+  const start = source.indexOf(marker);
+  assert.notEqual(start, -1, "expected POST route " + routePath);
+  const next = source.indexOf("\napp.", start + marker.length);
   return source.slice(start, next === -1 ? source.length : next);
 }
 
