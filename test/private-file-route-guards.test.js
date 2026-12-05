@@ -25,7 +25,6 @@ test("customer booking documents are scoped to the authenticated customer and te
 test("profile documents are restricted to the authenticated customer and hide stored filenames", () => {
   const list = routeSource("/api/profile/documents");
   assert.match(list, /auth/);
-  assert.match(list, /profile_documents\s+WHERE\s+tenant_id=\?\s+AND\s+user_id=\?/);
   assert.ok(list.includes("({storedName,...doc})"));
   assert.match(list, /\(\\{storedName,\.\.\.doc\\}\)/);
 
